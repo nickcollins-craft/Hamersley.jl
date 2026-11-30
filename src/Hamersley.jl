@@ -10,7 +10,8 @@ The package is organised in layers, each of which only uses the ones above it:
 - `expressions/`: the dataflow graph of a formulation (fields, operators, kinematics,
   pull-backs, constitutive bindings);
 - `formulation/`: weak terms, equations, boundary conditions, problems and the formulation verification;
-- `discretisation/`: interpolations, grids, degrees of freedom and quadrature;
+- `discretisation/`: interpolations, grids, degrees of freedom, quadrature and the
+  neighbour lists of nonlocal averages;
 - `state/` and `time/`: internal state and time integration;
 - `compile/`: the single step from a formulation to type-stable element kernels;
 - `assembly/` and `solvers/`: element kernels, global assembly and solution strategies;
@@ -39,7 +40,13 @@ include("core/traces.jl")
 include("core/regions.jl")
 include("core/prescriptions.jl")
 
-# Constitutive laws only refer to quantity tags, so they come before the graph.
+# Time steps and integrators: laws are told the step they integrate over, and problems
+# assign integrators to their fields.
+include("time/steps.jl")
+include("time/integrators.jl")
+
+# Constitutive laws only refer to quantity tags and time steps, so they come before the
+# graph.
 include("materials/interface.jl")
 include("materials/placeholder.jl")
 include("materials/local_solve.jl")
@@ -51,11 +58,14 @@ include("expressions/fields.jl")
 include("expressions/vertices.jl")
 include("expressions/kinematics.jl")
 include("expressions/transforms.jl")
+include("expressions/kinematic_maps.jl")
+include("expressions/nonlocal.jl")
 include("expressions/constitutive.jl")
 include("expressions/boundary_vertices.jl")
 include("expressions/traversal.jl")
 
 # Weak forms, problems and the formulation verification.
+include("formulation/quadrature_choices.jl")
 include("formulation/terms.jl")
 include("formulation/equations.jl")
 include("formulation/boundary_conditions.jl")
@@ -64,6 +74,8 @@ include("formulation/templates.jl")
 include("formulation/problems.jl")
 include("formulation/condition_terms.jl")
 include("formulation/trace_derivation.jl")
+include("formulation/quadrature_degrees.jl")
+include("formulation/history.jl")
 include("formulation/verification.jl")
 
 # Discretisation.
@@ -71,10 +83,11 @@ include("discretisation/interpolations.jl")
 include("discretisation/grids.jl")
 include("discretisation/dofs.jl")
 include("discretisation/quadrature.jl")
+include("discretisation/integration_groups.jl")
+include("discretisation/nonlocal.jl")
 
-# Internal state and time integration.
-include("state/quadrature_state.jl")
-include("time/integrators.jl")
+# Internal state.
+include("state/step_state.jl")
 
 # Compilation, assembly and solution.
 include("compile/linearity.jl")

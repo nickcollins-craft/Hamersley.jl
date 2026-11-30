@@ -20,7 +20,9 @@ function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
     # Boundary conditions name regions, in every phase (releases included).
     for phase in problem_phases(problem)
         for entry in phase.conditions
-            append!(messages, region_grid_issues(grid, bc_region(entry)))
+            for region in condition_regions(entry)
+                append!(messages, region_grid_issues(grid, region))
+            end
         end
     end
 
@@ -38,8 +40,58 @@ function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
         end
     end
 
+    # A nonlocal average must reach beyond the largest cell to be resolved.
+    append!(messages, nonlocal_grid_issues(grid, problem))
+
     # A region named in several phases is reported once.
     return unique(messages)
+end
+
+
+"""
+    nonlocal_grid_issues(grid, problem)
+
+Return a message for every nonlocal average of `problem` whose interaction radius is no
+larger than the largest cell of `grid`: its neighbourhood would hold only the points of one
+or two cells, so the average would not be resolved (a radius of several cells is usual).
+"""
+function nonlocal_grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    averages = nonlocal_averages(problem)
+    if isempty(averages)
+        return messages
+    end
+
+    # One measure of the mesh serves every average.
+    h = largest_cell_diameter(grid)
+    for average in averages
+        R = interaction_radius(average.kernel)
+        if R <= h
+            push!(
+                messages,
+                "the nonlocal average with $(average.kernel) reaches $R, which is not " *
+                    "beyond the largest cell (diameter $h); use a radius of several cells",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    largest_cell_diameter(grid)
+
+Return the largest distance between two nodes of any cell of `grid`.
+"""
+function largest_cell_diameter(grid::Ferrite.AbstractGrid)
+    h = 0.0
+    for cell_index in 1:Ferrite.getncells(grid)
+        coordinates = Ferrite.getcoordinates(grid, cell_index)
+        for a in coordinates, b in coordinates
+            h = max(h, norm(a - b))
+        end
+    end
+    return h
 end
 
 

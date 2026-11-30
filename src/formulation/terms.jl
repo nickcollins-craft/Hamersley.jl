@@ -23,7 +23,7 @@ abstract type AbstractWeakTerm end
 
 
 """
-    Term(test, flux, measure; on = nothing)
+    Term(test, flux, measure; on = nothing, quadrature = AutomaticQuadrature())
 
 The weak term ``∫ δ(\\text{test}) : \\text{flux} \\, \\mathrm{d}(\\text{measure})``.
 
@@ -35,18 +35,30 @@ The weak term ``∫ δ(\\text{test}) : \\text{flux} \\, \\mathrm{d}(\\text{measu
 - `domain::Union{Symbol,Nothing}`: the cell set (for volume terms) or facet set (for
   boundary terms) the term is restricted to, or `nothing` for the whole domain or
   boundary.
+- `quadrature::Q`: how the term is integrated, an [`AbstractQuadratureChoice`](@ref):
+  `AutomaticQuadrature()` (the default) reads the degree off the integrand, and an
+  integer `d` (or `QuadratureDegree(d)`) integrates polynomials of degree `d` exactly.
 
 # Examples
 ```julia
 F = DeformationGradient(:u)
 Term(Variation(F), output(mechanics, :P), ReferenceVolume())
+
+# A stiffness integrated with one point on linear triangles, whatever else the cell holds.
+Term(Variation(ε), output(plasticity, :σ), ReferenceVolume(); quadrature = 0)
 ```
 """
-struct Term{T<:Variation,F<:AbstractVertex,M<:AbstractMeasure} <: AbstractWeakTerm
+struct Term{
+    T<:Variation,
+    F<:AbstractVertex,
+    M<:AbstractMeasure,
+    Q<:AbstractQuadratureChoice,
+} <: AbstractWeakTerm
     test::T
     flux::F
     measure::M
     domain::Union{Symbol,Nothing}
+    quadrature::Q
 end
 
 
@@ -55,13 +67,15 @@ Term(
     flux::AbstractVertex,
     measure::AbstractMeasure;
     on::Union{Symbol,Nothing}=nothing,
-) = Term(test, flux, measure, on)
+    quadrature=AutomaticQuadrature(),
+) = Term(test, flux, measure, on, quadrature_choice(quadrature))
 
 
 term_test(term::Term) = term.test
 term_flux(term::Term) = term.flux
 term_measure(term::Term) = term.measure
 term_domain(term::Term) = term.domain
+term_quadrature(term::Term) = term.quadrature
 
 
 is_volume_term(term::Term) = term.measure isa AbstractVolumeMeasure

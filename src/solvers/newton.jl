@@ -44,8 +44,38 @@ struct BlockDiagonalTangent <: AbstractBlockSelection end
 
 
 """
+    AbstractNonlocalTangent
+
+Supertype of the choices of how the tangent of a nonlocal average is treated.
+"""
+abstract type AbstractNonlocalTangent end
+
+
+"""
+    NonlocalTangent()
+
+Keep the blocks that a nonlocal average adds to the tangent, coupling every pair of cells
+within its interaction radius: the exact tangent, with quadratic convergence but a denser
+matrix (see [`interacting_cells`](@ref)). A cached factorisation of an affine nonlocal
+problem must use it, since its single back-substitution is only exact with the exact
+tangent.
+"""
+struct NonlocalTangent <: AbstractNonlocalTangent end
+
+
+"""
+    LocalTangent()
+
+Drop the blocks that nonlocal averages add, keeping each cell's own: a cheaper, sparser
+tangent, at the cost of linear convergence.
+"""
+struct LocalTangent <: AbstractNonlocalTangent end
+
+
+"""
     NewtonStrategy(; relative_tolerance, absolute_tolerance, maximum_iterations,
-                     block_selection = FullTangent())
+                     block_selection = FullTangent(), nonlocal_tangent = NonlocalTangent(),
+                     lag_tolerance = relative_tolerance)
 
 Newton's method on the global residual.
 
@@ -55,12 +85,25 @@ Newton's method on the global residual.
 - `absolute_tolerance::T`: convergence tolerance on the residual norm itself.
 - `maximum_iterations::Int`: the iteration limit before the step is cut back.
 - `block_selection::B`: which tangent blocks to use.
+- `nonlocal_tangent::N`: how the tangent of nonlocal averages is treated (it has no effect
+  on a problem without them).
+- `lag_tolerance::T`: for a problem that averages lagged state (see [`StateOf`](@ref)),
+  the tolerance on the change of the averaged state between iterations, relative to its
+  size. The residual alone does not show that the lagged coupling has converged, since it
+  is computed with the state of the previous iteration; the step converges only when both
+  tests pass.
 """
-struct NewtonStrategy{T<:Real,B<:AbstractBlockSelection} <: AbstractSolverStrategy
+struct NewtonStrategy{
+    T<:Real,
+    B<:AbstractBlockSelection,
+    N<:AbstractNonlocalTangent,
+} <: AbstractSolverStrategy
     relative_tolerance::T
     absolute_tolerance::T
     maximum_iterations::Int
     block_selection::B
+    nonlocal_tangent::N
+    lag_tolerance::T
 end
 
 
@@ -69,26 +112,35 @@ function NewtonStrategy(;
     absolute_tolerance::Real,
     maximum_iterations::Integer,
     block_selection::AbstractBlockSelection=FullTangent(),
+    nonlocal_tangent::AbstractNonlocalTangent=NonlocalTangent(),
+    lag_tolerance::Real=relative_tolerance,
 )
     # We promote the tolerances to a common type so that the struct is concrete.
-    relative, absolute = promote(relative_tolerance, absolute_tolerance)
-    strategy = NewtonStrategy(relative, absolute, Int(maximum_iterations), block_selection)
+    relative, absolute, lag = promote(relative_tolerance, absolute_tolerance, lag_tolerance)
+    strategy = NewtonStrategy(
+        relative,
+        absolute,
+        Int(maximum_iterations),
+        block_selection,
+        nonlocal_tangent,
+        lag,
+    )
     return strategy
 end
 
 
 """
-    solve_step!(solution, strategy, compiled, state, Δt)
+    solve_step!(state, strategy, compiled, step)
 
-Advance `solution` by one step of size `Δt` with `strategy`, overwriting `solution` and
-updating `state`.
+Advance the [`StepState`](@ref) `state` over the [`TimeStep`](@ref) `step` with
+`strategy`: begin the step, iterate until convergence (rolling back and reporting failure
+otherwise), and commit.
 """
 function solve_step!(
-    solution,
+    state::StepState,
     strategy::AbstractSolverStrategy,
     compiled::CompiledProblem,
-    state,
-    Δt,
+    step::TimeStep,
 )
     not_yet_implemented("$(nameof(typeof(strategy))) steps")
     return nothing

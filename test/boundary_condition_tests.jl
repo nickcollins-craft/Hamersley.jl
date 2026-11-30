@@ -1,8 +1,37 @@
 #=
 Tests of boundary conditions: regions and component selections, value prescriptions,
-the boundary terms that natural and Robin conditions become, the conflict rule, and
-schedules of phases.
+the boundary terms that natural conditions (Robin values included) become, the conflict
+rule, schedules of phases, and conditions on several regions.
 =#
+
+
+"""
+    TwoRegionTie(field, regions, components)
+
+A stand-in for a future periodic pair: an essential condition on two regions at once,
+used to check that claims, conflicts, inheritance and releases treat such conditions as
+a whole.
+"""
+struct TwoRegionTie{C} <: Hamersley.AbstractEssentialCondition
+    field::Symbol
+    trace::ValueTrace
+    regions::Tuple{FacetSet,FacetSet}
+    components::C
+    value::Constant{Float64}
+end
+
+TwoRegionTie(field, regions; components=nothing) = TwoRegionTie(
+    field,
+    ValueTrace(),
+    regions,
+    Hamersley.component_selection(components),
+    Constant(0.0),
+)
+
+Hamersley.condition_regions(bc::TwoRegionTie) = bc.regions
+Hamersley.condition_label(::TwoRegionTie) = "a two-region tie"
+Hamersley.with_components(bc::TwoRegionTie, components) =
+    TwoRegionTie(bc.field, bc.trace, bc.regions, components, bc.value)
 
 
 """
@@ -64,6 +93,14 @@ end
         @test Hamersley.remove_components(some((1, 2)), some((1, 2))) === nothing
         @test Hamersley.remove_components(Hamersley.AllComponents(), except((2,))) ==
             some((2,))
+
+        # Normal and tangential parts complement each other, and never overlap.
+        @test Hamersley.remove_components(Hamersley.AllComponents(), Normal()) ==
+            Tangential()
+        @test !Hamersley.overlaps(Normal(), Tangential())
+        @test Hamersley.overlaps(Normal(), some((1,)))
+        @test Hamersley.remove_components(Normal(), Normal()) === nothing
+        @test Hamersley.selection_label(Normal(2)) == " [normal component, components 2]"
     end
 
     @testset "Value prescriptions" begin
@@ -216,29 +253,86 @@ end
     end
 
     @testset "Robin conditions and boundary terms" begin
-        convection = RobinBC(:T; on=:outer, coefficient=10.0, reference=293.15)
+        # A convective face is a natural condition with a Robin value: it is loaded.
+        convection = NaturalBC(
+            :T;
+            on=:outer,
+            quantity=ReferenceNormalFlux(),
+            value=Robin(10.0; reference=293.15, offset=5.0),
+        )
         robin = with_conditions(thermomechanics, (convection,))
         @test passed(verification(robin))
-        statuses = Hamersley.boundary_status(robin)
-        @test any(
-            status -> status.field === :T && status.status isa Hamersley.TermLoadedTrace,
-            statuses,
-        )
+        @test occursin("outer: T ValueTrace() — Loaded", explain(robin))
 
-        # The Robin flux is affine in T, and couples the heat equation to T.
+        # The Robin load is affine in T, and couples the heat equation to T.
         term = Hamersley.condition_term(robin, convection)
         @test Hamersley.is_affine(Hamersley.term_flux(term), robin.kinematics)
         @test Hamersley.term_dependencies(term, robin.kinematics) == [:T]
+        @test Hamersley.is_affine(robin, 1) == Hamersley.is_affine(thermomechanics)
 
-        # It may share a face with a natural condition, but not with an essential one.
+        # q_n = h (T - T_∞) + q_0, entry by entry for vectors.
+        @test Hamersley.prescribed_value(convection.value, nothing, 0.0; trace=303.15) ≈
+            105.0
+        support = Robin(-2.0; reference=(0.0, 1.0))
+        @test all(Hamersley.prescribed_value(support, nothing, 0.0; trace=(1.0, 1.0)) .≈
+            (-2.0, 0.0))
+
+        # Being natural, it shares a face with neither another natural condition nor an
+        # essential one.
         heat_flux = NaturalBC(:T; on=:outer, quantity=ReferenceNormalFlux(), value=5.0)
-        shared = with_conditions(thermomechanics, (convection, heat_flux))
-        @test passed(verification(shared))
+        @test has_issue(
+            verification(with_conditions(thermomechanics, (convection, heat_flux))),
+            "claimed by both a natural condition and a natural condition",
+        )
         fixed = EssentialBC(:T; on=:outer, value=300.0)
         @test has_issue(
             verification(with_conditions(thermomechanics, (convection, fixed))),
-            "claimed by both a Robin condition and an essential condition",
+            "claimed by both a natural condition and an essential condition",
         )
+
+        # Only natural conditions take Robin values, and Robin parts cannot nest.
+        @test has_issue(
+            verification(with_conditions(
+                thermomechanics,
+                (EssentialBC(:T; on=:outer, value=Robin(1.0)),),
+            )),
+            "only a natural condition may have",
+        )
+        nested = NaturalBC(
+            :T;
+            on=:outer,
+            quantity=ReferenceNormalFlux(),
+            value=Robin(1.0; reference=Robin(2.0)),
+        )
+        @test has_issue(verification(with_conditions(thermomechanics, (nested,))),
+            "depends on the solution")
+
+        # A Robin value works against any trace: a pressure on a mixed flux field.
+        q = Field(:q, VectorField(), Lagrange, 1)
+        p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure())
+        darcy = Problem(;
+            fields=(q, p),
+            equations=(
+                Equation(
+                    :darcy,
+                    :q,
+                    Term(Variation(Divergence(:q)), Value(:p), ReferenceVolume()),
+                ),
+            ),
+            boundary_conditions=(
+                NaturalBC(
+                    :q;
+                    on=:outlet,
+                    quantity=BoundaryPressure(),
+                    value=Robin(0.5; reference=1.0e5),
+                ),
+            ),
+            kinematics=SmallStrain(),
+        )
+        outlet = Hamersley.condition_term(darcy, only(Hamersley.phase_conditions(darcy)))
+        @test Hamersley.term_test(outlet).vertex ==
+            Hamersley.BoundaryTrace(:q, NormalComponentTrace())
+        @test Hamersley.term_dependencies(outlet, darcy.kinematics) == [:q]
 
         # A boundary term written in an equation also loads its trace.
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
@@ -306,6 +400,21 @@ end
         mixed = with_conditions(elasticity, (roller, shear))
         @test passed(verification(mixed))
         @test occursin("right: u ValueTrace() [components 1] — Prescribed", explain(mixed))
+
+        # A sliding face prescribes the normal component, by affine constraints off the
+        # axes, and leaves the tangential ones loaded by default.
+        sliding = with_conditions(
+            elasticity,
+            (EssentialBC(:u; on=:right, value=0.0, components=Normal()),),
+        )
+        @test passed(verification(sliding))
+        @test Hamersley.imposition(only(Hamersley.phase_conditions(sliding)), first(
+            elasticity.fields,
+        )) isa Hamersley.AffineImposition
+        text = explain(sliding)
+        @test occursin("right: u ValueTrace() [normal component] — Prescribed", text)
+        @test occursin("right: u ValueTrace() [tangential components] — DefaultedToZero",
+            text)
 
         # Two pins of the same point conflict too.
         pin = EssentialBC(:u; on=VertexSet(:corner), value=(0.0, 0.0))
@@ -426,6 +535,40 @@ end
         @test !Hamersley.is_affine(problem)
         @test Hamersley.default_strategy(problem, :dead) isa CachedFactorisationStrategy
         @test Hamersley.default_strategy(problem, :follower) isa NewtonStrategy
+    end
+
+    @testset "Conditions on several regions" begin
+        tie = TwoRegionTie(:u, (FacetSet(:left), FacetSet(:right)))
+
+        # A condition on two regions claims both, and excludes other claims on either.
+        claims = Hamersley.trace_claims(elasticity, [tie])
+        @test [claim.region for claim in claims] == [FacetSet(:left), FacetSet(:right)]
+        @test all(claim -> claim.status isa Hamersley.PrescribedTrace, claims)
+        traction = NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0))
+        @test !isempty(Hamersley.verification_conflicts(elasticity, [tie, traction]))
+        @test isempty(Hamersley.verification_conflicts(
+            elasticity,
+            [tie, NaturalBC(:u; on=:top, quantity=ReferenceTraction(), value=(1.0, 0.0))],
+        ))
+
+        # Replacing components on one region restricts the pair as a whole, and releasing
+        # either region removes it.
+        schedule = Schedule(
+            Phase(:tied; conditions=(tie,), until=AtTime(1.0)),
+            Phase(
+                :partly;
+                conditions=(EssentialBC(:u; on=:right, value=0.0, components=1),),
+                until=AtTime(2.0),
+            ),
+            Phase(:released; conditions=(Release(:u; on=:left),)),
+        )
+        problem = with_schedule(elasticity, schedule)
+        partly = only(filter(bc -> bc isa TwoRegionTie,
+            Hamersley.phase_conditions(problem, :partly)))
+        @test Hamersley.bc_components(partly) == Hamersley.AllComponentsExcept((1,))
+        released = Hamersley.phase_conditions(problem, :released)
+        @test !any(bc -> bc isa TwoRegionTie, released)
+        @test isempty(Hamersley.ineffective_releases(schedule))
     end
 
     @testset "Regions on grids" begin

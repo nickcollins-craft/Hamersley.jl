@@ -12,6 +12,11 @@ volume terms:
 | second gradient ``∇∇δu``      | ``δu``, ``∂_{n_0} δu`` on faces, ``δu`` on sharp edges |
 | divergence ``Div δq``         | ``δq \cdot n_0``                                       |
 
+A test side may be the partial variation of a vertex built from several fields (a
+kinematic map such as the Cosserat strain ``∇u - \mathcal{E} \cdot ω``). The traces of a
+field then come from the operators acting on *that* field inside the vertex: ``∇δu`` leaves
+``δu``, while ``-\mathcal{E} \cdot δω`` leaves no trace of ``ω``.
+
 So the admissible traces of each field are computed, not declared. This also gets the
 roles right in mixed formulations: for mixed Darcy flow the normal flux is the essential
 condition and the pressure the natural one, simply because the flux test function appears
@@ -24,20 +29,47 @@ under a divergence.
 # ---------------------------------------------------------------------------------------- #
 
 """
-    boundary_traces(vertex)
+    operator_traces(operator)
 
-Return the boundary traces left by integrating by parts a volume term whose test side is
-the variation of `vertex`.
+Return the boundary traces left by integrating by parts a test function under the field
+operator `operator`.
 """
-boundary_traces(::AbstractVertex) = ()
-boundary_traces(::Value) = ()
-boundary_traces(::ReferenceGradient) = (ValueTrace(),)
-boundary_traces(::Divergence) = (NormalComponentTrace(),)
-boundary_traces(::SecondGradient) = (ValueTrace(), NormalGradientTrace(), EdgeValueTrace())
-boundary_traces(::AbstractKinematicVertex) = (ValueTrace(),)
-boundary_traces(vertex::Rate) = boundary_traces(vertex.vertex)
-boundary_traces(vertex::PullBack) = boundary_traces(vertex.vertex)
-boundary_traces(vertex::PushForward) = boundary_traces(vertex.vertex)
+operator_traces(::AbstractFieldOperator) = ()
+operator_traces(::ReferenceGradient) = (ValueTrace(),)
+operator_traces(::Divergence) = (NormalComponentTrace(),)
+operator_traces(::SecondGradient) = (ValueTrace(), NormalGradientTrace(), EdgeValueTrace())
+
+
+"""
+    boundary_traces(vertex, field)
+
+Return the boundary traces of `field` left by integrating by parts a volume term whose test
+side is the partial variation of `vertex` with respect to `field`: the traces of the
+operators acting on `field` inside `vertex`.
+"""
+boundary_traces(::AbstractVertex, ::Symbol) = ()
+
+boundary_traces(operator::AbstractFieldOperator, field::Symbol) =
+    operand_field(operator) === field ? operator_traces(operator) : ()
+
+# Every kinematic vertex acts on its displacement through its gradient.
+boundary_traces(vertex::AbstractKinematicVertex, field::Symbol) =
+    operand_field(vertex) === field ? (ValueTrace(),) : ()
+
+# Rates and transforms leave the traces of what they wrap.
+boundary_traces(vertex::Union{Rate,PullBack,PushForward}, field::Symbol) =
+    boundary_traces(vertex.vertex, field)
+
+function boundary_traces(vertex::KinematicMap, field::Symbol)
+    # A kinematic map leaves the traces of every input that acts on the field.
+    traces = AbstractTrace[]
+    for input in values(vertex.inputs)
+        for trace in boundary_traces(input, field)
+            push_unique!(traces, trace)
+        end
+    end
+    return Tuple(traces)
+end
 
 
 """
@@ -51,7 +83,7 @@ function derived_traces(problem::Problem, field::Symbol)
     for (equation, term) in weak_form_terms(problem)
         # Only volume terms tested by this field are integrated by parts.
         if test_field(equation) === field && is_volume_term(term)
-            for trace in boundary_traces(term_test(term).vertex)
+            for trace in boundary_traces(term_test(term).vertex, field)
                 push_unique!(traces, trace)
             end
         end
@@ -91,8 +123,7 @@ struct LoadedTrace <: AbstractTraceStatus end
 """
     TermLoadedTrace()
 
-The trace is loaded by a boundary term of the weak form: a Robin condition, or a boundary
-term written in an equation (a convective face, say).
+The trace is loaded by a boundary term written in an equation (a radiating face, say).
 """
 struct TermLoadedTrace <: AbstractTraceStatus end
 
@@ -147,11 +178,11 @@ end
 """
     condition_status(bc)
 
-Return the status that `bc` gives the trace it acts on.
+Return the status that `bc` gives the trace it acts on, which follows from its category:
+an essential condition prescribes it, a natural condition loads it.
 """
-condition_status(::EssentialBC) = PrescribedTrace()
-condition_status(::NaturalBC) = LoadedTrace()
-condition_status(::RobinBC) = TermLoadedTrace()
+condition_status(::AbstractEssentialCondition) = PrescribedTrace()
+condition_status(::AbstractNaturalCondition) = LoadedTrace()
 
 
 """
@@ -191,21 +222,12 @@ be found to conflict.
 function trace_claims(problem::Problem, conditions; include_discrete::Bool=false)
     claims = TraceClaim[]
 
-    # Every condition claims its translated trace, on its components.
+    # Every condition claims its translated trace, on its components, on each region.
     for bc in conditions
         if is_discrete_condition(bc) && !include_discrete
             continue
         end
-        field, trace = translate_trace(problem.template, bc_field(bc), bc_trace(bc))
-        claim = TraceClaim(
-            bc_region(bc),
-            field,
-            trace,
-            bc_components(bc),
-            condition_status(bc),
-            bc,
-        )
-        push!(claims, claim)
+        append!(claims, condition_claims(problem, bc))
     end
 
     # A boundary term restricted to a facet set, varying the value of its equation's field,
@@ -224,6 +246,22 @@ function trace_claims(problem::Problem, conditions; include_discrete::Bool=false
             push!(claims, claim)
         end
     end
+    return claims
+end
+
+
+"""
+    condition_claims(problem, bc)
+
+Return the claims that `bc` makes, one per region it acts on (a periodic pair will claim
+its mirror and its image), on its translated trace and components.
+"""
+function condition_claims(problem::Problem, bc::AbstractBoundaryCondition)
+    field, trace, selection = translated_condition(problem, bc)
+    claims = TraceClaim[
+        TraceClaim(region, field, trace, selection, condition_status(bc), bc) for
+        region in condition_regions(bc)
+    ]
     return claims
 end
 

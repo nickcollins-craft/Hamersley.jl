@@ -53,6 +53,7 @@ solver strategy, and the field coupling matrix.
                     ),
                 ),
                 kinematics=SmallStrain(),
+                time_integration=(u=BackwardEuler(),),
                 linear=linear,
             )
             return problem

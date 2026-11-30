@@ -10,7 +10,8 @@ more.
 
 """
     PlaceholderLaw(name; inputs, outputs, dependencies, affine = false,
-                   symmetric_tangent = false, initial_state = nothing)
+                   symmetric_tangent = false, initial_state = nothing,
+                   state_quantities = NamedTuple())
 
 A constitutive law that declares its interface but cannot be evaluated.
 
@@ -28,8 +29,11 @@ A constitutive law that declares its interface but cannot be evaluated.
   without internal variables (see [`initial_state`](@ref)). This is what lets a stateful
   law, such as Maxwell viscoelasticity with ``σ_n`` as its state, be declared before it
   can be evaluated.
+- `state_quantities::SQ`: the state variables other vertices may read, mapped to their
+  quantity tags (see [`law_state`](@ref)).
 """
-struct PlaceholderLaw{I<:NamedTuple,O<:NamedTuple,D<:NamedTuple,S} <: AbstractLaw
+struct PlaceholderLaw{I<:NamedTuple,O<:NamedTuple,D<:NamedTuple,S,SQ<:NamedTuple} <:
+       AbstractLaw
     name::Symbol
     inputs::I
     outputs::O
@@ -37,6 +41,7 @@ struct PlaceholderLaw{I<:NamedTuple,O<:NamedTuple,D<:NamedTuple,S} <: AbstractLa
     affine::Bool
     symmetric_tangent::Bool
     state::S
+    state_quantities::SQ
 end
 
 
@@ -48,6 +53,7 @@ function PlaceholderLaw(
     affine::Bool=false,
     symmetric_tangent::Bool=false,
     initial_state=nothing,
+    state_quantities::NamedTuple=NamedTuple(),
 )
     # When no dependencies are given, every output depends on every input.
     if dependencies === nothing
@@ -66,6 +72,7 @@ function PlaceholderLaw(
         affine,
         symmetric_tangent,
         initial_state,
+        state_quantities,
     )
     return law
 end
@@ -78,3 +85,4 @@ output_dependencies(law::PlaceholderLaw) = law.dependencies
 is_affine(law::PlaceholderLaw) = law.affine
 tangent_is_symmetric(law::PlaceholderLaw) = law.symmetric_tangent
 initial_state(law::PlaceholderLaw) = law.state
+law_state(law::PlaceholderLaw) = law.state_quantities

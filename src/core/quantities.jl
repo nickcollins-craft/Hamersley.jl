@@ -168,6 +168,26 @@ struct GreenLagrangeStrainTensor <: AbstractKinematicQuantity end
 
 
 """
+    CosseratStrainTensor()
+
+The (non-symmetric) strain of a Cosserat continuum, measuring the deformation relative to
+the micro-rotation: ``ε = ∇u - \\mathcal{E} \\cdot ω`` under small strains, and its
+finite-strain counterpart ``Γ = R(ω)^T F - I``. It is measured per unit reference volume.
+"""
+struct CosseratStrainTensor <: AbstractKinematicQuantity end
+
+
+"""
+    WrynessTensor()
+
+The curvature (wryness) of the micro-rotation of a Cosserat continuum, conjugate to the
+couple stress. Under small strains it is ``κ = ∇ω``, which can also be written directly as
+the material gradient of the micro-rotation field.
+"""
+struct WrynessTensor <: AbstractKinematicQuantity end
+
+
+"""
     InfinitesimalStrainTensor()
 
 The infinitesimal strain ``ε = \\operatorname{sym}(∇u)``. It is only meaningful under
@@ -219,6 +239,23 @@ struct FirstPiolaStress <: AbstractStressMeasure end
 The second Piola–Kirchhoff stress ``S = F^{-1} P``, a material tensor.
 """
 struct SecondPiolaStress <: AbstractStressMeasure end
+
+
+"""
+    CosseratStress()
+
+The (non-symmetric) force stress of a Cosserat continuum, conjugate to the
+[`CosseratStrainTensor`](@ref).
+"""
+struct CosseratStress <: AbstractStressMeasure end
+
+
+"""
+    CoupleStress()
+
+The couple stress of a Cosserat continuum, conjugate to the [`WrynessTensor`](@ref).
+"""
+struct CoupleStress <: AbstractStressMeasure end
 
 
 """
@@ -409,6 +446,10 @@ quantity_configuration(::MaterialSecondGradient) = ReferenceConfiguration()
 quantity_configuration(::DeformationGradientTensor) = ReferenceConfiguration()
 quantity_configuration(::GreenLagrangeStrainTensor) = ReferenceConfiguration()
 quantity_configuration(::InfinitesimalStrainTensor) = ReferenceConfiguration()
+quantity_configuration(::CosseratStrainTensor) = ReferenceConfiguration()
+quantity_configuration(::WrynessTensor) = ReferenceConfiguration()
+quantity_configuration(::CosseratStress) = ReferenceConfiguration()
+quantity_configuration(::CoupleStress) = ReferenceConfiguration()
 quantity_configuration(::JacobianDeterminant) = ConfigurationIndependent()
 quantity_configuration(::CauchyStress) = CurrentConfiguration()
 quantity_configuration(::KirchhoffStress) = ReferenceConfiguration()
@@ -657,8 +698,16 @@ is_conjugate_pair(::SpatialGradient{VectorField}, ::CauchyStress) = true
 is_conjugate_pair(::SpatialGradient{VectorField}, ::KirchhoffStress) = true
 is_conjugate_pair(::InfinitesimalStrainTensor, ::CauchyStress) = true
 
-# Second-gradient continua: ∇∇δu ⋮ hyperstress.
+# Cosserat continua: δε : σ and δκ : m. Under small strains the wryness is the gradient of
+# the micro-rotation, so its gradient may be paired with the couple stress directly.
+is_conjugate_pair(::CosseratStrainTensor, ::CosseratStress) = true
+is_conjugate_pair(::WrynessTensor, ::CoupleStress) = true
+is_conjugate_pair(::SmallStrain, ::MaterialGradient{VectorField}, ::CoupleStress) = true
+
+# Second-gradient continua: ∇∇δu ⋮ hyperstress, or, discretised with an auxiliary gradient
+# field ψ ≈ ∇u (a micromorphic formulation), ∇δψ ⋮ hyperstress.
 is_conjugate_pair(::MaterialSecondGradient, ::HyperStress) = true
+is_conjugate_pair(::MaterialGradient{TensorField}, ::HyperStress) = true
 
 # Scalar transport: ∇δT · flux, in either configuration.
 is_conjugate_pair(::MaterialGradient{ScalarField}, ::MaterialFlux) = true

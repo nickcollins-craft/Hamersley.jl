@@ -26,6 +26,8 @@ makedocs(;
         "Home" => "index.md",
         "Architecture" => "architecture.md",
         "Boundary conditions (design)" => "boundary_conditions.md",
+        "Time integration (design)" => "time_integration.md",
+        "Quadrature and assembly (design)" => "quadrature_and_assembly.md",
     ],
 )
 

@@ -126,6 +126,47 @@ end
 
 
 # ---------------------------------------------------------------------------------------- #
+# --------------------------------- Regularity of operators ------------------------------ #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    supports_operator(conformity, vertex)
+
+Return `true` when an interpolation with Ferrite conformity `conformity` is regular enough
+for the operator or kinematic vertex `vertex` to be applied to it in a conforming
+discretisation.
+
+A value needs nothing. A gradient (and every kinematic vertex, which is built from one)
+needs ``H^1`` continuity. A divergence needs normal continuity, which ``H^1`` and
+``H(\\mathrm{div})`` provide. A second gradient needs ``H^2`` (``C^1``) continuity, which no
+Ferrite family provides: on ``C^0`` Lagrange elements the normal gradient jumps across
+faces, so a second-gradient term is not consistent (and on first-order simplices it
+vanishes outright). It needs a mixed (micromorphic) formulation with an auxiliary gradient
+field, or a ``C^0`` interior-penalty method with interface terms, which are not yet
+implemented.
+"""
+supports_operator(conformity, ::AbstractVertex) = true
+supports_operator(conformity, ::ReferenceGradient) = conformity isa Ferrite.H1Conformity
+supports_operator(conformity, ::AbstractKinematicVertex) =
+    conformity isa Ferrite.H1Conformity
+supports_operator(conformity, ::Divergence) =
+    conformity isa Ferrite.H1Conformity || conformity isa Ferrite.HdivConformity
+supports_operator(conformity, ::SecondGradient) = false
+
+
+"""
+    operator_description(vertex)
+
+Return a description of what `vertex` takes of its field, for messages.
+"""
+operator_description(::AbstractVertex) = "derivative"
+operator_description(::ReferenceGradient) = "gradient"
+operator_description(::AbstractKinematicVertex) = "gradient"
+operator_description(::Divergence) = "divergence"
+operator_description(::SecondGradient) = "second gradient"
+
+
+# ---------------------------------------------------------------------------------------- #
 # -------------------------------------- Resolution -------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 

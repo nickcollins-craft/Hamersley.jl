@@ -16,12 +16,21 @@ The rules, in the order they are applied:
 4. The flux of each term is measured per unit of the configuration it is integrated over.
 5. Under finite strains, the motion field exists and is a vector field.
 6. Each constitutive binding matches its law's declared inputs and outputs.
-7. Each field's interpolation family is supported, and element-local fields are reported.
+7. Each field's interpolation family is supported and regular enough for the operators
+   applied to it, and element-local fields are reported.
 8. Boundary conditions target derived traces, with conjugate quantities, and can be
    imposed; in strict mode, no non-standard trace is left defaulted.
 9. A claim that the problem is linear agrees with its structure.
 10. Every equation's residual depends on at least one unknown, since otherwise its rows of
     the tangent are empty and the system is singular.
+11. Nonlocal averages are not nested, and every lagged state variable they average is
+    declared by its law, with the same tag, and is averaged.
+12. Every time integrator is assigned to a declared field, every rate is integrated by
+    exactly one integrator, which defines its order, and every previous value depends on
+    some field.
+13. Everything stored at quadrature points (the state of a law, a nonlocal average, a
+    stored history) is integrated with one quadrature, so that it lives at one set of
+    points.
 =#
 
 
@@ -111,6 +120,9 @@ function verification(problem::Problem; throw_on_error::Bool=false)
     append!(messages, verification_boundary_conditions(problem))
     append!(messages, verification_linearity(problem))
     append!(messages, verification_dependence(problem))
+    append!(messages, verification_nonlocal(problem))
+    append!(messages, verification_time_integration(problem))
+    append!(messages, verification_quadrature(problem))
 
     report = VerificationReport(VerificationIssue.(messages))
     if throw_on_error && !passed(report)
@@ -200,47 +212,55 @@ end
 
 
 """
-    varied_fields(vertex)
-
-Return the fields that the operators and kinematic vertices beneath `vertex` act on, ignoring
-the motion fields of transforms (which enter the value but not the variation's
-direction).
-"""
-function varied_fields(vertex::AbstractVertex)
-    names = Symbol[]
-    for subvertex in collect_vertices(vertex)
-        if subvertex isa AbstractFieldOperator || subvertex isa AbstractKinematicVertex
-            push_unique!(names, operand_field(subvertex))
-        end
-    end
-    return names
-end
-
-
-"""
     verification_test_side(problem, equation, term)
 
 Rule 2: return a message if the test side of `term` is not the variation of a vertex built
-from field operators and kinematic vertices on the test field of `equation` alone.
+from field operators, kinematic vertices, transforms and kinematic maps that depends on
+the test field of `equation`. The vertex may depend on other fields as well (a Cosserat
+strain depends on the displacement and the micro-rotation): the variation is then the
+partial variation with respect to the test field.
 """
 function verification_test_side(problem::Problem, equation::Equation, term::Term)
     messages = String[]
     name = equation_name(equation)
     varied = term_test(term).vertex
 
+    # Rule 2: the test side cannot be averaged, since the variation of an average would
+    # couple each test function to its whole neighbourhood.
+    if any(vertex -> vertex isa NonlocalAverage, collect_vertices(varied))
+        push!(
+            messages,
+            "equation $name varies a nonlocal average; averages may only appear on the " *
+                "flux side of a term (as inputs to laws)",
+        )
+        return messages
+    end
+
+    # Rule 2: the test side is varied in the current iterate, so it cannot be a value fixed
+    # at the start of the step.
+    if any(vertex -> vertex isa Previous, collect_vertices(varied))
+        push!(
+            messages,
+            "equation $name varies a previous value; Previous may only appear on the " *
+                "flux side of a term",
+        )
+        return messages
+    end
+
     # Rule 2: the test side must be built from operators, not from constitutive outputs.
     if any(vertex -> vertex isa ConstitutiveOutput, collect_vertices(varied))
         push!(
             messages,
             "equation $name varies a constitutive output; the test side of a term must " *
-                "be built from field operators and kinematic vertices",
+                "be built from field operators, kinematic vertices and kinematic maps",
         )
         return messages
     end
 
-    # Rule 2: the varied vertex must depend on exactly the equation's test field.
+    # Rule 2: the varied vertex must depend on the equation's test field, since its partial
+    # variation with respect to any other field is not tested by this equation.
     fields = varied_fields(varied)
-    if fields != [test_field(equation)]
+    if !(test_field(equation) in fields)
         push!(
             messages,
             "equation $name is tested by $(test_field(equation)) but one of its terms " *
@@ -472,11 +492,13 @@ end
 """
     verification_interpolations(problem)
 
-Rule 7: return a message for every field whose interpolation family is not supported, and
-for every element-local field (whose static condensation is not yet written).
+Rule 7: return a message for every field whose interpolation family is not supported, for
+every element-local field (whose static condensation is not yet written), and for every
+operator applied to a field whose interpolation is not regular enough for it (see
+[`verification_regularity`](@ref)).
 """
 function verification_interpolations(problem::Problem)
-    messages = String[]
+    messages = verification_regularity(problem)
     for field in problem.fields
         # The single gate on interpolation families.
         if !is_supported_family(field_interpolation(field))
@@ -493,6 +515,64 @@ function verification_interpolations(problem::Problem)
         end
     end
     return messages
+end
+
+
+"""
+    verification_regularity(problem)
+
+Rule 7: return a message for every operator (or kinematic vertex) applied, on either side
+of a weak term, to a field of a supported family whose conformity is too weak for it (see
+[`supports_operator`](@ref)), such as a second gradient of a ``C^0`` Lagrange field. Each
+field and kind of operator is reported once.
+"""
+function verification_regularity(problem::Problem)
+    messages = String[]
+    reported = Tuple{Symbol,DataType}[]
+    for (_, term) in weak_form_terms(problem)
+        for side in (term_test(term), term_flux(term))
+            for vertex in collect_vertices(side)
+                # Only operators on declared fields of supported families are checked here.
+                if !(vertex isa AbstractFieldOperator || vertex isa AbstractKinematicVertex)
+                    continue
+                end
+                field = field_by_name(problem, operand_field(vertex))
+                if field === nothing || !is_supported_family(field_interpolation(field))
+                    continue
+                end
+
+                # The family's conformity must be regular enough for the operator.
+                conformity = family_conformity(field_interpolation(field))
+                key = (field_name(field), typeof(vertex))
+                if supports_operator(conformity, vertex) || key in reported
+                    continue
+                end
+                push!(reported, key)
+                push!(messages, regularity_message(field, vertex, conformity))
+            end
+        end
+    end
+    return messages
+end
+
+
+"""
+    regularity_message(field, vertex, conformity)
+
+Return the message reporting that `vertex` cannot be applied to `field`, whose
+interpolation has the conformity `conformity`.
+"""
+function regularity_message(field::Field, vertex::AbstractVertex, conformity)
+    family = interpolation_family(field_interpolation(field))
+    message =
+        "field $(field_name(field)) uses $family ($(nameof(typeof(conformity)))), " *
+            "which cannot represent the $(operator_description(vertex)) taken by $vertex"
+    if vertex isa SecondGradient
+        message *=
+            "; write the problem in a mixed (micromorphic) form with an auxiliary " *
+                "gradient field, since C^0 interior-penalty terms are not yet implemented"
+    end
+    return message
 end
 
 
@@ -609,7 +689,7 @@ function verification_schedule(problem::Problem)
         push!(
             messages,
             "phase $(phase_name(phase)) releases trace $(bc_trace(release)) of field " *
-                "$(bc_field(release)) on $(region_label(bc_region(release)))" *
+                "$(bc_field(release)) on $(regions_label(release))" *
                 "$(selection_label(bc_components(release))), which it does not inherit",
         )
     end
@@ -623,21 +703,23 @@ end
 Return a message if `bc` targets an undeclared field; acts on a kind of region it cannot
 act on; targets a trace that the weak form does not produce; pairs a quantity with a trace
 it is not conjugate to; cannot be imposed by the field's interpolation; selects components
-badly; has a value of the wrong shape; depends on the current position without being a
-follower load; or (for a Robin condition) has no flux for its field.
+badly; has a value of the wrong shape; or depends on the solution in a way its category
+does not allow.
 """
 function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryCondition)
     messages = String[]
-    location = "on $(region_label(bc_region(bc)))"
+    location = "on $(regions_label(bc))"
 
     # The condition's field must be declared.
-    if field_by_name(problem, bc_field(bc)) === nothing
+    written = field_by_name(problem, bc_field(bc))
+    if written === nothing
         push!(messages, "boundary condition targets undeclared field $(bc_field(bc))")
         return messages
     end
 
-    # We check the condition on the discretised fields, after the template's translation.
-    target_name, trace = translate_trace(problem.template, bc_field(bc), bc_trace(bc))
+    # Where it acts is checked on the discretised fields, after the template's
+    # translation: the target field, its trace and the selection of its components.
+    target_name, trace, selection = translated_condition(problem, bc)
     target = field_by_name(problem, target_name)
     if target === nothing
         push!(
@@ -674,9 +756,10 @@ function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryC
         )
     end
 
-    # Only supported families have a meaningful conformity to impose against.
+    # Only supported families have a meaningful conformity to impose against, and it is the
+    # translated trace that is imposed.
     if bc isa EssentialBC && is_supported_family(field_interpolation(target))
-        if imposition(bc, target) isa WeakImposition
+        if essential_imposition(target, trace, selection) isa WeakImposition
             push!(
                 messages,
                 "trace $trace of field $target_name cannot be imposed strongly by its " *
@@ -685,8 +768,9 @@ function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryC
         end
     end
 
-    # The components, the value and its dependencies are checked against the field.
-    append!(messages, verification_condition_value(bc, target, location))
+    # The value is written for the continuum quantity, so its components and shape are
+    # checked against the field it was written on.
+    append!(messages, verification_condition_value(bc, written, location))
     return messages
 end
 
@@ -695,9 +779,10 @@ end
     verification_condition_value(bc, target, location)
 
 Return a message for every badly formed component selection of `bc`, every value of the
-wrong shape for the field `target`, a dependence on the current position by anything but
-a follower load, and (for a Robin condition) a field without a Robin flux or a measure
-that is not a boundary measure. `location` names the region in the messages.
+wrong shape for the field `target` it is written on, a dependence on the current position
+by anything but a follower load, and a [`Robin`](@ref) value on anything but a natural
+condition.
+`location` names the regions in the messages.
 """
 function verification_condition_value(
     bc::AbstractBoundaryCondition,
@@ -733,14 +818,12 @@ function verification_condition_value(
         )
     end
 
-    # A Robin condition needs a flux for its field, and a boundary measure.
-    if bc isa RobinBC
-        if robin_quantity(field_shape(target), configuration(bc.measure)) === nothing
-            push!(messages, "$label has no Robin flux for a field of its shape")
-        end
-        if !(bc.measure isa AbstractBoundaryMeasure)
-            push!(messages, "$label is integrated over $(bc.measure), not a boundary")
-        end
+    # Only a natural condition's load can be affine in the trace it works against.
+    if depends_on_trace(bc_value(bc)) && !(bc isa AbstractNaturalCondition)
+        push!(
+            messages,
+            "value of $label is a Robin value, which only a natural condition may have",
+        )
     end
     return messages
 end
@@ -751,9 +834,9 @@ end
 
 Return a message for every pair of claims (by `conditions`, or by boundary terms written in
 the equations) on overlapping components of the same trace on the same region that cannot
-both hold: anything together with an essential condition, two natural conditions, or two
-Robin conditions. A natural condition, a Robin condition and boundary terms may share
-components, since they are all boundary integrals and their sum is explicit.
+both hold: anything together with an essential condition, or two natural conditions. A
+natural condition and boundary terms written in the equations may share components, since
+the terms are part of the weak form and their sum is explicit there.
 """
 function verification_conflicts(problem::Problem, conditions)
     messages = String[]
@@ -785,15 +868,15 @@ end
 Return `true` when the claims `a` and `b` on the same components cannot both hold.
 """
 function claims_conflict(a::TraceClaim, b::TraceClaim)
-    # An essential condition fixes the trace, so nothing else can claim it.
-    if a.status isa PrescribedTrace || b.status isa PrescribedTrace
+    # An essential condition constrains the trace, so nothing else can claim it.
+    if a.source isa AbstractEssentialCondition || b.source isa AbstractEssentialCondition
         return true
     end
 
-    # Two conditions of the same natural kind would be silently superposed.
-    both_natural = a.source isa NaturalBC && b.source isa NaturalBC
-    both_robin = a.source isa RobinBC && b.source isa RobinBC
-    return both_natural || both_robin
+    # Two natural conditions would be silently superposed.
+    both_natural =
+        a.source isa AbstractNaturalCondition && b.source isa AbstractNaturalCondition
+    return both_natural
 end
 
 
@@ -911,6 +994,336 @@ end
 
 
 # ---------------------------------------------------------------------------------------- #
+# -------------------------------- Rule 11: nonlocal averages ---------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    verification_nonlocal(problem)
+
+Rule 11: return a message for every nonlocal average of another average, and the messages
+of [`verification_lagged_state`](@ref).
+
+Assembly evaluates the inputs of every average first, then the averages, then the laws
+that read them (see `assembly/kernels.jl`); a nested average would need a further pass.
+
+When the averaged quantity depends only on the current global iterate (the equivalent
+strain of nonlocal damage, say), each point's local update stays local. When it is produced
+by the local update that reads it (the plastic strain of nonlocal plasticity), the local
+problems are coupled across the neighbourhood. A law cannot read an average of its own
+current outputs (the graph cannot express the cycle, since a binding's inputs exist before
+its outputs), but it can read an average of its own *lagged* state, through
+[`StateOf`](@ref): the coupling is then iterated together with the global Newton
+iteration, and checked here like any other vertex.
+"""
+function verification_nonlocal(problem::Problem)
+    messages = String[]
+    averages = nonlocal_averages(problem)
+    for average in averages
+        # An average must not contain another average.
+        if any(vertex -> vertex isa NonlocalAverage, collect_vertices(average.vertex))
+            push!(
+                messages,
+                "a nonlocal average averages another nonlocal average; nested averages " *
+                    "are not yet supported",
+            )
+        end
+    end
+    append!(messages, verification_lagged_state(problem))
+    return messages
+end
+
+
+"""
+    verification_lagged_state(problem)
+
+Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no binding
+of `problem` uses (or that several use), a state variable its law does not declare (see
+[`law_state`](@ref)), a tag other than the declared one, or a law without internal state,
+and for every one that is not beneath a nonlocal average, where alone the lag means
+something.
+"""
+function verification_lagged_state(problem::Problem)
+    messages = String[]
+    bindings = problem_constitutive(problem)
+
+    # Every lagged state must resolve to exactly one binding, whose law declares it.
+    for vertex in problem_vertices(problem)
+        if !(vertex isa StateOf)
+            continue
+        end
+        label = "StateOf($(repr(vertex.law)), $(repr(vertex.variable)))"
+        matches = filter(binding -> law_name(binding.law) === vertex.law, bindings)
+        if isempty(matches)
+            push!(messages, "$label names a law that no binding of the problem uses")
+            continue
+        elseif length(matches) > 1
+            push!(messages, "$label is ambiguous: several bindings use law $(vertex.law)")
+            continue
+        end
+        law = only(matches).law
+        declared = law_state(law)
+        if !haskey(declared, vertex.variable)
+            valid = isempty(declared) ? "none" : join(string.(keys(declared)), ", ")
+            push!(
+                messages,
+                "$label names a state variable that law $(vertex.law) does not declare, " *
+                    "please choose from: $valid",
+            )
+        elseif declared[vertex.variable] != vertex.quantity
+            push!(
+                messages,
+                "$label carries $(vertex.quantity), but law $(vertex.law) declares " *
+                    "$(declared[vertex.variable])",
+            )
+        end
+        if initial_state(law) === nothing
+            push!(messages, "$label reads law $(vertex.law), which carries no state")
+        end
+    end
+
+    # The lag only means something beneath an average.
+    for vertex in vertices_outside_averages(problem)
+        if vertex isa StateOf
+            push!(
+                messages,
+                "StateOf($(repr(vertex.law)), $(repr(vertex.variable))) is not beneath a " *
+                    "nonlocal average; a law reads its own state directly",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    problem_vertices(problem)
+
+Return every distinct vertex beneath the test and flux sides of every term of `problem`.
+"""
+function problem_vertices(problem::Problem)
+    vertices = AbstractVertex[]
+    for (_, term) in problem_terms(problem)
+        for side in (term_test(term), term_flux(term))
+            for vertex in collect_vertices(side)
+                push_unique!(vertices, vertex)
+            end
+        end
+    end
+    return vertices
+end
+
+
+"""
+    vertices_outside_averages(problem)
+
+Return every distinct vertex of `problem` that can be reached from a term without passing
+through a nonlocal average.
+"""
+function vertices_outside_averages(problem::Problem)
+    vertices = AbstractVertex[]
+    for (_, term) in problem_terms(problem)
+        for side in (term_test(term), term_flux(term))
+            collect_outside_averages!(vertices, side)
+        end
+    end
+    return vertices
+end
+
+
+"""
+    collect_outside_averages!(vertices, vertex)
+
+Append `vertex` and everything beneath it to `vertices`, stopping at nonlocal averages.
+"""
+function collect_outside_averages!(vertices::Vector{AbstractVertex}, vertex::AbstractVertex)
+    if vertex isa NonlocalAverage
+        return nothing
+    end
+    push_unique!(vertices, vertex)
+    for child in subvertices(vertex)
+        collect_outside_averages!(vertices, child)
+    end
+    return nothing
+end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------- Rule 12: time integration ------------------------------ #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    verification_time_integration(problem)
+
+Rule 12: return a message for every entry of the `time_integration` of `problem` that names
+an undeclared field, the messages of [`rate_issues`](@ref) for every [`Rate`](@ref), and a
+message for every [`Previous`](@ref) of a vertex that depends on no field (lagged state, or
+a law output that depends on no input), whose value at the start of the step is not
+something the history can hold.
+"""
+function verification_time_integration(problem::Problem)
+    messages = String[]
+
+    # Every integrator must belong to a declared field.
+    declared = field_names(problem)
+    for name in keys(time_integration(problem))
+        if !(name in declared)
+            valid = join(string.(declared), ", ")
+            push!(
+                messages,
+                "time_integration names undeclared field $name, please choose from: $valid",
+            )
+        end
+    end
+
+    # Every rate must resolve to one integrator that defines its order, and every previous
+    # value must be of something computed from the fields.
+    assumption = kinematic_assumption(problem)
+    for vertex in problem_vertices(problem)
+        if vertex isa Rate
+            append!(messages, rate_issues(problem, vertex))
+        elseif vertex isa Previous && isempty(vertex_fields(vertex.vertex, assumption))
+            push!(
+                messages,
+                "$(previous_label(vertex)) depends on no field; Previous only applies to " *
+                    "quantities computed from the fields",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    rate_issues(problem, rate)
+
+Return a message when `rate` depends on no field; names, through its `field`, a field that
+its vertex does not depend on; is integrated by a declared field without an integrator;
+depends on fields with different integrators without naming one; or has an order that its
+integrator does not define. Undeclared fields are left to rule 1.
+"""
+function rate_issues(problem::Problem, rate::Rate)
+    label = rate_label(rate)
+    fields = vertex_fields(rate.vertex, kinematic_assumption(problem))
+    if isempty(fields)
+        return ["$label depends on no field, so no time integrator applies to it"]
+    end
+
+    # A named field must be one the rate depends on; it then decides alone.
+    if rate.field !== nothing
+        if !(rate.field in fields)
+            valid = join(string.(fields), ", ")
+            return [
+                "$label names field $(rate.field), which its vertex does not depend on, " *
+                    "please choose from: $valid",
+            ]
+        end
+        fields = [rate.field]
+    end
+    fields = filter(name -> field_by_name(problem, name) !== nothing, fields)
+
+    # Every field that integrates the rate needs an integrator, given explicitly.
+    integrated = Pair{Symbol,AbstractTimeIntegrator}[]
+    missing_fields = Symbol[]
+    for name in fields
+        integrator = field_integrator(problem, name)
+        if integrator === nothing
+            push!(missing_fields, name)
+        else
+            push!(integrated, name => integrator)
+        end
+    end
+    if !isempty(missing_fields)
+        names = join(string.(missing_fields), ", ")
+        example = join(["$name = BackwardEuler()" for name in missing_fields], ", ")
+        return [
+            "$label is integrated by field(s) $names, which have no time integrator; " *
+                "give one with time_integration = ($example,), or QuasiStatic() for a " *
+                "steady solve",
+        ]
+    end
+
+    # The fields must agree on the integrator, unless the rate names the one it uses.
+    integrators = unique(AbstractTimeIntegrator[last(entry) for entry in integrated])
+    if length(integrators) > 1
+        described = join(
+            [
+                "$name ($(integrator_label(integrator)))" for
+                (name, integrator) in integrated
+            ],
+            ", ",
+        )
+        return [
+            "$label depends on fields with different time integrators, $described; " *
+                "name the one that integrates it with Rate(…; field = :$(first(fields)))",
+        ]
+    elseif isempty(integrators)
+        return String[]
+    end
+
+    # The integrator must define the order of the rate.
+    integrator = only(integrators)
+    if rate.order > max_order(integrator)
+        return [
+            "$label has order $(rate.order), which $(integrator_label(integrator)) does " *
+                "not define (it defines rates up to order $(max_order(integrator)))",
+        ]
+    end
+    return String[]
+end
+
+
+# ---------------------------------------------------------------------------------------- #
+# --------------------------------- Rule 13: quadrature ---------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    verification_quadrature(problem)
+
+Rule 13: return a message for everything stored at quadrature points that the terms of
+`problem` integrate with different rules on some reference shape (see
+[`point_data_items`](@ref)). Such data lives at the points of one rule: a law with state
+read by a stiffness at one point and by an inertia at three would carry two unrelated
+histories. It is never transferred between rules, so the terms must share their
+quadrature. Automatic terms already do (see [`term_degree`](@ref)), so what is reported is
+an explicit degree that disagrees, or data read both in the volume and on facets.
+"""
+function verification_quadrature(problem::Problem)
+    messages = String[]
+    labelled = labelled_terms(problem)
+    for (item, reads) in point_data_items(problem)
+        users = [(label, term) for (label, term) in labelled if term_reads(term, reads)]
+        if length(users) < 2
+            continue
+        end
+
+        # One message per item, for the first shape on which its rules differ.
+        for shape in QUADRATURE_SHAPES
+            rules = [term_rule(term, problem, shape) for (_, term) in users]
+            if all(==(first(rules)), rules)
+                continue
+            end
+            described = join(
+                [
+                    "$label: degree $(term_degree(term, problem, shape))" *
+                    (is_volume_term(term) ? "" : " on facets") for (label, term) in users
+                ],
+                "; ",
+            )
+            push!(
+                messages,
+                "$item is stored at quadrature points, but its terms are integrated " *
+                    "with different quadratures on $(shape_label(shape)) ($described); " *
+                    "give them the same quadrature with Term(…; quadrature = d), or leave " *
+                    "them automatic",
+            )
+            break
+        end
+    end
+    return messages
+end
+
+
+# ---------------------------------------------------------------------------------------- #
 # ------------------------------------- Explanation -------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
@@ -918,8 +1331,9 @@ end
     explain(problem)
 
 Return a human-readable summary of `problem`: its kinematic assumption, fields, equations,
-laws, whether it is linear, and, phase by phase, the status of every derived boundary trace
-and the discrete conditions (at points and along edges).
+laws, whether it is linear, the time integrator of each field, the history kept from one
+step to the next, how each term is integrated, and, phase by phase, the status of every
+derived boundary trace and the discrete conditions (at points and along edges).
 """
 function explain(problem::Problem)
     lines = String["Problem under $(kinematic_assumption(problem))"]
@@ -940,6 +1354,21 @@ function explain(problem::Problem)
     law_names = [string(law_name(binding.law)) for binding in problem_constitutive(problem)]
     push!(lines, "  laws: " * (isempty(law_names) ? "none" : join(law_names, ", ")))
     push!(lines, "  linear (inferred): $(is_affine(problem))")
+
+    # The time integrator of every field that has one.
+    integrators = String[
+        "$name: $(integrator_label(integrator))" for
+        (name, integrator) in pairs(time_integration(problem))
+    ]
+    summary = isempty(integrators) ? "none" : join(integrators, ", ")
+    push!(lines, "  time integration: " * summary)
+    append!(lines, history_lines(problem, "  "))
+
+    # How every term is integrated.
+    push!(lines, "  quadrature:")
+    for (label, term) in labelled_terms(problem)
+        push!(lines, "    $label: $(quadrature_summary(term, problem))")
+    end
 
     # The status of every derived trace on every named region, phase by phase.
     phases = problem_phases(problem)

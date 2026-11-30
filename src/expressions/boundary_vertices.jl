@@ -1,17 +1,16 @@
 #=
 Boundary vertices.
 
-Natural and Robin conditions are compiled into boundary terms of the weak form, so that
-the linearity, coupling and measure analyses (and, later, assembly) treat them exactly as
-they treat every other term. These are the vertices those terms are built from: the trace
-of the test function on the boundary, a prescribed load, and the flux of a Robin
-condition.
+Natural conditions are compiled into boundary terms of the weak form, so that the
+linearity, coupling and measure analyses (and, later, assembly) treat them exactly as they
+treat every other term. These are the vertices those terms are built from: the trace of the
+test function on the boundary, and the prescribed load.
 
 A dead load is constant, so its term is affine and depends on no field. A follower load is
 integrated over the current boundary, whose pull-back (Nanson's formula) depends on the
 motion; that dependence belongs to the term's measure, not to the load. A load whose value
 depends on the current position (a hydrostatic pressure on a deforming body) depends on the
-motion through its value as well.
+motion through its value as well, and a Robin value depends affinely on its own trace.
 =#
 
 
@@ -39,97 +38,76 @@ quantity(::BoundaryTrace, ::Tuple) = nothing
 
 
 """
-    BoundaryLoad(quantity, value, components)
+    BoundaryLoad(quantity, value, components, field, trace)
 
 The load of a natural condition: the boundary quantity `quantity`, with the prescribed
-value `value`, on the components `components`.
+value `value`, on the components `components`, doing work against the trace `trace` of
+`field`.
+
+A dead load depends on no field. A value that depends on the current position depends on
+the motion under finite strains (under small strains the current and reference positions
+coincide), and a [`Robin`](@ref) value depends, affinely, on the field whose trace it works
+against.
 
 # Fields
 - `quantity::Q`: the [`AbstractBoundaryQuantity`](@ref) tag.
 - `value::P`: the [`AbstractPrescription`](@ref).
 - `components::C`: the [`AbstractComponentSelection`](@ref).
+- `field::Symbol`: the field the load does work against.
+- `trace::T`: the [`AbstractTrace`](@ref) the load does work against.
 """
 struct BoundaryLoad{
     Q<:AbstractBoundaryQuantity,
     P<:AbstractPrescription,
     C<:AbstractComponentSelection,
+    T<:AbstractTrace,
 } <: AbstractVertex
     quantity::Q
     value::P
     components::C
+    field::Symbol
+    trace::T
 end
 
 
 quantity(load::BoundaryLoad, ::Tuple) = load.quantity
 
-# A prescribed value depends on no field, unless it depends on the current position under
-# finite strains (under small strains the current and reference positions coincide).
-vertex_fields(::BoundaryLoad, ::SmallStrain) = Symbol[]
 
-function vertex_fields(load::BoundaryLoad, assumption::FiniteStrain)
-    if depends_on_current_position(load.value)
-        return [motion_field(assumption)]
-    else
-        return Symbol[]
+function vertex_fields(load::BoundaryLoad, assumption::AbstractKinematicAssumption)
+    fields = Symbol[]
+
+    # A Robin value depends on the field whose trace it works against.
+    if depends_on_trace(load.value)
+        push!(fields, load.field)
     end
-end
 
-is_affine(load::BoundaryLoad, assumption::AbstractKinematicAssumption) =
-    isempty(vertex_fields(load, assumption))
-
-subvertices(::BoundaryLoad) = ()
-
-
-"""
-    RobinFlux(field, coefficient, reference, components, configuration)
-
-The flux ``h (T - T_∞)`` of a Robin condition on `field`. Its tag is a normal flux for a
-scalar field and a traction for a vector field, per unit area of `configuration`.
-
-# Fields
-- `field::Symbol`: the field.
-- `coefficient::Float64`: the coefficient ``h``.
-- `reference::P`: the reference value ``T_∞``, an [`AbstractPrescription`](@ref).
-- `components::C`: the [`AbstractComponentSelection`](@ref).
-- `configuration::K`: the configuration whose area the coefficient is measured per unit
-  of.
-"""
-struct RobinFlux{
-    P<:AbstractPrescription,
-    C<:AbstractComponentSelection,
-    K<:AbstractConfiguration,
-} <: AbstractVertex
-    field::Symbol
-    coefficient::Float64
-    reference::P
-    components::C
-    configuration::K
-end
-
-
-function quantity(flux::RobinFlux, fields::Tuple)
-    # The tag follows the field's shape and the configuration of the coefficient.
-    field = lookup_field(fields, flux.field)
-    if field === nothing
-        return nothing
+    # A value of the current position depends on the motion, under finite strains only.
+    if assumption isa FiniteStrain && depends_on_current_position(load.value)
+        push_unique!(fields, motion_field(assumption))
     end
-    return robin_quantity(field_shape(field), flux.configuration)
+    return fields
 end
 
 
-"""
-    robin_quantity(field_shape, configuration)
+function is_affine(load::BoundaryLoad, assumption::AbstractKinematicAssumption)
+    # A Robin value is affine in its trace; a value of the current position is not affine
+    # in the motion.
+    follows_position = depends_on_current_position(load.value)
+    return !(assumption isa FiniteStrain && follows_position)
+end
 
-Return the tag of the flux of a Robin condition on a field of shape `field_shape`, per
-unit area of `configuration`, or `nothing` for shapes without one.
-"""
-robin_quantity(::AbstractFieldShape, ::AbstractConfiguration) = nothing
-robin_quantity(::ScalarField, ::ReferenceConfiguration) = ReferenceNormalFlux()
-robin_quantity(::ScalarField, ::CurrentConfiguration) = SpatialNormalFlux()
-robin_quantity(::VectorField, ::ReferenceConfiguration) = ReferenceTraction()
-robin_quantity(::VectorField, ::CurrentConfiguration) = SpatialTraction()
 
-# The flux is affine in its field, with a constant coefficient.
-vertex_fields(flux::RobinFlux, ::AbstractKinematicAssumption) = [flux.field]
-is_affine(::RobinFlux, ::AbstractKinematicAssumption) = true
-subvertices(flux::RobinFlux) = (Value(flux.field),)
+# A Robin value reads its trace, so the trace is a vertex beneath the load.
+subvertices(load::BoundaryLoad) =
+    depends_on_trace(load.value) ? (trace_operator(load.field, load.trace),) : ()
+
+
+"""
+    trace_operator(field, trace)
+
+Return the vertex for `trace` of `field` on the boundary: the value itself for the value
+trace, and a [`BoundaryTrace`](@ref) otherwise. Its variation is the test side of a
+natural condition's boundary term, and a Robin value reads it.
+"""
+trace_operator(field::Symbol, ::ValueTrace) = Value(field)
+trace_operator(field::Symbol, trace::AbstractTrace) = BoundaryTrace(field, trace)

@@ -168,6 +168,35 @@ end
 
 
 """
+    Normal(components = nothing)
+
+The contraction of the trace's value with the reference normal ``n_0``: ``u \\cdot n_0`` for
+a vector (a sliding condition), ``ψ \\, n_0`` for a tensor (the normal gradient carried by
+an auxiliary gradient field), optionally restricted to some components of the result. The
+reference normal is used because a rigid plane's normal does not change, so the condition
+is exact for any deformation on a flat face. On faces aligned with the axes it selects
+components; on other faces it is imposed by affine constraints.
+
+# Fields
+- `components::C`: the selected components of the contraction.
+"""
+struct Normal{C<:AbstractComponentSelection} <: AbstractComponentSelection
+    components::C
+end
+
+Normal(components=nothing) = Normal(component_selection(components))
+
+
+"""
+    Tangential()
+
+What is left of the trace's value once its contraction with the reference normal is taken
+away (the tangential components of a vector, for example).
+"""
+struct Tangential <: AbstractComponentSelection end
+
+
+"""
     component_selection(components)
 
 Return the selection that the `components` keyword of a condition names: `nothing` (or
@@ -188,6 +217,8 @@ Return a message for every way in which `selection` is malformed (no components,
 indices below one).
 """
 selection_issues(::AbstractComponentSelection) = String[]
+
+selection_issues(selection::Normal) = selection_issues(selection.components)
 
 function selection_issues(selection::Union{SomeComponents,AllComponentsExcept})
     messages = String[]
@@ -237,6 +268,12 @@ overlaps(::AbstractComponentSelection, ::AbstractComponentSelection) = true
 overlaps(a::SomeComponents, b::SomeComponents) = !isempty(intersect(a.indices, b.indices))
 overlaps(a::SomeComponents, b::AllComponentsExcept) = !issubset(a.indices, b.indices)
 overlaps(a::AllComponentsExcept, b::SomeComponents) = overlaps(b, a)
+
+# The normal and tangential parts never share a component; two normal selections share one
+# when their components do. Anything else may share one with them.
+overlaps(a::Normal, b::Normal) = overlaps(a.components, b.components)
+overlaps(::Normal, ::Tangential) = false
+overlaps(::Tangential, ::Normal) = false
 
 
 """
@@ -295,6 +332,34 @@ function remove_components(selection::AllComponentsExcept, removed::AllComponent
 end
 
 
+# The normal and tangential parts of every component complement each other.
+function remove_components(::AllComponents, removed::Normal)
+    if selects_all(removed.components)
+        return Tangential()
+    else
+        # Every component but some of the normal ones cannot be described symbolically, so
+        # the selection is kept, and the conflict rule reports the overlap.
+        return AllComponents()
+    end
+end
+
+remove_components(::AllComponents, ::Tangential) = Normal()
+
+function remove_components(selection::Normal, removed::Normal)
+    remaining = remove_components(selection.components, removed.components)
+    return remaining === nothing ? nothing : Normal(remaining)
+end
+
+remove_components(selection::Normal, ::Tangential) = selection
+remove_components(selection::Tangential, ::Normal) = selection
+remove_components(::Tangential, ::Tangential) = nothing
+
+# Any other mixture of frames cannot be described symbolically, so the selection is kept
+# whole, and the conflict rule reports the overlap.
+remove_components(selection::AbstractComponentSelection, ::AbstractComponentSelection) =
+    selection
+
+
 """
     remaining_selection(indices)
 
@@ -320,3 +385,7 @@ selection_label(selection::SomeComponents) =
     " [components $(join(string.(selection.indices), ", "))]"
 selection_label(selection::AllComponentsExcept) =
     " [all components except $(join(string.(selection.indices), ", "))]"
+selection_label(selection::Normal) = selects_all(selection.components) ?
+    " [normal component]" :
+    " [normal component, " * lstrip(selection_label(selection.components), [' ', '['])
+selection_label(::Tangential) = " [tangential components]"

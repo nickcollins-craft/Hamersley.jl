@@ -17,6 +17,31 @@ admitted later without rewriting it:
    cell's orientation.
 3. It loops over the integration domains its terms name (cells, boundary facets, and
    later interior facets) rather than hard-coding cells and boundaries.
+
+Assembly is not always one pass over the cells. A nonlocal average makes the value at a
+quadrature point depend on the values at every point within the kernel's interaction
+radius, so a problem with averages is assembled in three passes (see
+[`evaluation_passes`](@ref)):
+
+1. evaluate the input of every average at every quadrature point (updating the state of
+   any law beneath an average), and store it; a lagged state variable ([`StateOf`](@ref))
+   is read from the state that its law stored at the previous iteration (or from the
+   converged state of the last step, at the first iteration);
+2. average the stored values with the neighbour lists built at compile time
+   ([`average!`](@ref)), and store the averages;
+3. assemble cell by cell, as for a local problem, with the laws that read an average given
+   its stored value.
+
+A kernel therefore never assumes that everything it needs is computed from its own cell:
+averaged inputs arrive from the averaging pass. The verification rules out what three
+passes cannot do (nested averages). A law whose own state is averaged (nonlocal plasticity)
+does not break the passes: its state is read from the previous iteration, so the coupling
+between neighbouring points is iterated together with the global Newton iteration, and a
+step converges only when the averaged state has stopped changing as well
+([`has_lagged_state`](@ref)).
+With an exact nonlocal tangent ([`NonlocalTangent`](@ref)) the third pass also assembles the
+blocks between interacting cells ([`interacting_cells`](@ref)); with [`LocalTangent`](@ref)
+it drops them.
 =#
 
 
@@ -50,6 +75,58 @@ struct TangentOnly <: AbstractAssemblyMode end
 Assemble both the residual and the tangent.
 """
 struct ResidualAndTangent <: AbstractAssemblyMode end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------------ Assembly passes ----------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    AbstractAssemblyPass
+
+Supertype of the passes over the quadrature points that assembly makes.
+"""
+abstract type AbstractAssemblyPass end
+
+
+"""
+    AverageInputsPass()
+
+Evaluate and store the input of every nonlocal average at every quadrature point.
+"""
+struct AverageInputsPass <: AbstractAssemblyPass end
+
+
+"""
+    AveragingPass()
+
+Average the stored inputs over each point's neighbourhood, and store the averages.
+"""
+struct AveragingPass <: AbstractAssemblyPass end
+
+
+"""
+    AssemblyPass()
+
+Assemble the residual and tangent cell by cell, reading any stored averages.
+"""
+struct AssemblyPass <: AbstractAssemblyPass end
+
+
+"""
+    evaluation_passes(problem)
+
+Return the passes that assembling `problem` takes, in order: a single
+[`AssemblyPass`](@ref) for a local problem, and [`AverageInputsPass`](@ref),
+[`AveragingPass`](@ref) and [`AssemblyPass`](@ref) for one with nonlocal averages.
+"""
+function evaluation_passes(problem::Problem)
+    if isempty(nonlocal_averages(problem))
+        return (AssemblyPass(),)
+    else
+        return (AverageInputsPass(), AveragingPass(), AssemblyPass())
+    end
+end
 
 
 """

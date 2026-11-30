@@ -5,8 +5,11 @@ The formulation layer is deliberately not type-stable: it is small, it is built 
 it is easier to read and to check as a loose graph. The hot loop of assembly must be
 type-stable. Compilation is the single step between the two: it verifies the problem,
 checks it against the grid, resolves every interpolation per subdomain, and turns the
-graph into concretely typed element kernels (closures over Ferrite cell values, with
-fields addressed through named tuples).
+graph into concretely typed element kernels (closures over laws and parameters, with
+fields addressed through named tuples), one per integration group: the terms integrated
+over the same domain with the same quadrature. Kernels hold nothing mutable, so that
+several tasks can call one at once; the Ferrite cell values, local arrays and assemblers
+they write to are per-task scratch (see the quadrature and assembly design page).
 
 This replaces the earlier "Ferrite backend" abstraction. Hamersley is built on Ferrite,
 so Ferrite's types are used directly below this point.

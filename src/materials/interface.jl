@@ -2,15 +2,16 @@
 The constitutive law interface.
 
 A constitutive law in Hamersley is a map from a named tuple of tagged inputs (kinematic
-quantities, field values, their rates) and an old internal state to a named tuple of
-tagged outputs and a new internal state. The law declares *what* it consumes and
+quantities, field values, their rates), the internal state at the start of the step and
+the step itself to a named tuple of tagged outputs and a new internal state. The law declares *what* it consumes and
 produces through quantity tags; a `Constitutive` vertex in the formulation (see
 `expressions/constitutive.jl`) says *which* vertices feed each input.
 
 Three design decisions are fixed here, ahead of the numerics:
 
 1. A law returns the tangent of its *time-discrete* update, taken with respect to the
-   current-step inputs only, with the old state and the time step held fixed. Typically
+   current-step inputs only, with the state at the start of the step and the step itself
+   held fixed. Typically
    this is the algorithmic (consistent) tangent, but a law may return a different one (for
    example a secant or stabilised tangent) when that gives better global behaviour. The
    framework uses whichever tangent the law returns, without checking it against the
@@ -27,6 +28,9 @@ Three design decisions are fixed here, ahead of the numerics:
 
 Rates of inputs (``\dot{ε}``, ``\dot{T}``) are inputs like any other. The factor that
 relates a rate to the current unknowns belongs to the time integrator, never to the law.
+A law does integrate its own internal variables over the step (usually by backward Euler,
+in a return mapping), whatever integrator the fields use: that keeps the material library
+independent of the global scheme.
 =#
 
 
@@ -155,15 +159,30 @@ initial_state(::AbstractLaw) = nothing
 
 
 """
-    constitutive_update(law, inputs, state_old, Δt)
+    law_state(law)
 
-Evaluate the time-discrete update of `law`.
+Return a named tuple mapping each internal state variable of `law` that other vertices may
+read (through [`StateOf`](@ref)) to its quantity tag. By default a law exposes none of its
+state; a law whose state is averaged by a nonlocal model (the plastic strain of nonlocal
+plasticity, say) declares it here.
+"""
+law_state(::AbstractLaw) = NamedTuple()
+
+
+"""
+    constitutive_update(law, inputs, state_n, step)
+
+Evaluate the time-discrete update of `law` over `step`.
 
 # Arguments
 - `law`: the constitutive law, holding its material parameters.
-- `inputs`: a named tuple with one value per input slot of `law`, at the current step.
-- `state_old`: the converged internal state at the previous step.
-- `Δt`: the time step.
+- `inputs`: a named tuple with one value per input slot of `law`, at the end of the step
+  (the current iterate).
+- `state_n`: the converged internal state at the start of the step, ``t_n``. It is never
+  the state of the previous iteration: a law is evaluated afresh from ``t_n`` at every
+  iteration, so that its update is a function of the current inputs alone.
+- `step`: the [`TimeStep`](@ref); a law reads its length as `step.Δt`, and its start as
+  `step.t_n` when its parameters depend on time.
 
 # Returns
 A tuple `(outputs, tangents, state_new)`, where `outputs` has one value per output of the
@@ -172,7 +191,7 @@ on, and `state_new` is the updated internal state. The tangents are typically th
 algorithmic (consistent) tangent of the update, but a law may return a different one; the
 framework uses them as given.
 """
-function constitutive_update(law::AbstractLaw, inputs, state_old, Δt)
+function constitutive_update(law::AbstractLaw, inputs, state_n, step::TimeStep)
     not_yet_implemented("constitutive_update for $(law_name(law))")
     return nothing
 end

@@ -52,6 +52,24 @@ end
 
 
 """
+    varied_fields(vertex)
+
+Return the fields that the operators and kinematic vertices beneath `vertex` act on,
+ignoring the motion fields of transforms (which enter the value but not the variation's
+direction). These are the fields with respect to which `vertex` can be varied.
+"""
+function varied_fields(vertex::AbstractVertex)
+    names = Symbol[]
+    for subvertex in collect_vertices(vertex)
+        if subvertex isa AbstractFieldOperator || subvertex isa AbstractKinematicVertex
+            push_unique!(names, operand_field(subvertex))
+        end
+    end
+    return names
+end
+
+
+"""
     referenced_fields(vertex)
 
 Return every field name that `vertex` or any vertex beneath it refers to, whether or not the

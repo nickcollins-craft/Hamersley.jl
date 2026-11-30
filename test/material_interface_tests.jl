@@ -48,7 +48,11 @@ Tests of the constitutive law interface and the library declarations.
             dependencies=(P=(),),
         )
         @test Hamersley.declared_dependencies(constant, :P) == ()
-        @test_throws NotYetImplemented Hamersley.constitutive_update(law, (;), nothing, 1.0)
+        step = TimeStep(t_n=0.0, dt=1.0)
+        @test_throws NotYetImplemented Hamersley.constitutive_update(law, (;), nothing, step)
+
+        # A bare step length is no longer a step.
+        @test_throws MethodError Hamersley.constitutive_update(law, (;), nothing, 1.0)
     end
 
     @testset "Bindings" begin

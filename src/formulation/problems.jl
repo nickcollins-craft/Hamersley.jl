@@ -2,8 +2,9 @@
 Problems.
 
 A problem gathers the fields, the equations and the boundary conditions (as a schedule of
-phases, see `schedules.jl`), together with the one declaration that everything else
-depends on: the kinematic assumption. It also records an optional user claim that the
+phases, see `schedules.jl`), the time integrator of each field that is integrated in time,
+together with the one declaration that everything else depends on: the kinematic
+assumption. It also records an optional user claim that the
 problem is linear, which the formulation verification checks once against the structure of
 the formulation.
 =#
@@ -11,8 +12,8 @@ the formulation.
 
 """
     Problem(; fields, equations = (), boundary_conditions = (), schedule = nothing,
-              kinematics, linear = nothing, strict_boundaries = false,
-              template = NoTemplate())
+              kinematics, time_integration = (;), linear = nothing,
+              strict_boundaries = false, template = NoTemplate())
 
 A formulation, ready to be verified and (eventually) compiled against a mesh.
 
@@ -25,6 +26,12 @@ A formulation, ready to be verified and (eventually) compiled against a mesh.
   single phase that never ends; giving both is an error.
 - `kinematics::K`: the [`AbstractKinematicAssumption`](@ref), either `SmallStrain()` or
   `FiniteStrain(motion = :u)`.
+- `time_integration::TI`: a named tuple mapping field names to their
+  [`AbstractTimeIntegrator`](@ref)s, such as
+  `(u = Newmark(beta = 1/4, gamma = 1/2), T = BackwardEuler())`. A field left out has no
+  integrator, and a [`Rate`](@ref) of it is a verification error rather than a silent
+  zero; a steady solve of a problem with rates gives its fields `QuasiStatic()`
+  explicitly.
 - `linear::Union{Bool,Nothing}`: a user claim that the problem is (or is not) linear, or
   `nothing` to let the structure decide. A claim of `true` is checked by the formulation
   verification; a claim of `false` is always honoured, and selects Newton's method even for
@@ -40,6 +47,7 @@ struct Problem{
     S<:Schedule,
     K<:AbstractKinematicAssumption,
     T<:AbstractFormulationTemplate,
+    TI<:NamedTuple,
 }
     fields::Fs
     equations::Es
@@ -48,6 +56,7 @@ struct Problem{
     linear::Union{Bool,Nothing}
     strict_boundaries::Bool
     template::T
+    time_integration::TI
 end
 
 
@@ -57,6 +66,7 @@ function Problem(;
     boundary_conditions::Union{Tuple,Nothing}=nothing,
     schedule::Union{Schedule,Nothing}=nothing,
     kinematics::Union{AbstractKinematicAssumption,Nothing}=nothing,
+    time_integration::NamedTuple=(;),
     linear::Union{Bool,Nothing}=nothing,
     strict_boundaries::Bool=false,
     template::AbstractFormulationTemplate=NoTemplate(),
@@ -86,6 +96,20 @@ function Problem(;
         single_phase_schedule(something(boundary_conditions, ()))
     end
 
+    # Every entry of the time integration must be an integrator; which fields they name is
+    # checked by the formulation verification, with the other references to fields.
+    for (name, integrator) in pairs(time_integration)
+        if !(integrator isa AbstractTimeIntegrator)
+            throw(
+                ArgumentError(
+                    "time_integration.$name must be a time integrator, got " *
+                        "$(repr(integrator)), please choose from: QuasiStatic(), " *
+                        "BackwardEuler(), Newmark(beta = …, gamma = …)",
+                ),
+            )
+        end
+    end
+
     problem = Problem(
         fields,
         equations,
@@ -94,6 +118,7 @@ function Problem(;
         linear,
         strict_boundaries,
         template,
+        time_integration,
     )
     return problem
 end
@@ -103,6 +128,53 @@ problem_fields(problem::Problem) = problem.fields
 problem_equations(problem::Problem) = problem.equations
 problem_schedule(problem::Problem) = problem.schedule
 kinematic_assumption(problem::Problem) = problem.kinematics
+time_integration(problem::Problem) = problem.time_integration
+
+
+"""
+    field_integrator(problem, name)
+
+Return the [`AbstractTimeIntegrator`](@ref) that `problem` assigns to the field called
+`name`, or `nothing` when it assigns none.
+"""
+field_integrator(problem::Problem, name::Symbol) =
+    get(problem.time_integration, name, nothing)
+
+
+"""
+    rate_integrator(problem, rate)
+
+Return the [`AbstractTimeIntegrator`](@ref) that integrates `rate` in `problem`: that of
+the field it names, or the one shared by every declared field beneath it. Return `nothing`
+when there is none, or no single one (the formulation verification reports why).
+"""
+function rate_integrator(problem::Problem, rate::Rate)
+    fields = vertex_fields(rate.vertex, kinematic_assumption(problem))
+    if rate.field !== nothing
+        if !(rate.field in fields)
+            return nothing
+        end
+        fields = [rate.field]
+    end
+
+    # Every declared field must have an integrator, and they must all agree.
+    integrators = AbstractTimeIntegrator[]
+    for name in fields
+        if field_by_name(problem, name) === nothing
+            continue
+        end
+        integrator = field_integrator(problem, name)
+        if integrator === nothing
+            return nothing
+        end
+        push_unique!(integrators, integrator)
+    end
+    if length(integrators) == 1
+        return only(integrators)
+    else
+        return nothing
+    end
+end
 
 
 """
@@ -206,6 +278,20 @@ function written_conditions(problem::Problem)
 end
 
 
+"""
+    translated_condition(problem, bc)
+
+Return `(field, trace, selection)`: what `bc` acts on in the discretised formulation, after
+the translation of the problem's template (see [`translate_condition`](@ref)).
+"""
+translated_condition(problem::Problem, bc) = translate_condition(
+    problem.template,
+    bc_field(bc),
+    bc_trace(bc),
+    bc_components(bc),
+)
+
+
 # ---------------------------------------------------------------------------------------- #
 # ------------------------------------- Weak terms --------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
@@ -261,4 +347,43 @@ function problem_constitutive(problem::Problem)
         end
     end
     return bindings
+end
+
+
+"""
+    has_lagged_state(problem)
+
+Return `true` when some nonlocal average of `problem` reads lagged state (see
+[`StateOf`](@ref)), so that its steps must also converge the averaged state between
+iterations (see the `lag_tolerance` of [`NewtonStrategy`](@ref)).
+"""
+function has_lagged_state(problem::Problem)
+    for average in nonlocal_averages(problem)
+        if any(vertex -> vertex isa StateOf, collect_vertices(average.vertex))
+            return true
+        end
+    end
+    return false
+end
+
+
+"""
+    nonlocal_averages(problem)
+
+Return the distinct [`NonlocalAverage`](@ref) vertices used anywhere in `problem` (inside
+laws' inputs included). A problem without any can be assembled one cell at a time; one
+with some needs the averaging pass described in `assembly/kernels.jl`.
+"""
+function nonlocal_averages(problem::Problem)
+    averages = NonlocalAverage[]
+    for (_, term) in problem_terms(problem)
+        for side in (term_test(term), term_flux(term))
+            for vertex in collect_vertices(side)
+                if vertex isa NonlocalAverage
+                    push_unique!(averages, vertex)
+                end
+            end
+        end
+    end
+    return averages
 end

@@ -6,12 +6,13 @@ A boundary condition says *what* is prescribed (a trace, or the quantity conjuga
 function of the reference position ``X`` and the time ``t``. This file defines the last of
 these.
 
-A prescribed value only ever enters the right-hand side: the constrained values of an
-essential condition, or the load of a natural one. It never enters the tangent, so no
-prescription can change whether a problem is linear. The one exception is a follower load
-whose value depends on the current position ``x = X + u`` (a hydrostatic pressure on a
-deforming body), and that dependence is declared, so the linearity and coupling analyses
-see it.
+A prescribed value only ever enters the right-hand side (the constrained values of an
+essential condition, or the load of a natural one) unless it declares a dependence on the
+solution, which the linearity and coupling analyses then see. There are exactly two such
+declared dependences: a follower load whose value depends on the current position
+``x = X + u`` (a hydrostatic pressure on a deforming body), and a [`Robin`](@ref) value,
+which is affine in the trace its natural condition works against (a convective face, an
+elastic support).
 
 Any prescription could be written as a function of ``(X, t)``; the other kinds exist
 because the system can see inside them. A tabulated history declares its breakpoints
@@ -99,6 +100,42 @@ end
 
 
 """
+    Robin(coefficient; reference = 0.0, offset = 0.0)
+
+A value affine in the trace it works against: the quantity of a natural condition is
+
+```math
+Q = h \\, (v - v_\\text{ref}) + Q_0,
+```
+
+with ``v`` the trace, ``h`` the coefficient, ``v_\\text{ref}`` the reference value and
+``Q_0`` the offset. This is a Robin condition, as a *value* of a natural condition rather
+than a category of its own. The coefficient is a constant, since it multiplies the
+unknown and so enters the tangent; the reference and the offset are prescriptions of
+``(X, t)``, since they only enter the right-hand side.
+
+The sign follows the convention of the quantity. A normal flux leaves the body, so a
+convective face is `Robin(h; reference = T_∞)`, giving ``q_n = h (T - T_∞)``. A traction
+acts on the body, so an elastic support of stiffness ``k`` is
+`Robin(-k; reference = u_∞)`, giving ``t = -k (u - u_∞)``. An imposed flux on a convective
+face is the offset.
+
+# Fields
+- `coefficient::Float64`: the coefficient ``h``.
+- `reference::R`: the reference value, an [`AbstractPrescription`](@ref).
+- `offset::O`: the offset, an [`AbstractPrescription`](@ref).
+"""
+struct Robin{R<:AbstractPrescription,O<:AbstractPrescription} <: AbstractPrescription
+    coefficient::Float64
+    reference::R
+    offset::O
+end
+
+Robin(coefficient::Real; reference=0.0, offset=0.0) =
+    Robin(Float64(coefficient), prescription(reference), prescription(offset))
+
+
+"""
     prescription(value)
 
 Return the prescription that `value` names: a prescription is returned as it is, a
@@ -118,6 +155,8 @@ declared breakpoints of a function, and none for a constant.
 breakpoints(::Constant) = ()
 breakpoints(prescription::Prescribed) = prescription.breakpoints
 breakpoints(table::Tabulated) = Tuple(table.times)
+breakpoints(robin::Robin) =
+    Tuple(sort!(union(collect(breakpoints(robin.reference)), breakpoints(robin.offset))))
 
 
 """
@@ -130,14 +169,54 @@ depends_on_current_position(prescription::Prescribed) = prescription.current_pos
 
 
 """
-    prescribed_value(prescription, X, t; x = X)
+    depends_on_trace(prescription)
+
+Return `true` when `prescription` depends on the trace its condition works against, as a
+[`Robin`](@ref) value does.
+"""
+depends_on_trace(::AbstractPrescription) = false
+depends_on_trace(::Robin) = true
+
+
+"""
+    prescribed_value(prescription, X, t; x = X, trace = nothing)
 
 Evaluate `prescription` at the reference position `X` and the time `t` (and, for a value
-that depends on it, the current position `x`).
+that depends on them, the current position `x` and the value of the trace `trace`).
 """
-prescribed_value(constant::Constant, X, t; x=X) = constant.value
+prescribed_value(constant::Constant, X, t; x=X, trace=nothing) = constant.value
 
-function prescribed_value(prescription::Prescribed, X, t; x=X)
+function prescribed_value(robin::Robin, X, t; x=X, trace=nothing)
+    # Q = h (v - v_ref) + Q_0, componentwise for tuples and vectors.
+    reference = prescribed_value(robin.reference, X, t)
+    offset = prescribed_value(robin.offset, X, t)
+    h = robin.coefficient
+    value = map_entries((v, v_ref, Q_0) -> h*(v - v_ref) + Q_0, trace, reference, offset)
+    return value
+end
+
+
+"""
+    map_entries(f, a, b, c)
+
+Apply `f` entry by entry to `a`, `b` and `c`, which are all numbers, or all tuples or
+vectors of the same length (a number given for `b` or `c` applies to every entry).
+"""
+map_entries(f, a::Number, b::Number, c::Number) = f(a, b, c)
+map_entries(f, a::Tuple, b, c) = ntuple(i -> f(a[i], entry(b, i), entry(c, i)), length(a))
+map_entries(f, a::AbstractVector, b, c) =
+    [f(a[i], entry(b, i), entry(c, i)) for i in eachindex(a)]
+
+
+"""
+    entry(value, i)
+
+Return entry `i` of `value`, or `value` itself when it is a number.
+"""
+entry(value::Number, i) = value
+entry(value, i) = value[i]
+
+function prescribed_value(prescription::Prescribed, X, t; x=X, trace=nothing)
     # A value that depends on the current position is given it as a second argument.
     if prescription.current_position
         return prescription.f(X, x, t)
@@ -146,7 +225,7 @@ function prescribed_value(prescription::Prescribed, X, t; x=X)
     end
 end
 
-function prescribed_value(table::Tabulated, X, t; x=X)
+function prescribed_value(table::Tabulated, X, t; x=X, trace=nothing)
     times = table.times
     values = table.values
 
@@ -239,6 +318,15 @@ end
 
 
 """
+    TensorValue()
+
+A second-order tensor, given as a matrix or as a tuple or vector of its components, of a
+size that depends on the spatial dimension.
+"""
+struct TensorValue <: AbstractValueShape end
+
+
+"""
     UnknownShape()
 
 A shape that cannot be checked before the mesh is known (for example the value of a
@@ -265,6 +353,10 @@ function fits_shape(value::Union{Tuple,AbstractVector}, shape::VectorValue)
 end
 
 fits_shape(value::Real, shape::VectorValue) = shape.length == 1
+fits_shape(value, ::TensorValue) = false
+fits_shape(value::AbstractMatrix, ::TensorValue) = all(entry -> entry isa Real, value)
+fits_shape(value::Union{Tuple,AbstractVector}, ::TensorValue) =
+    all(entry -> entry isa Real, value)
 
 
 """
@@ -275,6 +367,7 @@ Return a description of `shape` for messages.
 shape_label(::ScalarValue) = "a number"
 shape_label(shape::VectorValue) =
     shape.length === nothing ? "a tuple of numbers" : "a tuple of $(shape.length) numbers"
+shape_label(::TensorValue) = "a tensor (a matrix, or a tuple of its components)"
 shape_label(::UnknownShape) = "a value"
 
 
@@ -291,6 +384,27 @@ function prescription_shape_issues(constant::Constant, shape::AbstractValueShape
     messages = String[]
     if !fits_shape(constant.value, shape)
         push!(messages, "has value $(constant.value), but needs $(shape_label(shape))")
+    end
+    return messages
+end
+
+function prescription_shape_issues(robin::Robin, shape::AbstractValueShape)
+    messages = String[]
+
+    # The coefficient multiplies the unknown, so it must be a finite number.
+    if !isfinite(robin.coefficient)
+        push!(messages, "has a Robin coefficient that is not finite")
+    end
+
+    # The reference has the shape of the trace and the offset that of the quantity, which
+    # agree for a conjugate pair; neither may itself depend on the solution.
+    for (name, part) in (("reference", robin.reference), ("offset", robin.offset))
+        for issue in prescription_shape_issues(part, shape)
+            push!(messages, "has a Robin $name that " * issue)
+        end
+        if depends_on_trace(part) || depends_on_current_position(part)
+            push!(messages, "has a Robin $name that depends on the solution")
+        end
     end
     return messages
 end

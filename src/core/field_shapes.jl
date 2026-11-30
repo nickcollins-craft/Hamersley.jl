@@ -44,7 +44,7 @@ struct SymmetricTensorField <: AbstractFieldShape end
 """
     TensorField()
 
-A general second-order tensor field, such as the relaxed displacement gradient ``ψ ≈ ∇u``
-of a micromorphic formulation.
+A general second-order tensor field, such as the auxiliary gradient field ``ψ ≈ ∇u`` of a
+micromorphic formulation.
 """
 struct TensorField <: AbstractFieldShape end

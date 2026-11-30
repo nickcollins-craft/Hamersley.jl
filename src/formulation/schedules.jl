@@ -7,8 +7,8 @@ phases, each ending with an explicit trigger, rather than hiding it in callbacks
 every phase can be verified as a problem in its own right before the analysis starts.
 
 Each phase inherits the conditions of the previous one. A condition in a phase replaces
-the inherited conditions on the same key (region, field, trace), but only on the
-components it shares with them: an essential condition on ``u_z`` replaces the ``z``
+the inherited conditions on the same key (field, trace and a common region), but only on
+the components it shares with them: an essential condition on ``u_z`` replaces the ``z``
 component of an inherited traction and leaves the others loaded. `Release` returns a key
 to the homogeneous natural default.
 
@@ -145,16 +145,18 @@ single_phase_schedule(conditions::Tuple) = Schedule(Phase(:default; conditions=c
 # ---------------------------------------------------------------------------------------- #
 
 """
-    same_key(a, b)
+    shares_key(a, b)
 
-Return `true` when the conditions (or releases) `a` and `b` act on the same field, trace
-and region, so that they compete for the same components.
+Return `true` when the conditions (or releases) `a` and `b` act on the same field and trace
+on a common region, so that they compete for the same components. A condition on several
+regions (a periodic pair) shares a key with anything on any of them, and is restricted on
+all of them together, since it cannot hold on one alone.
 """
-function same_key(a, b)
+function shares_key(a, b)
     same_field = bc_field(a) === bc_field(b)
     same_trace = bc_trace(a) == bc_trace(b)
-    same_region = bc_region(a) == bc_region(b)
-    return same_field && same_trace && same_region
+    common_region = !isempty(intersect(condition_regions(a), condition_regions(b)))
+    return same_field && same_trace && common_region
 end
 
 
@@ -170,7 +172,7 @@ function restrict_inherited(inherited::Vector{AbstractBoundaryCondition}, entry)
     touched = false
     for bc in inherited
         # Conditions on other keys, or on other components, are left as they are.
-        if !same_key(bc, entry) || !overlaps(bc_components(bc), bc_components(entry))
+        if !shares_key(bc, entry) || !overlaps(bc_components(bc), bc_components(entry))
             push!(kept, bc)
             continue
         end

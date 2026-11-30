@@ -207,8 +207,13 @@ of a weak term. `Variation(DeformationGradient(:u))` is ``δF = ∇_0 δu``, and
 `Variation(GreenLagrangeStrain(:u))` is ``δE = \\operatorname{sym}(F^T ∇_0 δu)``, which
 depends on the solution and therefore contributes to the tangent.
 
-The vertex being varied must depend on exactly one field, which is the test field of the
-equation the term belongs to.
+The variation is the *partial* variation with respect to the test field of the equation
+the term belongs to, which the vertex must depend on. A vertex that depends on several
+fields (a [`KinematicMap`](@ref) such as the Cosserat strain ``ε = ∇u - \\mathcal{E}
+\\cdot ω``) is therefore varied differently in each equation: ``δ_u ε = ∇δu`` in the one
+tested by ``u``, and ``δ_ω ε = -\\mathcal{E} \\cdot δω`` in the one tested by ``ω``. So a
+virtual work ``∫ σ : δε`` is written with the same vertex in both equations (see
+[`split_by_test_field`](@ref)).
 
 # Fields
 - `vertex::N`: the vertex being varied.
@@ -220,8 +225,10 @@ end
 
 quantity(variation::Variation, fields::Tuple) = quantity(variation.vertex, fields)
 
-# The variation is constant (independent of the unknowns) exactly when the vertex is affine,
-# so it contributes to the tangent through the vertex's own field dependencies.
+# The variation is constant (independent of the unknowns) when the vertex is affine, since
+# an affine vertex has constant partial derivatives; for a partial variation this is
+# sufficient but conservative. Otherwise the variation contributes to the tangent through
+# every field the vertex depends on.
 vertex_fields(variation::Variation, assumption::AbstractKinematicAssumption) =
     vertex_fields(variation.vertex, assumption)
 is_affine(variation::Variation, assumption::AbstractKinematicAssumption) =
@@ -235,7 +242,7 @@ subvertices(variation::Variation) = (variation.vertex,)
 # ---------------------------------------------------------------------------------------- #
 
 """
-    Rate(vertex; order = 1)
+    Rate(vertex; order = 1, field = nothing)
 
 The time derivative of order `order` of `vertex`. A law receives a rate as an ordinary
 input and differentiates with respect to it; the time integrator supplies the factor
@@ -247,23 +254,48 @@ quantity (the rate of the quantity itself, as in ``\\dot{J} ≈ (J_{n+1} - J_n)/
 two agree as ``Δt → 0`` but not at finite ``Δt``, so the choice is part of the
 formulation.
 
+The rate is integrated by the time integrator of the fields beneath `vertex` (see the
+`time_integration` of [`Problem`](@ref)). When those fields have different integrators
+(the rate of a quantity depending on a Newmark displacement and a backward Euler
+temperature, say), `field` names the field whose integrator is used; otherwise it may be
+left as `nothing`.
+
 # Fields
 - `vertex::N`: the vertex whose rate is taken.
 - `order::Int`: the order of the time derivative (1 for ``\\dot{x}``, 2 for ``\\ddot{x}``).
+- `field::Union{Symbol,Nothing}`: the field whose integrator integrates the rate, or
+  `nothing` to take the integrator shared by every field beneath `vertex`.
 """
 struct Rate{N<:AbstractVertex} <: AbstractVertex
     vertex::N
     order::Int
+    field::Union{Symbol,Nothing}
 end
 
 
-function Rate(vertex::AbstractVertex; order::Integer=1)
+function Rate(
+    vertex::AbstractVertex;
+    order::Integer=1,
+    field::Union{Symbol,Nothing}=nothing,
+)
     # Only first and second time derivatives appear in the formulations we support.
     if !(order == 1 || order == 2)
         throw(ArgumentError("Rate order must be 1 or 2, got $order"))
     end
-    rate = Rate(vertex, Int(order))
+    rate = Rate(vertex, Int(order), field)
     return rate
+end
+
+
+"""
+    rate_label(rate)
+
+Return a short description of `rate`, for messages and reports.
+"""
+function rate_label(rate::Rate)
+    field = rate.field === nothing ? "" : ", field = $(repr(rate.field))"
+    label = "Rate($(vertex_label(rate.vertex)); order = $(rate.order)$field)"
+    return label
 end
 
 
@@ -276,6 +308,76 @@ is_affine(rate::Rate, assumption::AbstractKinematicAssumption) =
     is_affine(rate.vertex, assumption)
 
 subvertices(rate::Rate) = (rate.vertex,)
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------------ Previous values ----------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    Previous(vertex)
+
+The value of `vertex` at the start of the step, ``t_n``: converged, and fixed while the
+step is solved. It depends on no field of the current iterate, so its derivative is zero
+and the linearisation stops there. It is how a term is treated explicitly (a coupling
+evaluated at ``t_n`` in an implicit–explicit scheme), and `Previous(Rate(vertex))` is the
+rate ``\\dot{x}_n`` at the start of the step.
+
+A previous value is affine in the unknowns, since it is constant in them. That stays true
+of anything built on it: a law or kinematic map that reads it declares its own affinity
+jointly in all its inputs, so a slope that depends on a previous value (an increment
+``F_n^{-1} F``, say) already makes that declaration false.
+
+The compile step reads the graph for every previous value it needs, and stores it (see
+[`history_requirements`](@ref)). Only one step back can be named; schemes that need older
+levels (BDF2) keep them through their integrator.
+
+# Fields
+- `vertex::N`: the vertex whose previous value is taken.
+"""
+struct Previous{N<:AbstractVertex} <: AbstractVertex
+    vertex::N
+
+    function Previous(vertex::N) where {N<:AbstractVertex}
+        # A value two steps back is the business of the integrator, not of the graph.
+        if vertex isa Previous
+            throw(
+                ArgumentError(
+                    "Previous(Previous(…)) is not supported; values older than the start " *
+                        "of the step are kept by the time integrator",
+                ),
+            )
+        end
+        return new{N}(vertex)
+    end
+end
+
+
+"""
+    previous_label(previous)
+
+Return a short description of `previous`, for messages and reports.
+"""
+previous_label(previous::Previous) = "Previous($(vertex_label(previous.vertex)))"
+
+
+"""
+    vertex_label(vertex)
+
+Return a short description of `vertex`, for messages and reports: its default printing,
+except for the wrappers that have a label of their own.
+"""
+vertex_label(vertex::AbstractVertex) = string(vertex)
+vertex_label(rate::Rate) = rate_label(rate)
+vertex_label(previous::Previous) = previous_label(previous)
+
+
+# A previous value carries the tag of its vertex, and depends on no field of the iterate.
+quantity(previous::Previous, fields::Tuple) = quantity(previous.vertex, fields)
+vertex_fields(::Previous, ::AbstractKinematicAssumption) = Symbol[]
+is_affine(::Previous, ::AbstractKinematicAssumption) = true
+
+subvertices(previous::Previous) = (previous.vertex,)
 
 
 # ---------------------------------------------------------------------------------------- #

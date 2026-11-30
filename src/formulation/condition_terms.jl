@@ -2,10 +2,10 @@
 Boundary conditions as boundary terms.
 
 A natural condition is a boundary integral of the weak form, ``∫ δu \\cdot t \\,
-\\mathrm{d}A``, and a Robin condition is one whose flux depends on the solution. Compiling
-both into ordinary weak terms means that every analysis of the weak form (linearity,
-coupling, the dependence of the measure on the motion, and later assembly) treats them
-exactly as it treats a term the user wrote, without special cases.
+\\mathrm{d}A``, whose load may depend on its own trace (a Robin value). Compiling it into an
+ordinary weak term means that every analysis of the weak form (linearity, coupling, the
+dependence of the measure on the motion, and later assembly) treats it exactly as it
+treats a term the user wrote, without special cases.
 
 The measure is what distinguishes a dead load from a follower load. A load measured per
 unit reference area is integrated over the reference boundary, which is fixed; a load
@@ -22,7 +22,7 @@ an edge measure, which does not yet exist, and is a dead load in any case.
 """
     condition_terms(problem, conditions)
 
-Return the boundary terms that the natural and Robin conditions among `conditions` become,
+Return the boundary terms that the natural conditions among `conditions` become,
 each paired with the equation tested by its field, as a vector of `(equation, term)`
 tuples. Conditions on fields without an equation, or on regions without a facet integral,
 give no term (the formulation verification reports the former).
@@ -61,44 +61,13 @@ function condition_term(problem::Problem, bc::NaturalBC)
     end
 
     # The load does work against the translated trace of the translated field.
-    field, trace = translate_trace(problem.template, bc_field(bc), bc_trace(bc))
+    field, trace, selection = translated_condition(problem, bc)
     test = Variation(trace_operator(field, trace))
-    load = BoundaryLoad(bc_quantity(bc), bc_value(bc), bc_components(bc))
+    load = BoundaryLoad(bc_quantity(bc), bc_value(bc), selection, field, trace)
     measure = boundary_measure(quantity_configuration(bc_quantity(bc)))
-    term = Term(test, load, measure; on=domain)
+    term = Term(test, load, measure; on=domain, quadrature=bc.quadrature)
     return term
 end
-
-function condition_term(problem::Problem, bc::RobinBC)
-    # A Robin condition is a facet integral of the value trace.
-    domain = facet_set_name(bc_region(bc))
-    if domain === nothing
-        return nothing
-    end
-
-    # Its flux is per unit area of the configuration its measure counts.
-    field, _ = translate_trace(problem.template, bc_field(bc), ValueTrace())
-    flux = RobinFlux(
-        field,
-        bc.coefficient,
-        bc.reference,
-        bc_components(bc),
-        configuration(bc.measure),
-    )
-    term = Term(Variation(Value(field)), flux, bc.measure; on=domain)
-    return term
-end
-
-
-"""
-    trace_operator(field, trace)
-
-Return the vertex whose variation is the test side of a boundary term against `trace` of
-`field`: the value itself for the value trace, and a [`BoundaryTrace`](@ref) otherwise.
-"""
-trace_operator(field::Symbol, ::ValueTrace) = Value(field)
-trace_operator(field::Symbol, trace::AbstractTrace) = BoundaryTrace(field, trace)
-
 
 """
     boundary_measure(configuration)

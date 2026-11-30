@@ -40,8 +40,12 @@ infer their trace, of strict boundary checking, and of the report given by `expl
         @test Hamersley.derived_traces(second_gradient, :u) ==
             [ValueTrace(), NormalGradientTrace(), EdgeValueTrace()]
 
-        # The double force infers its trace, which is no longer ambiguous.
-        @test passed(verification(second_gradient))
+        # The double force infers its trace, which is no longer ambiguous, but C^0 Lagrange
+        # elements cannot represent the second gradient, so the term itself is reported.
+        report = verification(second_gradient)
+        @test !has_issue(report, "does not appear in the weak form")
+        @test has_issue(report, "cannot represent the second gradient")
+        @test length(Hamersley.issue_messages(report)) == 1
 
         # Strict mode insists on every non-standard trace being dealt with.
         strict = Problem(;

@@ -1,11 +1,16 @@
 #=
 Boundary conditions.
 
-An essential condition prescribes a trace of a field; a natural condition prescribes the
-boundary quantity that does work against a trace; a Robin condition loads a trace with a
-quantity proportional to it. Which traces exist for a field is not declared: it is derived
-from the weak form (see `trace_derivation.jl`). A natural condition infers its trace from
-the quantity it prescribes, so users only write what they are prescribing.
+Conditions are classified by how they enter the weak form, not by the form of the PDE
+condition. An *essential* condition constrains the trial space (and the test functions
+vanish, or are tied, where it acts): a prescribed trace, and later a periodic pair or a
+rigid tie. A *natural* condition is a boundary integral that integration by parts leaves:
+it prescribes the boundary quantity that does work against a trace. The names Dirichlet,
+Neumann and Robin describe the form of a value, not a category: a Robin condition is a
+natural condition whose value is affine in its own trace (see [`Robin`](@ref)). Which
+traces exist for a field is not declared: it is derived from the weak form (see
+`trace_derivation.jl`). A natural condition infers its trace from the quantity it
+prescribes, so users only write what they are prescribing.
 
 Every condition is built from the same parts: *what* is prescribed (the condition's type,
 and its trace or quantity), *where* (a region and a selection of components, see
@@ -25,6 +30,25 @@ weakly (by Nitsche's method), which is not yet implemented.
 Supertype of boundary conditions.
 """
 abstract type AbstractBoundaryCondition end
+
+
+"""
+    AbstractEssentialCondition
+
+Supertype of the conditions that constrain the trial space: a prescribed trace
+([`EssentialBC`](@ref)), and later periodic pairs and rigid ties. An essential condition
+excludes every other claim on the components it constrains.
+"""
+abstract type AbstractEssentialCondition <: AbstractBoundaryCondition end
+
+
+"""
+    AbstractNaturalCondition
+
+Supertype of the conditions that enter the weak form as boundary integrals
+([`NaturalBC`](@ref)). At most one natural condition acts on each component of a trace.
+"""
+abstract type AbstractNaturalCondition <: AbstractBoundaryCondition end
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -50,7 +74,7 @@ struct EssentialBC{
     R<:AbstractRegion,
     C<:AbstractComponentSelection,
     P<:AbstractPrescription,
-} <: AbstractBoundaryCondition
+} <: AbstractEssentialCondition
     field::Symbol
     trace::T
     region::R
@@ -79,14 +103,15 @@ end
 
 """
     NaturalBC(field; on, quantity, value, components = nothing,
-              trace = conjugate_trace(quantity))
+              trace = conjugate_trace(quantity), quadrature = AutomaticQuadrature())
 
 Prescribe the boundary quantity `quantity` on the region `on`, doing work against a trace
 of `field`. The trace is inferred from the quantity (a traction works against the value, a
 double force against the normal derivative), and may be given explicitly only to document
 intent. The value is measured per unit of the quantity's configuration: a
 `ReferenceTraction` per unit reference area, a `SpatialTraction` or `SpatialPressure` per
-unit current area (a follower load).
+unit current area (a follower load). A [`Robin`](@ref) value makes the quantity affine in
+the trace it works against (a convective face, an elastic support).
 
 # Fields
 - `field::Symbol`: the field whose test function the load does work against.
@@ -95,6 +120,8 @@ unit current area (a follower load).
 - `components::C`: the selected components of the quantity.
 - `quantity::Q`: the [`AbstractBoundaryQuantity`](@ref) prescribed.
 - `value::P`: the prescribed value, an [`AbstractPrescription`](@ref).
+- `quadrature::A`: how the boundary term of the condition is integrated, an
+  [`AbstractQuadratureChoice`](@ref) (or an integer degree), as for a [`Term`](@ref).
 """
 struct NaturalBC{
     T<:AbstractTrace,
@@ -102,13 +129,15 @@ struct NaturalBC{
     C<:AbstractComponentSelection,
     Q<:AbstractBoundaryQuantity,
     P<:AbstractPrescription,
-} <: AbstractBoundaryCondition
+    A<:AbstractQuadratureChoice,
+} <: AbstractNaturalCondition
     field::Symbol
     trace::T
     region::R
     components::C
     quantity::Q
     value::P
+    quadrature::A
 end
 
 
@@ -119,6 +148,7 @@ function NaturalBC(
     value,
     components=nothing,
     trace::AbstractTrace=conjugate_trace(quantity),
+    quadrature=AutomaticQuadrature(),
 )
     bc = NaturalBC(
         field,
@@ -127,62 +157,7 @@ function NaturalBC(
         component_selection(components),
         quantity,
         prescription(value),
-    )
-    return bc
-end
-
-
-"""
-    RobinBC(field; on, coefficient, reference = 0.0, components = nothing,
-            measure = ReferenceBoundary())
-
-Load the value trace of `field` on the facet region `on` in proportion to its distance
-from a reference value: the boundary term ``∫ δT \\, h (T - T_∞) \\, \\mathrm{d}A`` of a
-convective face, or ``∫ δu \\cdot k (u - u_∞) \\, \\mathrm{d}A`` of an elastic support.
-
-The coefficient is a constant, because it multiplies the unknown and so enters the
-tangent; the reference value is a prescription, because it only enters the right-hand
-side. With `measure = CurrentBoundary()` the coefficient is per unit current area, so that
-under finite strains the term follows the deformation.
-
-# Fields
-- `field::Symbol`: the field loaded.
-- `region::R`: the [`AbstractRegion`](@ref); a `Symbol` names a [`FacetSet`](@ref).
-- `components::C`: the selected components.
-- `coefficient::Float64`: the coefficient ``h``.
-- `reference::P`: the reference value ``T_∞``, an [`AbstractPrescription`](@ref).
-- `measure::M`: the boundary measure the term is integrated over.
-"""
-struct RobinBC{
-    R<:AbstractRegion,
-    C<:AbstractComponentSelection,
-    P<:AbstractPrescription,
-    M<:AbstractMeasure,
-} <: AbstractBoundaryCondition
-    field::Symbol
-    region::R
-    components::C
-    coefficient::Float64
-    reference::P
-    measure::M
-end
-
-
-function RobinBC(
-    field::Symbol;
-    on::Union{Symbol,AbstractRegion},
-    coefficient::Real,
-    reference=0.0,
-    components=nothing,
-    measure::AbstractMeasure=ReferenceBoundary(),
-)
-    bc = RobinBC(
-        field,
-        as_region(on),
-        component_selection(components),
-        Float64(coefficient),
-        prescription(reference),
-        measure,
+        quadrature_choice(quadrature),
     )
     return bc
 end
@@ -191,11 +166,30 @@ end
 bc_field(bc::AbstractBoundaryCondition) = bc.field
 bc_region(bc::AbstractBoundaryCondition) = bc.region
 bc_components(bc::AbstractBoundaryCondition) = bc.components
-bc_trace(bc::Union{EssentialBC,NaturalBC}) = bc.trace
-bc_trace(::RobinBC) = ValueTrace()
+bc_trace(bc::AbstractBoundaryCondition) = bc.trace
 bc_quantity(bc::NaturalBC) = bc.quantity
-bc_value(bc::Union{EssentialBC,NaturalBC}) = bc.value
-bc_value(bc::RobinBC) = bc.reference
+bc_value(bc::AbstractBoundaryCondition) = bc.value
+
+
+"""
+    condition_regions(bc)
+
+Return the regions that `bc` acts on, as a tuple. Most conditions act on one region; a
+periodic pair will act on two (its mirror and image), and so claims both, and is replaced
+or released on either.
+"""
+condition_regions(bc) = (bc_region(bc),)
+
+
+"""
+    regions_label(bc)
+
+Return a description of the regions of `bc`, for messages.
+"""
+function regions_label(bc)
+    labels = String[region_label(region) for region in condition_regions(bc)]
+    return join(labels, " and ")
+end
 
 
 """
@@ -205,7 +199,6 @@ Return a short name for the kind of `bc`, for messages.
 """
 condition_label(::EssentialBC) = "an essential condition"
 condition_label(::NaturalBC) = "a natural condition"
-condition_label(::RobinBC) = "a Robin condition"
 
 
 """
@@ -217,10 +210,15 @@ some of its components.
 """
 with_components(bc::EssentialBC, components::AbstractComponentSelection) =
     EssentialBC(bc.field, bc.trace, bc.region, components, bc.value)
-with_components(bc::NaturalBC, components::AbstractComponentSelection) =
-    NaturalBC(bc.field, bc.trace, bc.region, components, bc.quantity, bc.value)
-with_components(bc::RobinBC, components::AbstractComponentSelection) =
-    RobinBC(bc.field, bc.region, components, bc.coefficient, bc.reference, bc.measure)
+with_components(bc::NaturalBC, components::AbstractComponentSelection) = NaturalBC(
+    bc.field,
+    bc.trace,
+    bc.region,
+    components,
+    bc.quantity,
+    bc.value,
+    bc.quadrature,
+)
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -248,8 +246,9 @@ Return `true` when `bc` prescribes a value at points or along edges of an ordina
 continuum (an essential value trace on a vertex or edge region), which is not a trace of
 the weak form and so is not checked against the derived traces.
 """
-is_discrete_condition(bc::AbstractBoundaryCondition) =
-    bc isa EssentialBC && bc_trace(bc) isa ValueTrace && !(bc_region(bc) isa FacetSet)
+is_discrete_condition(::AbstractBoundaryCondition) = false
+is_discrete_condition(bc::EssentialBC) =
+    bc_trace(bc) isa ValueTrace && !(bc_region(bc) isa FacetSet)
 
 
 """
@@ -285,16 +284,6 @@ function region_issue(bc::NaturalBC)
     end
 end
 
-function region_issue(bc::RobinBC)
-    # A Robin condition is a boundary integral, so it needs facets.
-    region = bc_region(bc)
-    if region isa FacetSet
-        return nothing
-    end
-    return "a Robin condition cannot act on $(region_label(region))"
-end
-
-
 # ---------------------------------------------------------------------------------------- #
 # --------------------------------------- Value shapes ----------------------------------- #
 # ---------------------------------------------------------------------------------------- #
@@ -310,6 +299,10 @@ trace_value_shape(::ScalarField, ::Union{ValueTrace,NormalGradientTrace,EdgeValu
     ScalarValue()
 trace_value_shape(::VectorField, ::Union{ValueTrace,NormalGradientTrace,EdgeValueTrace}) =
     VectorValue(nothing)
+trace_value_shape(
+    ::Union{TensorField,SymmetricTensorField},
+    ::Union{ValueTrace,NormalGradientTrace,EdgeValueTrace},
+) = TensorValue()
 trace_value_shape(::AbstractFieldShape, ::NormalComponentTrace) = ScalarValue()
 trace_value_shape(::VectorField, ::TangentialComponentTrace) = VectorValue(nothing)
 
@@ -347,8 +340,6 @@ full_value_shape(bc::EssentialBC, field_shape::AbstractFieldShape) =
     trace_value_shape(field_shape, bc_trace(bc))
 full_value_shape(bc::NaturalBC, field_shape::AbstractFieldShape) =
     quantity_value_shape(bc_quantity(bc), field_shape)
-full_value_shape(::RobinBC, field_shape::AbstractFieldShape) =
-    trace_value_shape(field_shape, ValueTrace())
 
 
 """
@@ -360,6 +351,12 @@ selected_shape(shape::AbstractValueShape, ::AbstractComponentSelection) = shape
 selected_shape(::VectorValue, selection::AbstractComponentSelection) =
     VectorValue(selected_count(selection))
 selected_shape(shape::VectorValue, ::AllComponents) = shape
+
+# Contracting with the normal lowers the order by one; the tangential part keeps it.
+selected_shape(::VectorValue, ::Normal) = ScalarValue()
+selected_shape(::TensorValue, selection::Normal) =
+    selected_shape(VectorValue(nothing), selection.components)
+selected_shape(::VectorValue, ::Tangential) = VectorValue(nothing)
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -392,6 +389,17 @@ struct WeakImposition <: AbstractImposition end
 
 
 """
+    AffineImposition()
+
+The condition acts on the contraction of a trace with the normal (or on what is left of
+it): it is imposed strongly, as a selection of components, on faces aligned with the axes,
+and by one affine constraint per node (Ferrite's `AffineConstraint`) on other faces. Which
+applies is decided at compile time, when the mesh is known.
+"""
+struct AffineImposition <: AbstractImposition end
+
+
+"""
     NaturalImposition()
 
 The condition enters the weak form as a boundary integral.
@@ -417,14 +425,32 @@ can_impose_strongly(::Ferrite.HcurlConformity, ::TangentialComponentTrace) = tru
 
 Return how `bc` is imposed on `field`.
 """
-imposition(::Union{NaturalBC,RobinBC}, ::Field) = NaturalImposition()
+imposition(::AbstractNaturalCondition, ::Field) = NaturalImposition()
 
-function imposition(bc::EssentialBC, field::Field)
-    # The interpolation decides whether the trace is a degree of freedom.
+imposition(bc::EssentialBC, field::Field) =
+    essential_imposition(field, bc_trace(bc), bc_components(bc))
+
+
+"""
+    essential_imposition(field, trace, selection)
+
+Return how an essential condition on the components `selection` of `trace` of `field` is
+imposed. Under a formulation template, these are the *translated* field, trace and
+selection, since the condition is imposed on the discretised fields.
+"""
+function essential_imposition(
+    field::Field,
+    trace::AbstractTrace,
+    selection::AbstractComponentSelection,
+)
+    # The interpolation decides whether the trace is a degree of freedom; a contraction
+    # with the normal of one is a degree of freedom only on faces aligned with the axes.
     conformity = family_conformity(field_interpolation(field))
-    if can_impose_strongly(conformity, bc.trace)
-        return StrongImposition()
-    else
+    if !can_impose_strongly(conformity, trace)
         return WeakImposition()
+    elseif selection isa Union{Normal,Tangential}
+        return AffineImposition()
+    else
+        return StrongImposition()
     end
 end

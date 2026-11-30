@@ -14,11 +14,12 @@ The source is organised in layers, each of which only uses the ones above it.
 | Directory         | Responsibility                                                                     |
 | ----------------- | ---------------------------------------------------------------------------------- |
 | `core/`           | Configurations, kinematic assumptions, quantity tags, traces                       |
+| `time/`           | Time steps, and the time integrators that problems assign to their fields          |
 | `materials/`      | The constitutive law interface and the material library                            |
 | `expressions/`    | The dataflow graph: fields, operators, kinematics, transforms, constituive laws    |
 | `formulation/`    | Weak terms, equations, boundary conditions, problems, the formulation verification |
 | `discretisation/` | Interpolations, grids, dofs, quadrature                                            |
-| `state/`, `time/` | Quadrature-point state; time integrators and rate factors                          |
+| `state/`          | The state of a step: history, iterate and lagged values, per integration group     |
 | `compile/`        | The single step from a formulation to type-stable element kernels                  |
 | `assembly/`       | Assembly modes, element kernels, global assembly                                   |
 | `solvers/`        | Newton and cached-factorisation strategies                                         |
@@ -27,7 +28,9 @@ The source is organised in layers, each of which only uses the ones above it.
 
 The initial layers (`core` to `formulation`) describe the continuous problem and check that
 the formulation makes sense. The compile step turns a checked formulation into explicitly
-typed kernels so that the solver can proceed as fast as possible.
+typed kernels so that the solver can proceed as fast as possible. How quadrature is chosen
+per term, how point data follows the rule that created it, and how kernels are kept safe
+to call from several tasks at once is set out on the quadrature and assembly design page.
 
 ## Kinematic assumptions
 
@@ -77,6 +80,18 @@ Each weak term names what elements are playing the role of test functions explic
 `Term(Variation(GreenLagrangeStrain(:u)), S, ReferenceVolume())` is
 `∫ S : δE \, \mathrm{d}v_0`. They are different terms with different linearisations.
 
+A variation is the *partial* variation with respect to the test field of the equation the
+term belongs to. That is what lets a kinematic quantity built from several fields be
+defined once, as a `KinematicMap`, and varied in each field's equation. The small-strain
+Cosserat strain `ε = ∇u - E ⋅ ω` gives `δ_u ε = ∇δu` in the momentum equation and
+`δ_ω ε = -E ⋅ δω` in the moment equation, from the same vertex. `split_by_test_field` takes
+the weak form written once, as a virtual work (`∫ σ : δε + m : δκ`), and adds each term to
+the equation of every field its test side depends on, so that the coupled blocks of the
+tangent come from the same pairing. The traces of each field come from the operators acting
+on that field inside the varied vertex: here `∇δu` leaves the displacement's value trace,
+while `-E ⋅ δω` leaves no trace of the micro-rotation. A kinematic map is stateless, which
+is what distinguishes it from a constitutive law, and why it may appear on the test side.
+
 ## Linearisation
 
 - **Linearisation needs to pass through the whole graph, not only the constitutive laws.**
@@ -100,6 +115,8 @@ Each weak term names what elements are playing the role of test functions explic
   declared. This helps build efficient assembly routines.
 - **Rates take their factor from the time integrator.** A `Rate` vertex is an ordinary
   constitutive law input; the integrator supplies the relevant time integration factor.
+  Which values are converged history, which belong to the current Newton iterate, and which
+  are lagged is set out on the time-integration design page.
 - **What can be differentiated is separate from what a solver actually uses.** A staggered
   scheme may use only the diagonal blocks whereas a classical Newton--Raphson solve will use
   them all.
@@ -139,7 +156,15 @@ boundary, and `strict_boundaries = true` turns the default non-standard trace in
 formulation verification error, so that explicitly accounting for every boundary can be
 imposed if need be. Formulation templates (for example a future second-gradient template
 discretised micromorphically) translate continuum boundary conditions onto the discretised
-fields.
+fields. A translation maps the field, the trace and the selection of components
+(`translate_condition`), because it may change which part of a trace is meant: the normal
+gradient `∂u/∂n` of a second-gradient continuum is carried by an auxiliary gradient field
+`ψ ≈ ∇u` as `ψ n`, so it translates to the value of `ψ` contracted with the normal
+(`Normal()`), not to the whole value of `ψ`, which would also prescribe the tangential
+gradient that the value of `u` already fixes. Where a condition acts (its trace, its
+imposition, its claims and its boundary term) is checked on the translated target; its
+value is written for the continuum quantity, so its shape is checked against the field it
+was written on. The boundary-condition design is described in full on its own page.
 
 ## Elements
 
@@ -154,8 +179,102 @@ need a new method of `is_supported_family`, because:
   never treat degrees of freedom as nodal values (in assembly, boundary conditions, output,
   or mass lumping).
 
+The verification also checks that each field's interpolation is regular enough for the
+operators applied to it (`supports_operator`): a gradient needs `H^1`, a divergence `H^1` or
+`H(div)`, and a second gradient `H^2`, which no Ferrite family provides. A second-gradient
+volume term on `C^0` Lagrange elements is therefore reported: the normal gradient jumps
+across faces, so the term is not consistent, and on first-order simplices it vanishes. Such
+continua are written in mixed (micromorphic) form, with an auxiliary gradient field
+`ψ ≈ ∇u`, until `C^0` interior-penalty terms (which need interface terms) exist. The
+constraint `ψ = ∇u` then holds only as well as the coupling enforces it: to the order of
+the inverse coupling modulus when it is energetic (a relative strain `ψ - ∇u` in the
+energy), and weakly when it is imposed by a multiplier field. (This is not the "relaxed
+micromorphic" model of Neff and co-workers, whose micro-distortion enters only through its
+Curl and lives in `H(curl)`.)
+
 Element-local fields (discontinuous pressures or stresses) are part of the structure for
 static condensation, which is not yet implemented.
+
+## Nonlocal models
+
+There are two ways to make a material point depend on its neighbourhood, and they fit the
+structure differently.
+
+**Implicit-gradient (PDE) models** need nothing new. The nonlocal variable is a field with
+its own equation, `ẽ - c ∇²ẽ = e(ε)` (Peerlings et al.), which is the integral average with
+the Green's function of that operator as its kernel. The usual boundary condition,
+`∇ẽ · n = 0`, is exactly the default homogeneous natural condition, so it needs no
+writing. Eringen's differential (stress-gradient) form is the same pattern, with an
+interpolated stress field. This is the recommended route for nonlocal regularisation.
+
+**Integral models** average a local quantity over a neighbourhood,
+`ẽ(X) = ∫ α(|X - ξ|) e(ξ) dV / ∫ α dV`. In the graph the average is one more vertex,
+`NonlocalAverage(vertex; kernel, boundary)`: it carries the tag of what it averages,
+depends on the same fields, and is affine whenever its input is. Kernels
+(`BellKernel(R)`, `GaussianKernel(ℓ)`) define the weight and the interaction radius, and
+the boundary treatment either renormalises the weights inside the body (`Renormalised()`,
+which preserves constants) or keeps the whole-space normalisation (`Truncated()`).
+Distances are measured in the reference configuration.
+
+What changes is assembly, which can no longer go one cell at a time. A problem with
+averages is assembled in three passes (`evaluation_passes`): the inputs of every average
+are evaluated at every quadrature point; they are averaged with neighbour lists built once
+at compile time from the reference geometry (`neighbour_list`, `average!`); and then the
+cells are assembled as usual, with the laws that read an average given its stored value.
+The element-kernel contract is written to allow this: a kernel never assumes that
+everything it needs comes from its own cell.
+
+The tangent has blocks between every pair of cells within the radius
+(`interacting_cells`), which the sparsity pattern must hold. `NewtonStrategy` chooses
+between the exact tangent (`NonlocalTangent()`, quadratic convergence, denser) and the
+local one (`LocalTangent()`, which drops those blocks and converges linearly). An affine
+nonlocal problem keeps its cached factorisation, but only with the exact tangent.
+
+Integral models fall into two cases, and the difference is whether each point can be
+updated with its neighbourhood held fixed within one global iteration (every nonlinear
+model needs the global Newton iteration itself).
+
+1. **The averaged quantity depends only on the current global iterate.** The equivalent
+   strain of standard nonlocal damage, an energy release rate, a local damage computed
+   from local history, or Eringen's integral elasticity: the inputs are evaluated, averaged,
+   and then each point updates its own state with the average. The local updates stay
+   local, and the three passes are all that is needed.
+2. **The averaged quantity is produced by the local update that reads it.** Nonlocal
+   plasticity averages the plastic strain, but the yield function at each point reads that
+   average, so the return mappings of neighbouring points are coupled and form one
+   nonlinear system (see Bažant and Jirásek, 2002; Jirásek and Rolshoven, 2003). There are
+   two ways to write it:
+   - **as an implicit-gradient model** (recommended): the nonlocal plastic strain is a field
+     with its own Helmholtz equation, sourced by the local plastic strain (Engelen, Geers
+     and Baaijens, 2003). The return mapping reads the field from the current iterate, so
+     it stays local; the field breaks the cycle, and Newton's method solves the coupling
+     with a consistent tangent. This needs nothing new.
+   - **as an integral model with lagged state**: the law declares the state variable that
+     may be averaged (`law_state`), and its binding reads
+     `NonlocalAverage(StateOf(:law, :κ; quantity = ...); kernel)`, the average of that
+     variable as it stood at the previous iteration. The lag keeps the graph acyclic
+     within an iteration, so every check runs as before. The coupling is iterated together
+     with the global Newton iteration, and a step converges only when the averaged state
+     has also stopped changing (`lag_tolerance` of `NewtonStrategy`). Convergence is
+     linear with `LocalTangent()`, and quadratic only if the law supplies the consistent
+     nonlocal tangent.
+
+The verification keeps averages off the test side (their variation would couple each test
+function to its whole neighbourhood) and rules out an average of an average, which three
+passes cannot evaluate. It checks every lagged state like any other vertex: it must name a
+law that exactly one binding uses, a state variable that law declares, with the declared
+tag, and a law that carries state, and it must be beneath an average, where alone the lag
+means anything. The grid check reports an interaction radius no larger than the largest
+cell.
+
+Implemented: the averaging vertex, kernels and boundary treatments, lagged state, the
+verification and grid checks, neighbour lists, averaging, interacting cells, the pass
+structure, the tangent choice and the lag tolerance. Still to come with the runtime:
+storing the averaged inputs between passes, reading the previous iteration's state in the
+first pass, the nonlocal blocks of the tangent and of the sparsity pattern, the
+convergence test on the lagged state, and neighbour lists across the partitions of a
+parallel run. Fully nonlocal theories without derivatives (peridynamics) and fractional
+operators are not weak forms in Hamersley's sense, and are out of scope.
 
 ## Linear problems
 

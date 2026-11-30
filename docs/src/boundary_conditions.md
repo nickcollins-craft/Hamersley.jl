@@ -28,7 +28,11 @@ pressures, and rigid platens that rotate with the specimen.
   compiled to boundary terms (over the current boundary for a follower load), so that
   `is_follower_load` is retired; values of follower loads that depend on the current
   position.
-- **Robin conditions**: `RobinBC`, compiled to a boundary term; boundary terms written in
+- **Categories**: `AbstractEssentialCondition` and `AbstractNaturalCondition`; the
+  conflict rule and trace status depend on the category, not on the concrete type, and a
+  condition may act on several regions (see [Kinds of condition](@ref)).
+- **Robin values**: `Robin(h; reference, offset)` as the value of a `NaturalBC`, affine in
+  the trace the condition works against, whatever that trace is; boundary terms written in
   the equations count in trace status.
 - **The conflict rule**, per phase and per component.
 - **Schedules**: `Phase`, `Schedule`, `AtTime`, `Never` and `Release`, with inheritance by
@@ -37,8 +41,8 @@ pressures, and rigid platens that rotate with the specimen.
 - `explain` reports the trace statuses (and the discrete conditions) phase by phase.
 
 **Planned** (needs the runtime): `Hold()`, `PrescribedRate`, global unknowns and rigid
-bodies, `PeriodicBC`, `When` triggers and the step controller, `Normal()` and
-`Tangential()`, line loads and concentrated forces, checking the shapes of `Prescribed`
+bodies, `PeriodicBC`, `When` triggers and the step controller, the affine constraints
+behind `Normal()` and `Tangential()` on oblique faces, line loads and concentrated forces, checking the shapes of `Prescribed`
 values at compile time, and marking the tangent non-symmetric for follower loads.
 
 **Where the implementation differs from the first design**, the sections below have been
@@ -46,9 +50,12 @@ updated. In short:
 
 - Ferrite grids carry no named edge sets, so an edge region is usually given as the
   meeting of two facet sets, `EdgeSet(:top, :front)`.
-- Trace statuses are reported as `Prescribed`, `Loaded`, `LoadedByTerm` and
-  `DefaultedToZero` (the types behind them are `PrescribedTrace`, `LoadedTrace`,
-  `TermLoadedTrace` and `DefaultedToZero`, since `Prescribed` is now a value prescription).
+- Trace statuses are reported as `Prescribed`, `Loaded`, `LoadedByTerm` (only for boundary
+  terms written in the equations) and `DefaultedToZero`; the types behind them are
+  `PrescribedTrace`, `LoadedTrace`, `TermLoadedTrace` and `DefaultedToZero`, since
+  `Prescribed` is now a value prescription.
+- A Robin condition is a value of a natural condition, not a condition of its own (an
+  early version had a `RobinBC`).
 - Strict mode reports a non-standard trace only when no condition covers any of its
   components; whether a remainder such as "all components except 3" is empty depends on
   the spatial dimension, so that check belongs to the compile step.
@@ -74,14 +81,15 @@ solution makes the residual depend on the solution in a way the tangent never se
    they are. A region and a component selection (*where*), a value prescription (*how
    much*) and a phase schedule (*when*) are separate objects that conditions are built
    from.
-2. **Values only ever affect the right-hand side**, with one principled exception. A
-   prescribed value enters the residual (natural conditions) or the constrained values
-   (essential conditions), and never the tangent, so no value prescription can change
-   whether a problem is linear. The exception is a follower load, whose dependence on the
-   deformation is declared by its tag and linearised with it (see
-   [Follower loads](@ref)). Loads that depend on the solution in any other way (convection,
-   Robin conditions, elastic supports) are boundary *terms* of the weak form, where the
-   linearity, coupling and measure analyses see them.
+2. **Values only affect the right-hand side, unless they declare otherwise.** A prescribed
+   value enters the residual (natural conditions) or the constrained values (essential
+   conditions). It depends on ``(X, t)``, plus exactly two declared dependences on the
+   solution, which are linearised with it: a follower load's value may depend on the
+   current position (see [Follower loads](@ref)), and a
+   [Robin value](@ref "Robin values and boundary terms") is affine in the trace its
+   condition works against. Loads that depend on the solution
+   in any other way (radiation, say) are boundary *terms* written in the weak form, where
+   the linearity, coupling and measure analyses see them.
 3. **Declare the schedule; don't hide it in callbacks.** Opaque `active(t)` functions
    cannot be verified. A list of phases with explicit triggers can: every phase is
    checked as a problem in its own right before the analysis starts.
@@ -94,6 +102,34 @@ solution makes the residual depend on the solution in a way the tangent never se
    does not slip), the assumption is checked after each step and a violation is reported.
 6. **The runtime state of the boundary is stored like material state**: an old and a new
    copy, committed when a step converges and rolled back when it is cut.
+
+## Kinds of condition
+
+Conditions are classified by how they enter the weak form, not by the form of the PDE
+condition. The names Dirichlet, Neumann and Robin describe forms of *values*; essential and
+natural describe *categories*, and they are the classification that generalises to the
+traces of higher-order continua and to mixed formulations, where the roles swap.
+
+| Category | How it enters the weak form | Members |
+| -------- | --------------------------- | ------- |
+| essential (`AbstractEssentialCondition`) | constrains the trial space, and the test space with it | `EssentialBC` (including `Normal()` sliding); planned: `PeriodicBC`, `RigidTie` |
+| natural (`AbstractNaturalCondition`) | a boundary integral left by integration by parts | `NaturalBC`, with a prescribed, follower or Robin value |
+| boundary terms | written in the weak form | terms in the equations (radiation, and anything nonlinear) |
+
+The category decides the rest. An essential condition prescribes its trace, and excludes
+every other claim on the components it constrains; at most one natural condition loads each
+component; boundary terms written in the weak form may share a key with a natural
+condition, since their sum is explicit there.
+
+A periodic pair is essential: it ties the trial functions (and the test functions) on two
+faces, rather than giving a trace a value, and the anti-periodicity of the conjugate
+quantity follows rather than being imposed. So a condition may act on **several regions**
+(`condition_regions`): it claims each of them, shares a key with anything on any of them,
+and is restricted or released on all of them together, since it cannot hold on one alone.
+This is implemented, and tested with a stand-in condition on two regions; `PeriodicBC`
+itself is planned. The same classification holds for global unknowns: a prescribed
+macroscopic gradient, or a prescribed platen position, is essential on a global unknown,
+and the average stress, or the platen force, conjugate to it is natural.
 
 ## *Where*: regions and components
 
@@ -131,14 +167,19 @@ for `ValueTrace` of a vector field they are components of ``u``, and for
 EssentialBC(:u; on = :bottom, components = (3,), value = 0.0)
 ```
 
-Two further selections, planned, are for sliding on vector ``H^1`` fields: `Normal()` (prescribe
-``u \cdot N``) and `Tangential()` (prescribe the tangential part). Both use the
-**reference** normal ``N``. On a flat face this is exact for any amount of deformation and
-sliding, because a rigid plane's normal does not change: ``N \cdot (X + u) = c`` is
-linear in ``u``. On faces aligned with the axes these are component constraints; on
-oblique faces they are one `AffineConstraint` per node, reported as a third imposition,
-`AffineImposition()`. Constraints that follow the *current* orientation of a face are the
-subject of [Rigid bodies and rigid ties](@ref).
+Two further selections contract the trace's value with the **reference** normal ``N``:
+`Normal()` selects the contraction (``u \cdot N`` for a vector, a sliding condition; ``ψ N``
+for a tensor, the normal gradient carried by an auxiliary gradient field), optionally
+restricted to some of its components (`Normal(2)`), and `Tangential()` selects what is left.
+On a flat face this is exact for any amount of deformation and sliding, because a rigid
+plane's normal does not change: ``N \cdot (X + u) = c`` is linear in ``u``. On faces
+aligned with the axes these are component constraints; on oblique faces they are one
+`AffineConstraint` per node. Which applies needs the mesh, so the verification reports a
+third imposition, `AffineImposition()`, and the compile step (planned) decides per face.
+A normal and a tangential selection never overlap; a normal selection overlaps any
+Cartesian one, since which components it involves depends on the face. Constraints that
+follow the *current* orientation of a face are the subject of
+[Rigid bodies and rigid ties](@ref).
 
 **Status per component.** Trace status is a status per (region, field, trace,
 component). This is what lets one face be displacement-controlled in ``z`` and
@@ -163,6 +204,7 @@ reference area, a `SpatialTraction` value a force per unit current area.
 | `Constant(v)`                                      | ``v``, everywhere on the region and at all times |
 | `Prescribed(f; breakpoints = (), current_position = false)` | ``f(X, t)``, or ``f(X, x, t)`` (see [Follower loads](@ref)) |
 | `Tabulated(times, values)`                         | piecewise linear in time, uniform in space    |
+| `Robin(h; reference = 0.0, offset = 0.0)`          | ``h \, (v - v_\text{ref}) + Q_0``, with ``v`` the trace (natural conditions only) |
 | `PrescribedRate(f; order = 1, initial)` (planned)  | ``\dot{v} = f(X, t)``                         |
 | `PrescribedRate(f; order = 2, initial, initial_rate)` (planned) | ``\ddot{v} = f(X, t)``        |
 | `Hold()` (planned)                                 | the value at the start of the phase (see below) |
@@ -258,28 +300,40 @@ the value (a double force, a pressure on a flux field) is a `BoundaryTrace(field
 to their reference counterparts through `canonical_quantity`, and the problem is linear
 again.
 
-## Robin conditions and other boundary terms
+## Robin values and boundary terms
 
-Conditions that depend on the solution throughout a phase are boundary terms of the weak
-form. The common one is a boundary condition of its own,
+A Robin condition is a natural condition whose quantity is affine in the trace it works
+against, so it is written as a natural condition with a `Robin` value:
 
 ```julia
-RobinBC(:T; on = :outer, coefficient = h, reference = T_∞, measure = ReferenceBoundary())
+NaturalBC(:T; on = :outer, quantity = ReferenceNormalFlux(),
+          value = Robin(h; reference = T_∞, offset = q_0))
 ```
 
-compiled into the term ``∫ δT \, h (T - T_∞) \, \mathrm{d}A`` (over the current boundary
-with `measure = CurrentBoundary()`, when ``h`` is given per unit current area). For a vector
-field it is an elastic support, ``∫ δu \cdot k (u - u_∞) \, \mathrm{d}A``. The coefficient
-is a constant, since it multiplies the unknown and so enters the tangent; the reference
-value is any prescription, since it only enters the right-hand side. The term is affine. Trace status counts any boundary term whose test side is
-`Variation(Value(field))` as loading that field's value trace on its facet set, so the
-face is no longer reported as defaulted to zero, and it is not an error in strict mode. A
-boundary term may share a key with a natural condition (a convective face with an imposed
-heat flux, say), since both are boundary integrals and their sum is explicit in the weak
-form; a boundary term on a key that an essential condition prescribes is reported, and so
-are two Robin conditions on one key. A boundary term over the whole boundary (no `on`)
-loads whatever no condition covers, and is never in conflict, since writing ``∫_{∂Ω}``
-while part of the boundary is constrained is ordinary practice.
+which loads ``q_n = h (T - T_∞) + q_0``. The coefficient is a constant, since it multiplies
+the unknown and so enters the tangent; the reference and the offset are prescriptions of
+``(X, t)``, since they only enter the right-hand side; the load is affine in its trace. The
+sign follows the quantity's own convention: a normal flux leaves the body, so a convective
+face has a positive ``h``; a traction acts on the body, so an elastic support of stiffness
+``k`` is `Robin(-k; reference = u_∞)`. An imposed flux on a convective face is the offset,
+not a second condition.
+
+Because the value works against whatever trace its condition does, the same form covers
+every conjugate pair: on a mixed Darcy outlet the pressure is the natural quantity and the
+normal component of the flux the trace, so
+`NaturalBC(:q; on = :outlet, quantity = BoundaryPressure(), value = Robin(c; reference = p_∞))`
+is a Robin outlet with no extra machinery. Per unit current area (with a follower
+quantity) the Robin load is integrated over the current boundary like any follower load.
+
+Loads that depend on the solution in other ways are boundary terms written in an equation.
+Trace status counts any boundary term whose test side is `Variation(Value(field))` as
+loading that field's value trace on its facet set (`LoadedByTerm`), so the face is not
+reported as defaulted to zero, and it is not an error in strict mode. Such a term may share
+a key with a natural condition, since both are boundary integrals and their sum is explicit
+in the weak form; a term on a key that an essential condition prescribes is reported. A
+boundary term over the whole boundary (no `on`) loads whatever no condition covers, and is
+never in conflict, since writing ``∫_{∂Ω}`` while part of the boundary is constrained is
+ordinary practice.
 
 ## *When*: phases and triggers
 
@@ -451,7 +505,9 @@ problem = Problem(;
 
 ## Periodicity
 
-This section is planned.
+This section is planned. A periodic pair is an essential condition on two regions (see
+[Kinds of condition](@ref)), which claims, conflicts, inheritance and releases already
+handle.
 
 Periodicity constrains two regions against each other, so it is neither essential nor
 natural on either one.
@@ -501,21 +557,22 @@ the following.
 **Implemented:**
 
 1. **Conflicts.** In each phase, every key (region, field, trace, component) has at most
-   one claim that excludes the others: an essential condition together with anything, two
-   natural conditions, or two Robin conditions on overlapping components are reported.
+   one claim that excludes the others: an essential condition together with anything, or
+   two natural conditions (Robin values included), on overlapping components are reported.
    (Two tractions on one key could be superposed, but an explicit sum is clearer than a
    silent one.) Discrete conditions (two pins of the same vertex set) are checked too.
 2. **Schedules.** Phase names are unique; `AtTime` triggers strictly increase; only the
    last phase may never end; a `Release` must remove something the phase inherits.
-3. **Regions.** A condition acts on a kind of region that can carry it: area loads and
-   Robin conditions on facets, edge forces on edges, a value anywhere, other traces on
+3. **Regions.** A condition acts on a kind of region that can carry it: area loads on
+   facets, edge forces on edges, a value anywhere, other traces on
    facets. Values at points and along edges are discrete, and are not checked against the
    derived traces (so a pressure field can be pinned at a point).
 4. **Components and values.** Selections are well formed, scalars are not given
    components, and constant and tabulated values have the right shape.
 5. **Follower values.** Only a follower load may depend on the current position.
-6. **Robin conditions.** The field has a Robin flux (a scalar or vector field), and the
-   measure is a boundary measure.
+6. **Robin values.** Only a natural condition takes one; its coefficient is finite; its
+   reference and offset have the shape of the value and do not themselves depend on the
+   solution.
 
 **Planned:** that the time integrator defines the order of every `PrescribedRate`; that a
 `Hold()` in the first phase has an initial solution to read; the rules on rigid bodies
@@ -536,7 +593,7 @@ Two pieces of structure are missing, and each blocks more than one feature.
 
 | Part                        | Change                                                     | Status   |
 | --------------------------- | ---------------------------------------------------------- | -------- |
-| trace status, rule 8        | per phase, per component; counts boundary terms and Robin conditions; edge and vertex regions | done |
+| trace status, rule 8        | per phase, per component, per region of a condition; by category; counts boundary terms written in the equations; edge and vertex regions | done |
 | `is_follower_load`          | retired: natural conditions are compiled to boundary terms, and the measure-aware analyses see them | done |
 | `grid_issues`               | checks vertex sets and edge regions as well as facet sets  | done     |
 | `is_affine`                 | a problem is affine only if every phase is; per phase on request | done |
@@ -557,8 +614,9 @@ boundary state and a step controller.
 
 Formulation-layer work, now done:
 
-1. The conflict rule, and boundary terms (Robin conditions) in trace status, for the single
-   phase that existed before schedules; `RobinBC`.
+1. The conflict rule, and boundary terms in trace status, for the single phase that
+   existed before schedules; Robin values; the essential and natural categories, and
+   conditions on several regions.
 2. Regions (`FacetSet`, `EdgeSet`, `VertexSet`) and component selection, with status per
    component.
 3. Value prescriptions (`Constant`, `Prescribed`, `Tabulated`), replacing
@@ -576,7 +634,8 @@ to do:
 8. Global unknowns, then rigid bodies, rigid ties, frames and assumption checks.
 9. `PeriodicBC`, with prescribed and then unknown offsets.
 10. `When` triggers, with observables and event location.
-11. `Normal()` and `Tangential()` on oblique faces; line loads and concentrated forces.
+11. Affine constraints for `Normal()` and `Tangential()` on oblique faces (the selections
+    themselves are implemented); line loads and concentrated forces.
 
 ## Decisions
 
@@ -591,3 +650,7 @@ accident.
 - The solver strategy is chosen **per phase**.
 - **No penalties and no contact solver.** Constraints are exact, by elimination; the
   assumptions that replace contact are checked after each step.
+- Conditions are classified as **essential or natural** by how they enter the weak form;
+  Dirichlet, Neumann and Robin name forms of value. A Robin condition is a `Robin` value
+  of a natural condition, so at most one natural condition loads each component, with no
+  exception.

@@ -1,19 +1,29 @@
 #=
 Quadrature.
 
-The quadrature order of a cell is chosen from the interpolations (and the nonlinearity of
-the integrand) of the fields it carries, as a function of the interpolation rather than of
-a bare integer, so that families other than Lagrange choose correctly when they are
-admitted.
+Quadrature belongs to a term, not to a cell (see the quadrature and assembly design page).
+The degree of a term is chosen in the formulation layer, automatically from its integrand
+or explicitly (see `formulation/quadrature_degrees.jl`); here it becomes a Ferrite rule
+for one reference shape, per subdomain, the same way interpolations are resolved. Ferrite's
+`order` is the degree on simplices but the number of points per direction on hypercubes
+(and on lines, the facets of triangles and quadrilaterals), which
+`ferrite_quadrature_order` accounts for.
 =#
 
 
 """
-    quadrature_order(interpolations, problem)
+    quadrature_rule(term, problem, shape)
 
-Return the quadrature order for cells carrying `interpolations` in `problem`.
+Return the Ferrite rule that integrates `term` of `problem` on cells of reference shape
+`shape`: a `QuadratureRule` for a volume term, and a `FacetQuadratureRule` for a term on
+facets.
 """
-function quadrature_order(interpolations, problem::Problem)
-    not_yet_implemented("selection of the quadrature order")
-    return nothing
+function quadrature_rule(term::Term, problem::Problem, shape::RefShape)
+    degree = term_degree(term, problem, shape)
+    if is_volume_term(term)
+        return Ferrite.QuadratureRule{shape}(ferrite_quadrature_order(shape, degree))
+    else
+        order = ferrite_quadrature_order(shape, degree; facet=true)
+        return Ferrite.FacetQuadratureRule{shape}(order)
+    end
 end

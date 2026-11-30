@@ -24,8 +24,9 @@ export ScalarField, VectorField, SymmetricTensorField, TensorField
 export FieldValue, Temperature, Pressure
 export MaterialGradient, SpatialGradient, MaterialDivergence, MaterialSecondGradient
 export DeformationGradientTensor, GreenLagrangeStrainTensor, InfinitesimalStrainTensor
-export JacobianDeterminant
+export JacobianDeterminant, CosseratStrainTensor, WrynessTensor
 export CauchyStress, KirchhoffStress, FirstPiolaStress, SecondPiolaStress, HyperStress
+export CosseratStress, CoupleStress
 export MaterialFlux, SpatialFlux, ReferenceVolumeDensity, SpatialVolumeDensity
 export ReferenceTraction, SpatialTraction, DoubleForce, EdgeForce
 export ReferenceNormalFlux, SpatialNormalFlux, BoundaryPressure
@@ -35,27 +36,31 @@ export RateOf
 # Traces, regions and prescribed values.
 export ValueTrace, NormalGradientTrace, NormalComponentTrace, TangentialComponentTrace
 export EdgeValueTrace
-export FacetSet, EdgeSet, VertexSet
-export Constant, Prescribed, Tabulated
+export FacetSet, EdgeSet, VertexSet, Normal, Tangential
+export Constant, Prescribed, Tabulated, Robin
 
 # Constitutive laws.
 export PlaceholderLaw, IsotropicLinearElasticity, NeoHookean
 
 # Fields and the graph. `Lagrange` is Ferrite's own family, re-exported for convenience.
 export Field, Lagrange
-export Value, ReferenceGradient, Divergence, SecondGradient, Variation, Rate
+export Value, ReferenceGradient, Divergence, SecondGradient, Variation, Rate, Previous
 export DeformationGradient, GreenLagrangeStrain, InfinitesimalStrain, VolumeRatio
+export KinematicMap
+export NonlocalAverage, BellKernel, GaussianKernel, Renormalised, Truncated, StateOf
 export PullBack, PushForward
 export Constitutive, output
 
 # Formulation.
-export Term, Equation, EssentialBC, NaturalBC, RobinBC, Problem
+export Term, Equation, split_by_test_field, EssentialBC, NaturalBC, Problem
+export AutomaticQuadrature, QuadratureDegree
 export Phase, Schedule, AtTime, Never, Release
 export verification, passed, explain
 
 # Time integration and solution strategies.
-export QuasiStatic, BackwardEuler, Newmark
+export QuasiStatic, BackwardEuler, Newmark, TimeStep
 export NewtonStrategy, CachedFactorisationStrategy, FullTangent, BlockDiagonalTangent
+export NonlocalTangent, LocalTangent
 
 # Compilation and meshing.
 export compile, Meshing, read_mesh
