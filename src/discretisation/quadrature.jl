@@ -1,4 +1,5 @@
 #=
+YYYY
 Quadrature.
 
 Quadrature belongs to a term, not to a cell (see the quadrature and assembly design page).
@@ -14,7 +15,7 @@ for one reference shape, per subdomain, the same way interpolations are resolved
 """
     quadrature_rule(term, problem, shape)
 
-Return the Ferrite rule that integrates `term` of `problem` on cells of reference shape
+XXXX Return the Ferrite rule that integrates `term` of `problem` on cells of reference shape
 `shape`: a `QuadratureRule` for a volume term, and a `FacetQuadratureRule` for a term on
 facets.
 """

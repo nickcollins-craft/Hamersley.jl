@@ -1,4 +1,5 @@
 #=
+YYYY
 Fields.
 
 A field is an unknown of the problem, interpolated by finite elements. It declares its
@@ -21,7 +22,7 @@ measures.
 """
     FamilySpec(family, order)
 
-A finite element family and polynomial order, not yet tied to a reference shape.
+XXXX A finite element family and polynomial order, not yet tied to a reference shape.
 
 The family is a Ferrite interpolation family such as `Ferrite.Lagrange`, stored as a type
 parameter so that support for it can be decided by dispatch. It is resolved to a concrete
@@ -49,7 +50,7 @@ end
 """
     interpolation_family(spec)
 
-Return the Ferrite family (for example `Ferrite.Lagrange`) of `spec`.
+XXXX Return the Ferrite family (for example `Ferrite.Lagrange`) of `spec`.
 """
 interpolation_family(::FamilySpec{F}) where {F} = F
 
@@ -57,7 +58,7 @@ interpolation_family(::FamilySpec{F}) where {F} = F
 """
     interpolation_order(spec)
 
-Return the polynomial order of `spec`.
+XXXX Return the polynomial order of `spec`.
 """
 interpolation_order(spec::FamilySpec) = spec.order
 
@@ -69,7 +70,7 @@ interpolation_order(spec::FamilySpec) = spec.order
 """
     Field(name, shape, family, order; represents = nothing, element_local = false)
 
-An unknown field of the problem.
+XXXX An unknown field of the problem.
 
 # Fields
 - `name::Symbol`: the symbol of the field (for example `:u` or `:T`).
@@ -119,7 +120,7 @@ field_interpolation(field::Field) = field.interpolation
 """
     field_value_quantity(field)
 
-Return the quantity tag carried by the point value of `field`: the tag it declares it
+XXXX Return the quantity tag carried by the point value of `field`: the tag it declares it
 represents, or a generic [`FieldValue`](@ref) of its shape.
 """
 function field_value_quantity(field::Field)
@@ -135,7 +136,7 @@ end
 """
     lookup_field(fields, name)
 
-Return the field called `name` in the tuple `fields`, or `nothing` if there is none.
+XXXX Return the field called `name` in the tuple `fields`, or `nothing` if there is none.
 """
 function lookup_field(fields::Tuple, name::Symbol)
     # Problems have a handful of fields, so a linear search is the clearest choice.

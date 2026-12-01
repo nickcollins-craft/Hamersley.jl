@@ -1,4 +1,5 @@
 #=
+YYYY
 Isotropic linear elasticity under small strains.
 
 The simplest law in the library: an infinitesimal strain in, a Cauchy stress out, affine
@@ -10,7 +11,7 @@ since the out-of-plane strain is zero.
 @doc raw"""
     IsotropicLinearElasticity(; first_lame_parameter, shear_modulus)
 
-Isotropic linear elasticity,
+XXXX Isotropic linear elasticity,
 
 ```math
 σ = λ \operatorname{tr}(ε) I + 2 μ ε,
@@ -40,6 +41,8 @@ end
 
 
 law_inputs(::IsotropicLinearElasticity) = (ε = InfinitesimalStrainTensor(),)
+law_parameters(law::IsotropicLinearElasticity) =
+    (first_lame_parameter = law.λ, shear_modulus = law.μ)
 law_outputs(::IsotropicLinearElasticity) = (σ = CauchyStress(),)
 is_affine(::IsotropicLinearElasticity) = true
 tangent_depends_on_step(::IsotropicLinearElasticity) = false
@@ -62,7 +65,7 @@ end
 """
     elasticity_tensor(law, ε)
 
-Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of `law`, of the
+XXXX Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of `law`, of the
 dimension and number type of the strain `ε`.
 """
 function elasticity_tensor(

@@ -1,4 +1,5 @@
 #=
+YYYY
 Problems.
 
 A problem gathers the fields, the equations and the boundary conditions (as a schedule of
@@ -15,7 +16,7 @@ the formulation.
               kinematics, time_integration = (;), linear = nothing,
               strict_boundaries = false, template = NoTemplate())
 
-A formulation, ready to be verified and (eventually) compiled against a mesh.
+XXXX A formulation, ready to be verified and (eventually) compiled against a mesh.
 
 # Fields
 - `fields::Fs`: a tuple of [`Field`](@ref)s. Their order is the order of the fields in
@@ -134,7 +135,7 @@ time_integration(problem::Problem) = problem.time_integration
 """
     field_integrator(problem, name)
 
-Return the [`AbstractTimeIntegrator`](@ref) that `problem` assigns to the field called
+XXXX Return the [`AbstractTimeIntegrator`](@ref) that `problem` assigns to the field called
 `name`, or `nothing` when it assigns none.
 """
 field_integrator(problem::Problem, name::Symbol) =
@@ -144,7 +145,7 @@ field_integrator(problem::Problem, name::Symbol) =
 """
     rate_integrator(problem, rate)
 
-Return the [`AbstractTimeIntegrator`](@ref) that integrates `rate` in `problem`: that of
+XXXX Return the [`AbstractTimeIntegrator`](@ref) that integrates `rate` in `problem`: that of
 the field it names, or the one shared by every declared field beneath it. Return `nothing`
 when there is none, or no single one (the formulation verification reports why).
 """
@@ -180,7 +181,7 @@ end
 """
     field_names(problem)
 
-Return the names of the fields of `problem`, in declaration order.
+XXXX Return the names of the fields of `problem`, in declaration order.
 """
 field_names(problem::Problem) = Symbol[field_name(field) for field in problem.fields]
 
@@ -188,7 +189,7 @@ field_names(problem::Problem) = Symbol[field_name(field) for field in problem.fi
 """
     equation_names(problem)
 
-Return the names of the equations of `problem`, in declaration order.
+XXXX Return the names of the equations of `problem`, in declaration order.
 """
 equation_names(problem::Problem) =
     Symbol[equation_name(equation) for equation in problem.equations]
@@ -197,7 +198,7 @@ equation_names(problem::Problem) =
 """
     field_by_name(problem, name)
 
-Return the field of `problem` called `name`, or `nothing`.
+XXXX Return the field of `problem` called `name`, or `nothing`.
 """
 field_by_name(problem::Problem, name::Symbol) = lookup_field(problem.fields, name)
 
@@ -209,7 +210,7 @@ field_by_name(problem::Problem, name::Symbol) = lookup_field(problem.fields, nam
 """
     problem_phases(problem)
 
-Return the phases of the schedule of `problem`, in order.
+XXXX Return the phases of the schedule of `problem`, in order.
 """
 problem_phases(problem::Problem) = problem.schedule.phases
 
@@ -217,10 +218,19 @@ problem_phases(problem::Problem) = problem.schedule.phases
 """
     phase_index(problem, phase)
 
-Return the position of the phase called `phase` in the schedule of `problem` (an integer
-is returned as it is), throwing an `ArgumentError` that lists the phases otherwise.
+XXXX Return the position of the phase called `phase` in the schedule of `problem` (an integer
+is returned as it is when it is a position of the schedule), throwing an `ArgumentError`
+that lists the phases otherwise.
 """
-phase_index(::Problem, index::Integer) = Int(index)
+function phase_index(problem::Problem, index::Integer)
+    phases = problem_phases(problem)
+    if !(1 <= index <= length(phases))
+        positions = String["$k ($(phase_name(phase)))" for (k, phase) in enumerate(phases)]
+        valid = join(positions, ", ")
+        throw(ArgumentError("the problem has no phase $index, please choose from: $valid"))
+    end
+    return Int(index)
+end
 
 function phase_index(problem::Problem, name::Symbol)
     names = Symbol[phase_name(phase) for phase in problem_phases(problem)]
@@ -236,7 +246,7 @@ end
 """
     phase_conditions(problem, phase = 1)
 
-Return the boundary conditions that apply in `phase` (a name or a position) of `problem`,
+XXXX Return the boundary conditions that apply in `phase` (a name or a position) of `problem`,
 after inheritance, replacement and releases.
 """
 phase_conditions(problem::Problem, phase=1) =
@@ -246,7 +256,7 @@ phase_conditions(problem::Problem, phase=1) =
 """
     all_conditions(problem)
 
-Return every boundary condition that applies in some phase of `problem`, once each.
+XXXX Return every boundary condition that applies in some phase of `problem`, once each.
 """
 function all_conditions(problem::Problem)
     conditions = AbstractBoundaryCondition[]
@@ -262,7 +272,7 @@ end
 """
     written_conditions(problem)
 
-Return every boundary condition as written in some phase of `problem` (before inherited
+XXXX Return every boundary condition as written in some phase of `problem` (before inherited
 conditions are restricted), once each. These are the conditions checked one by one.
 """
 function written_conditions(problem::Problem)
@@ -281,7 +291,7 @@ end
 """
     translated_condition(problem, bc)
 
-Return `(field, trace, selection)`: what `bc` acts on in the discretised formulation, after
+XXXX Return `(field, trace, selection)`: what `bc` acts on in the discretised formulation, after
 the translation of the problem's template (see [`translate_condition`](@ref)).
 """
 translated_condition(problem::Problem, bc) = translate_condition(
@@ -299,7 +309,7 @@ translated_condition(problem::Problem, bc) = translate_condition(
 """
     weak_form_terms(problem)
 
-Return the weak terms written in the equations of `problem`, paired with the equation they
+XXXX Return the weak terms written in the equations of `problem`, paired with the equation they
 belong to, as a vector of `(equation, term)` tuples.
 """
 function weak_form_terms(problem::Problem)
@@ -318,7 +328,7 @@ end
     problem_terms(problem)
     problem_terms(problem, phase)
 
-Return every weak term of `problem`, paired with the equation it belongs to: the terms
+XXXX Return every weak term of `problem`, paired with the equation it belongs to: the terms
 written in the equations, and the boundary terms that natural and Robin conditions become
 (see [`condition_terms`](@ref)), in every phase or in the one phase `phase`.
 """
@@ -334,7 +344,7 @@ problem_terms(problem::Problem, phase) = vcat(
 """
     problem_constitutive(problem)
 
-Return the distinct [`Constitutive`](@ref) bindings used anywhere in `problem`.
+XXXX Return the distinct [`Constitutive`](@ref) bindings used anywhere in `problem`.
 """
 function problem_constitutive(problem::Problem)
     bindings = Constitutive[]
@@ -353,7 +363,7 @@ end
 """
     has_lagged_state(problem)
 
-Return `true` when some nonlocal average of `problem` reads lagged state (see
+XXXX Return `true` when some nonlocal average of `problem` reads lagged state (see
 [`StateOf`](@ref)), so that its steps must also converge the averaged state between
 iterations (see the `lag_tolerance` of [`NewtonStrategy`](@ref)).
 """
@@ -370,7 +380,7 @@ end
 """
     nonlocal_averages(problem)
 
-Return the distinct [`NonlocalAverage`](@ref) vertices used anywhere in `problem` (inside
+XXXX Return the distinct [`NonlocalAverage`](@ref) vertices used anywhere in `problem` (inside
 laws' inputs included). A problem without any can be assembled one cell at a time; one
 with some needs the averaging pass described in `assembly/kernels.jl`.
 """

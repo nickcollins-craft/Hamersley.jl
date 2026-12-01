@@ -1,4 +1,5 @@
 #=
+YYYY
 Neighbour lists for nonlocal averages.
 
 A nonlocal average at a quadrature point is a weighted sum over the quadrature points within
@@ -23,7 +24,7 @@ point is only compared with the points of its own and the adjacent cubes.
 """
     NeighbourList(offsets, neighbours, weights)
 
-The neighbours and weights of every point, in compressed rows: the neighbours of point `i`
+XXXX The neighbours and weights of every point, in compressed rows: the neighbours of point `i`
 are `neighbours[offsets[i]:(offsets[i+1] - 1)]`, with the weights `weights` in the same
 positions.
 
@@ -42,7 +43,7 @@ end
 """
     neighbour_range(list, i)
 
-Return the positions in `list.neighbours` and `list.weights` of the row of point `i`.
+XXXX Return the positions in `list.neighbours` and `list.weights` of the row of point `i`.
 """
 neighbour_range(list::NeighbourList, i::Integer) = list.offsets[i]:(list.offsets[i+1]-1)
 
@@ -50,7 +51,7 @@ neighbour_range(list::NeighbourList, i::Integer) = list.offsets[i]:(list.offsets
 """
     neighbour_list(points, volumes, kernel, boundary)
 
-Return the [`NeighbourList`](@ref) of the points `points` (reference coordinates, as
+XXXX Return the [`NeighbourList`](@ref) of the points `points` (reference coordinates, as
 `Tensors.Vec`s), with integration weights `volumes`, for the kernel `kernel`, normalised
 according to `boundary` ([`Renormalised`](@ref) or [`Truncated`](@ref)).
 """
@@ -107,7 +108,7 @@ end
 """
     bucket_key(X, R)
 
-Return the integer coordinates of the cube of side `R` that contains the point `X`.
+XXXX Return the integer coordinates of the cube of side `R` that contains the point `X`.
 """
 bucket_key(X::Vec{d}, R::Real) where {d} = ntuple(k -> floor(Int, X[k]/R), d)
 
@@ -115,7 +116,7 @@ bucket_key(X::Vec{d}, R::Real) where {d} = ntuple(k -> floor(Int, X[k]/R), d)
 """
     row_normalisation(boundary, kernel, row_weights, dimension)
 
-Return what the unnormalised weights `row_weights` of one point are divided by: their sum
+XXXX Return what the unnormalised weights `row_weights` of one point are divided by: their sum
 when the average is [`Renormalised`](@ref), so that constants are preserved up to the
 boundary, and the integral of the kernel over the whole space when it is
 [`Truncated`](@ref).
@@ -129,7 +130,7 @@ row_normalisation(::Truncated, kernel::AbstractNonlocalKernel, row_weights, dime
 """
     average!(averaged, list, values)
 
-Overwrite every entry of `averaged` with the weighted sum, over the neighbours in `list`, of
+XXXX Overwrite every entry of `averaged` with the weighted sum, over the neighbours in `list`, of
 `values`: ``\\tilde{e}_i = \\sum_j w_{ij} e_j``. The values may be numbers or tensors.
 """
 function average!(averaged::AbstractVector, list::NeighbourList, values::AbstractVector)
@@ -148,7 +149,7 @@ end
 """
     interacting_cells(list, cell_of_point)
 
-Return the pairs of cells `(a, b)` such that some point of cell `a` has a neighbour in
+XXXX Return the pairs of cells `(a, b)` such that some point of cell `a` has a neighbour in
 cell `b`, given the cell `cell_of_point[i]` of every point. These are the blocks that an
 exact nonlocal tangent adds to the sparsity pattern, beyond the cells' own.
 """

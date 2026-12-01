@@ -1,4 +1,5 @@
 #=
+YYYY
 Quadrature degrees.
 
 The automatic quadrature of a term is read off its integrand: the polynomial degree of its
@@ -48,7 +49,7 @@ const QUADRATURE_SHAPES = (
 """
     shape_label(shape)
 
-Return the plural name of the cells of reference shape `shape`, for messages and reports.
+XXXX Return the plural name of the cells of reference shape `shape`, for messages and reports.
 """
 shape_label(::Type{Ferrite.RefTriangle}) = "triangles"
 shape_label(::Type{Ferrite.RefQuadrilateral}) = "quadrilaterals"
@@ -60,7 +61,7 @@ shape_label(shape::RefShape) = string(shape)
 """
     is_simplex_shape(shape)
 
-Return `true` when `shape` is a simplex (a triangle or a tetrahedron), whose polynomials
+XXXX Return `true` when `shape` is a simplex (a triangle or a tetrahedron), whose polynomials
 have a total degree, and `false` for a hypercube, whose polynomials have a degree per
 direction.
 """
@@ -71,7 +72,7 @@ is_simplex_shape(::RefShape) = false
 """
     reference_dimension(shape)
 
-Return the dimension of the reference shape `shape`.
+XXXX Return the dimension of the reference shape `shape`.
 """
 reference_dimension(::Type{<:Ferrite.AbstractRefShape{dim}}) where {dim} = dim
 
@@ -79,7 +80,7 @@ reference_dimension(::Type{<:Ferrite.AbstractRefShape{dim}}) where {dim} = dim
 """
     facet_shape(shape)
 
-Return the reference shape of the facets of `shape`.
+XXXX Return the reference shape of the facets of `shape`.
 """
 facet_shape(::Type{Ferrite.RefTriangle}) = Ferrite.RefLine
 facet_shape(::Type{Ferrite.RefQuadrilateral}) = Ferrite.RefLine
@@ -90,7 +91,7 @@ facet_shape(::Type{Ferrite.RefHexahedron}) = Ferrite.RefQuadrilateral
 """
     ferrite_quadrature_order(shape, degree; facet = false)
 
-Return the Ferrite `order` of the rule that integrates polynomials of degree `degree`
+XXXX Return the Ferrite `order` of the rule that integrates polynomials of degree `degree`
 exactly on cells of reference shape `shape` (on their facets with `facet = true`). On
 triangles and tetrahedra Ferrite's order is the degree itself (at least 1, the one-point
 rule). On lines, quadrilaterals and hexahedra it is the number ``n`` of Gauss–Legendre
@@ -117,7 +118,7 @@ end
 """
     field_order(problem, name)
 
-Return the interpolation order of the field called `name` in `problem`, or 0 when it is
+XXXX Return the interpolation order of the field called `name` in `problem`, or 0 when it is
 not declared (the verification reports that separately).
 """
 function field_order(problem::Problem, name::Symbol)
@@ -132,7 +133,7 @@ end
 """
     derivative_degree(order, shape)
 
-Return the degree of a first derivative of a field of interpolation order `order` on
+XXXX Return the degree of a first derivative of a field of interpolation order `order` on
 `shape`: one less on a simplex, unchanged per direction on a hypercube.
 """
 derivative_degree(order::Integer, shape::RefShape) =
@@ -142,7 +143,7 @@ derivative_degree(order::Integer, shape::RefShape) =
 """
     motion_derivative_degree(problem, motion, shape)
 
-Return the degree of the deformation gradient of the displacement field `motion` on
+XXXX Return the degree of the deformation gradient of the displacement field `motion` on
 `shape`.
 """
 motion_derivative_degree(problem::Problem, motion::Symbol, shape::RefShape) =
@@ -152,7 +153,7 @@ motion_derivative_degree(problem::Problem, motion::Symbol, shape::RefShape) =
 """
     vertex_degree(vertex, problem, shape)
 
-Return the polynomial degree of `vertex` on cells of reference shape `shape` (a total
+XXXX Return the polynomial degree of `vertex` on cells of reference shape `shape` (a total
 degree on simplices, a degree per direction on hypercubes), for the automatic quadrature
 of the terms it appears in.
 
@@ -264,7 +265,14 @@ end
 function vertex_degree(vertex::ConstitutiveOutput, problem::Problem, shape::RefShape)
     inputs = dependency_inputs(vertex)
     degrees = Int[vertex_degree(input, problem, shape) for input in inputs]
-    return isempty(degrees) ? 0 : maximum(degrees)
+    input_degree = isempty(degrees) ? 0 : maximum(degrees)
+
+    # A parameter that varies in space multiplies the inputs (a modulus μ(X) times a
+    # strain, say), so its degree adds to theirs.
+    parameters = values(vertex.constitutive.parameters)
+    parameter_degrees = Int[prescription_degree(p, problem) for p in parameters]
+    parameter_degree = isempty(parameter_degrees) ? 0 : maximum(parameter_degrees)
+    return input_degree + parameter_degree
 end
 
 vertex_degree(
@@ -288,12 +296,14 @@ end
 """
     prescription_degree(prescription, problem)
 
-Return the degree taken for a prescribed value: 0 for values uniform in space, 1 for a
+XXXX Return the degree taken for a prescribed value: 0 for values uniform in space, 1 for a
 function of position (exact for the commonest spatially varying load, a hydrostatic
-pressure), at least the order of the motion for a function of the current position, and
-the largest degree of its parts for a Robin value.
+pressure, and for a material parameter graded linearly through the body), at least the
+order of the motion for a function of the current position, and the largest degree of its
+parts for a Robin value.
 """
 prescription_degree(::AbstractPrescription, ::Problem) = 0
+prescription_degree(::SpatiallyVarying, ::Problem) = 1
 
 function prescription_degree(prescription::Prescribed, problem::Problem)
     assumption = kinematic_assumption(problem)
@@ -312,7 +322,7 @@ prescription_degree(prescription::Robin, problem::Problem) = max(
 """
     measure_degree(measure, problem, shape)
 
-Return the degree of the factor by which `measure` is pulled back to the reference
+XXXX Return the degree of the factor by which `measure` is pulled back to the reference
 configuration: none for a reference measure or under small strains, that of ``J`` for a
 current volume, and that of the cofactor ``J F^{-T}`` (Nanson's formula) for a current
 boundary.
@@ -338,7 +348,7 @@ end
 """
     automatic_degree(term, problem, shape)
 
-Return the degree of the integrand of `term` on cells of reference shape `shape`: the
+XXXX Return the degree of the integrand of `term` on cells of reference shape `shape`: the
 degree of its test side, plus that of its flux, plus that of its measure's pull-back.
 """
 function automatic_degree(term::Term, problem::Problem, shape::RefShape)
@@ -352,7 +362,7 @@ end
 """
     term_degree(term, problem, shape)
 
-Return the degree that `term` is integrated at on cells of reference shape `shape`.
+XXXX Return the degree that `term` is integrated at on cells of reference shape `shape`.
 
 An explicit degree is used as given. An automatic term takes the largest degree needed by
 any term it shares its points with ([`sharing_terms`](@ref)), whether that degree is
@@ -376,7 +386,7 @@ end
 """
     own_degree(term, problem, shape)
 
-Return the degree of `term` on its own: the one it gives, or its automatic degree.
+XXXX Return the degree of `term` on its own: the one it gives, or its automatic degree.
 """
 function own_degree(term::Term, problem::Problem, shape::RefShape)
     choice = term_quadrature(term)
@@ -391,7 +401,7 @@ end
 """
     sharing_terms(problem, term)
 
-Return the terms of `problem` that must be integrated at the same points as `term`,
+XXXX Return the terms of `problem` that must be integrated at the same points as `term`,
 `term` included: those that read data stored at quadrature points that it reads, and,
 since sharing is transitive, those that share with them in turn.
 """
@@ -421,7 +431,7 @@ end
 """
     point_data_items(problem)
 
-Return everything of `problem` stored at quadrature points, as `(label, reads)` pairs,
+XXXX Return everything of `problem` stored at quadrature points, as `(label, reads)` pairs,
 where `reads(vertex)` says whether a vertex reads it: every law with internal state (read
 through its outputs, and through [`StateOf`](@ref)), every nonlocal average, and every
 vertex whose history is stored at quadrature points (see [`history_requirements`](@ref)).
@@ -429,11 +439,10 @@ vertex whose history is stored at quadrature points (see [`history_requirements`
 function point_data_items(problem::Problem)
     items = Tuple{String,Function}[]
     for binding in problem_constitutive(problem)
-        law = binding.law
-        if initial_state(law) !== nothing
-            name = law_name(law)
+        if initial_state(binding.law) !== nothing
+            name = binding_name(binding)
             reads = vertex -> reads_law_state(vertex, binding, name)
-            push!(items, ("the state of law $(law_name(law))", reads))
+            push!(items, ("the state of $(binding_description(binding))", reads))
         end
     end
     for average in nonlocal_averages(problem)
@@ -451,7 +460,7 @@ end
 """
     term_reads(term, reads)
 
-Return `true` when some vertex of the test side or flux of `term` satisfies `reads`.
+XXXX Return `true` when some vertex of the test side or flux of `term` satisfies `reads`.
 """
 term_reads(term::Term, reads) =
     any(reads, collect_vertices(term_test(term))) ||
@@ -461,8 +470,8 @@ term_reads(term::Term, reads) =
 """
     reads_law_state(vertex, binding, name)
 
-Return `true` when `vertex` reads the state of the law of `binding`, called `name`: as one
-of its outputs, or as lagged state.
+XXXX Return `true` when `vertex` reads the state of the law of `binding`, called `name` (see
+[`binding_name`](@ref)): as one of its outputs, or as lagged state.
 """
 reads_law_state(vertex::ConstitutiveOutput, binding::Constitutive, ::Symbol) =
     isequal(vertex.constitutive, binding)
@@ -473,7 +482,7 @@ reads_law_state(::AbstractVertex, ::Constitutive, ::Symbol) = false
 """
     term_rule(term, problem, shape)
 
-Return what identifies the points at which `term` is integrated on cells of reference
+XXXX Return what identifies the points at which `term` is integrated on cells of reference
 shape `shape`: whether they lie on facets, and the Ferrite order of the rule. Two terms
 with equal rules evaluate their integrands at the same points.
 """
@@ -492,34 +501,45 @@ end
 """
     labelled_terms(problem)
 
-Return every term of `problem` (in every phase) with a label for messages and reports, as
+XXXX Return every term of `problem` (in every phase) with a label for messages and reports, as
 a vector of `(label, term)` tuples: the terms written in the equations, by position, then
 the boundary terms of natural conditions, by region.
 """
 labelled_terms(problem::Problem) =
-    Tuple{String,Term}[(label, term) for (label, _, term) in tested_terms(problem)]
+    Tuple{String,Term}[(label, term) for (label, _, term, _) in tested_terms(problem)]
 
 
 """
     tested_terms(problem)
 
-Return every term of `problem` (in every phase) as [`labelled_terms`](@ref) does, with the
-test field of the equation it belongs to, as a vector of `(label, test_field, term)`
-tuples. A term written once for several equations (see [`split_by_test_field`](@ref))
-appears once per equation, and is varied with respect to that equation's field in each.
+XXXX Return every term of `problem` (in every phase) as [`labelled_terms`](@ref) does, with the
+test field of the equation it belongs to and the phases in which it is active, as a vector
+of `(label, test_field, term, phases)` tuples. A term written once for several equations
+(see [`split_by_test_field`](@ref)) appears once per equation, and is varied with respect
+to that equation's field in each.
+
+The terms written in the equations are active in every phase. The boundary term of a
+natural condition is active only in the phases whose resolved conditions hold it (see
+[`resolved_phases`](@ref)): a condition that a later phase restricts to some of its
+components is a different condition there, with a term of its own, so that no load is
+counted twice and a released load stops acting. Such a term's label names its phases, so
+that two terms on the same region can be told apart in messages.
 """
 function tested_terms(problem::Problem)
-    labelled = Tuple{String,Symbol,Term}[]
+    resolved = resolved_phases(problem.schedule)
+    every_phase = collect(eachindex(resolved))
+    labelled = Tuple{String,Symbol,Term,Vector{Int}}[]
     for equation in problem.equations
         for (index, term) in enumerate(equation_terms(equation))
             if term isa Term
                 label = "$(equation_name(equation)), term $index"
-                push!(labelled, (label, test_field(equation), term))
+                push!(labelled, (label, test_field(equation), term, every_phase))
             end
         end
     end
 
-    # A natural condition's term belongs to the equation tested by its field.
+    # A natural condition's term belongs to the equation tested by its field, and is
+    # active in the phases that hold the condition.
     for bc in all_conditions(problem)
         term = condition_term(problem, bc)
         if term === nothing
@@ -528,9 +548,13 @@ function tested_terms(problem::Problem)
         field = operand_field(term_test(term).vertex)
         position = findfirst(equation -> test_field(equation) === field, problem.equations)
         if position !== nothing
+            phases = [
+                index for (index, conditions) in enumerate(resolved) if bc in conditions
+            ]
             name = equation_name(problem.equations[position])
             label = "$name, natural condition on $(regions_label(bc))"
-            push!(labelled, (label, field, term))
+            label = label * phases_label(problem, phases)
+            push!(labelled, (label, field, term, phases))
         end
     end
     return labelled
@@ -538,9 +562,26 @@ end
 
 
 """
+    phases_label(problem, phases)
+
+XXXX Return the suffix that names the phases `phases` of `problem` in a term's label: empty when
+they are all the phases, and `" in phases pull, hold"` (say) otherwise.
+"""
+function phases_label(problem::Problem, phases::Vector{Int})
+    all_phases = problem_phases(problem)
+    if length(phases) == length(all_phases)
+        return ""
+    end
+    names = join([string(phase_name(all_phases[index])) for index in phases], ", ")
+    noun = length(phases) == 1 ? "phase" : "phases"
+    return " in $noun $names"
+end
+
+
+"""
     quadrature_summary(term, problem)
 
-Return a description of how `term` is integrated on each of the [`QUADRATURE_SHAPES`](@ref):
+XXXX Return a description of how `term` is integrated on each of the [`QUADRATURE_SHAPES`](@ref):
 its automatic degree on each (marked as raised where it shares points with a term that
 needs more), or its explicit degree (marked as reduced where it is below the automatic
 one).

@@ -1,4 +1,5 @@
 #=
+YYYY
 Compressible neo-Hookean hyperelasticity under finite strains.
 
 The first finite-strain law in the library: a deformation gradient in, a first
@@ -11,7 +12,7 @@ consistent by construction. In two dimensions it is the plane-strain law.
 @doc raw"""
     NeoHookean(; shear_modulus, first_lame_parameter)
 
-A compressible neo-Hookean material, with stored energy
+XXXX A compressible neo-Hookean material, with stored energy
 
 ```math
 Ψ(F) = \frac{μ}{2} (\operatorname{tr}(F^T F) - 3) - μ \ln J + \frac{λ}{2} (\ln J)^2,
@@ -43,6 +44,7 @@ end
 
 
 law_inputs(::NeoHookean) = (F = DeformationGradientTensor(),)
+law_parameters(law::NeoHookean) = (shear_modulus = law.μ, first_lame_parameter = law.λ)
 law_outputs(::NeoHookean) = (P = FirstPiolaStress(),)
 tangent_is_symmetric(::NeoHookean) = true
 
@@ -50,7 +52,7 @@ tangent_is_symmetric(::NeoHookean) = true
 """
     stored_energy(law, F)
 
-Return the stored energy ``Ψ(F)`` of `law`. The constant is chosen so that the energy
+XXXX Return the stored energy ``Ψ(F)`` of `law`. The constant is chosen so that the energy
 vanishes at ``F = I`` in the dimension of `F` (in plane strain, ``\\operatorname{tr}(F^T F)
 - 2`` equals the three-dimensional ``\\operatorname{tr}(F^T F) - 3``).
 """

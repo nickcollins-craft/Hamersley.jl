@@ -1,4 +1,5 @@
 #=
+YYYY
 The constitutive law interface.
 
 A constitutive law in Hamersley is a map from a named tuple of tagged inputs (kinematic
@@ -31,6 +32,14 @@ relates a rate to the current unknowns belongs to the time integrator, never to 
 A law does integrate its own internal variables over the step (usually by backward Euler,
 in a return mapping), whatever integrator the fields use: that keeps the material library
 independent of the global scheme.
+
+A law holds its material parameters as plain values, so that its update reads like the
+paper. Parameters that vary through the body (a graded modulus, a density that depends on
+depth) are given on the binding instead (see [`Constitutive`](@ref)): the law declares the
+parameters that may vary ([`law_parameters`](@ref)), and at each point the framework
+evaluates them and hands `constitutive_update` a copy of the law holding the values there
+([`with_parameters`](@ref)). A parameter is never differentiated: it does not depend on the
+unknowns, so it changes the tangent's value but not its structure.
 =#
 
 
@@ -48,7 +57,7 @@ abstract type AbstractLaw end
 """
     law_name(law)
 
-Return a `Symbol` naming `law`, for messages and reports.
+XXXX Return a `Symbol` naming `law`, for messages and reports.
 """
 law_name(law::AbstractLaw) = nameof(typeof(law))
 
@@ -56,7 +65,7 @@ law_name(law::AbstractLaw) = nameof(typeof(law))
 """
     law_inputs(law)
 
-Return a named tuple mapping each input slot of `law` to the quantity tag it expects.
+XXXX Return a named tuple mapping each input slot of `law` to the quantity tag it expects.
 """
 function law_inputs end
 
@@ -64,7 +73,7 @@ function law_inputs end
 """
     law_outputs(law)
 
-Return a named tuple mapping each output of `law` to the quantity tag it produces.
+XXXX Return a named tuple mapping each output of `law` to the quantity tag it produces.
 """
 function law_outputs end
 
@@ -72,7 +81,7 @@ function law_outputs end
 """
     output_dependencies(law)
 
-Return a named tuple mapping each output of `law` to a tuple of the input slots it
+XXXX Return a named tuple mapping each output of `law` to a tuple of the input slots it
 depends on. By default every output depends on every input; a law overrides this to
 expose structural zeros in its tangent.
 
@@ -92,7 +101,7 @@ end
 """
     declared_dependencies(law, output_name)
 
-Return a tuple of the input slots that the output `output_name` of `law` depends on.
+XXXX Return a tuple of the input slots that the output `output_name` of `law` depends on.
 
 An output that [`output_dependencies`](@ref) leaves out depends on every input, so that a
 forgotten entry costs sparsity rather than correctness (the tangent a law returns may be
@@ -115,7 +124,7 @@ end
 """
     is_affine(law)
 
-Return `true` when every output of `law` is an affine function of its current-step
+XXXX Return `true` when every output of `law` is an affine function of its current-step
 inputs whose slope (the tangent) depends only on the material parameters and the time
 step, never on the inputs or the internal state. Laws are assumed nonlinear unless they
 say otherwise.
@@ -139,7 +148,7 @@ is_affine(::AbstractLaw) = false
 """
     tangent_depends_on_step(law)
 
-Return `true` when the tangent of the affine law `law` may change with the step length (the
+XXXX Return `true` when the tangent of the affine law `law` may change with the step length (the
 slope ``τ C/(τ + Δt)`` of a Maxwell model under backward Euler, say). A cached piece of
 the tangent holding such a law is rebuilt whenever the step length changes. The default is
 `true`, so that a law that does not say costs a reassembly and never a stale tangent. The
@@ -152,7 +161,7 @@ tangent_depends_on_step(::AbstractLaw) = true
 """
     tangent_is_symmetric(law)
 
-Return `true` when the tangent that `law` returns is symmetric, in the sense that each
+XXXX Return `true` when the tangent that `law` returns is symmetric, in the sense that each
 block differentiating an output with respect to its work-conjugate input (such as
 ``∂σ/∂ε`` or ``∂P/∂F``) has major symmetry. This holds for any law deriving from a
 potential ``Ψ``, whose tangent is a Hessian, and for any law returning a symmetrised
@@ -165,16 +174,55 @@ tangent_is_symmetric(::AbstractLaw) = false
 """
     initial_state(law)
 
-Return the initial internal state of `law` at a quadrature point, or `nothing` for laws
+XXXX Return the initial internal state of `law` at a quadrature point, or `nothing` for laws
 without internal variables.
 """
 initial_state(::AbstractLaw) = nothing
 
 
 """
+    law_parameters(law)
+
+XXXX Return a named tuple of the material parameters of `law` that may vary through the body,
+under their public (ASCII) names, with the values `law` holds: for example
+`(shear_modulus = law.μ, first_lame_parameter = law.λ)`. These are the names a binding
+may give a [`SpatiallyVarying`](@ref) (or other) value for. By default a law declares
+none, so no parameter of it can vary.
+"""
+law_parameters(::AbstractLaw) = NamedTuple()
+
+
+"""
+    with_parameters(law, values)
+
+XXXX Return a copy of `law` with the parameters named in the named tuple `values` replaced,
+and every other parameter as `law` holds it. The values are converted to the types of the
+ones they replace, so that the copy has the type of `law` and the kernels that evaluate it
+stay type-stable.
+
+By default the copy is built with the law's keyword constructor, called with the names of
+[`law_parameters`](@ref), which is the convention of the library's laws
+(`NeoHookean(; shear_modulus, first_lame_parameter)`). A law whose constructor differs
+adds a method.
+"""
+function with_parameters(law::AbstractLaw, values::NamedTuple)
+    # We convert each value to the type of the parameter it replaces.
+    current = law_parameters(law)
+    converted = map(keys(values)) do name
+        convert(typeof(current[name]), values[name])
+    end
+    merged = merge(current, NamedTuple{keys(values)}(converted))
+
+    # The keyword constructor is the one the type's name refers to.
+    constructor = Base.typename(typeof(law)).wrapper
+    return constructor(; merged...)
+end
+
+
+"""
     law_state(law)
 
-Return a named tuple mapping each internal state variable of `law` that other vertices may
+XXXX Return a named tuple mapping each internal state variable of `law` that other vertices may
 read (through [`StateOf`](@ref)) to its quantity tag. By default a law exposes none of its
 state; a law whose state is averaged by a nonlocal model (the plastic strain of nonlocal
 plasticity, say) declares it here.
@@ -185,7 +233,7 @@ law_state(::AbstractLaw) = NamedTuple()
 """
     constitutive_update(law, inputs, state_n, step)
 
-Evaluate the time-discrete update of `law` over `step`.
+XXXX Evaluate the time-discrete update of `law` over `step`.
 
 # Arguments
 - `law`: the constitutive law, holding its material parameters.

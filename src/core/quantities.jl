@@ -1,4 +1,5 @@
 #=
+YYYY
 Quantity tags.
 
 A quantity tag records what a quantity *means*: which physical object it is, which
@@ -83,7 +84,7 @@ abstract type AbstractBoundaryQuantity <: AbstractQuantity end
 """
     FieldValue{S}()
 
-The point value of a field of shape `S` that does not declare a more specific meaning.
+XXXX The point value of a field of shape `S` that does not declare a more specific meaning.
 """
 struct FieldValue{S} <: AbstractFieldValue{S} end
 
@@ -93,7 +94,7 @@ FieldValue(::S) where {S<:AbstractFieldShape} = FieldValue{S}()
 """
     Temperature()
 
-The absolute temperature ``T``.
+XXXX The absolute temperature ``T``.
 """
 struct Temperature <: AbstractFieldValue{ScalarField} end
 
@@ -101,7 +102,7 @@ struct Temperature <: AbstractFieldValue{ScalarField} end
 """
     Pressure()
 
-A pressure ``p``: a pore pressure, or the hydrostatic pressure of a mixed
+XXXX A pressure ``p``: a pore pressure, or the hydrostatic pressure of a mixed
 displacement–pressure formulation.
 """
 struct Pressure <: AbstractFieldValue{ScalarField} end
@@ -114,7 +115,7 @@ struct Pressure <: AbstractFieldValue{ScalarField} end
 """
     MaterialGradient{S}()
 
-The gradient ``∇_0(\\cdot)`` with respect to the material coordinates ``X`` of a field of
+XXXX The gradient ``∇_0(\\cdot)`` with respect to the material coordinates ``X`` of a field of
 shape `S`.
 """
 struct MaterialGradient{S} <: AbstractKinematicQuantity end
@@ -125,7 +126,7 @@ MaterialGradient(::S) where {S<:AbstractFieldShape} = MaterialGradient{S}()
 """
     SpatialGradient{S}()
 
-The gradient ``∇_x(\\cdot)`` with respect to the spatial coordinates ``x`` of a field of
+XXXX The gradient ``∇_x(\\cdot)`` with respect to the spatial coordinates ``x`` of a field of
 shape `S`.
 """
 struct SpatialGradient{S} <: AbstractKinematicQuantity end
@@ -136,7 +137,7 @@ SpatialGradient(::S) where {S<:AbstractFieldShape} = SpatialGradient{S}()
 """
     MaterialDivergence()
 
-The divergence ``\\operatorname{Div}(\\cdot)`` of a vector field with respect to the
+XXXX The divergence ``\\operatorname{Div}(\\cdot)`` of a vector field with respect to the
 material coordinates.
 """
 struct MaterialDivergence <: AbstractKinematicQuantity end
@@ -145,7 +146,7 @@ struct MaterialDivergence <: AbstractKinematicQuantity end
 """
     MaterialSecondGradient()
 
-The second gradient ``∇_0 ∇_0 u`` of a vector field, as it appears in second-gradient
+XXXX The second gradient ``∇_0 ∇_0 u`` of a vector field, as it appears in second-gradient
 continua.
 """
 struct MaterialSecondGradient <: AbstractKinematicQuantity end
@@ -154,7 +155,7 @@ struct MaterialSecondGradient <: AbstractKinematicQuantity end
 """
     DeformationGradientTensor()
 
-The deformation gradient ``F = I + ∇_0 u``, a two-point tensor.
+XXXX The deformation gradient ``F = I + ∇_0 u``, a two-point tensor.
 """
 struct DeformationGradientTensor <: AbstractKinematicQuantity end
 
@@ -162,7 +163,7 @@ struct DeformationGradientTensor <: AbstractKinematicQuantity end
 """
     GreenLagrangeStrainTensor()
 
-The Green–Lagrange strain ``E = \\tfrac{1}{2}(F^T F - I)``, a material tensor.
+XXXX The Green–Lagrange strain ``E = \\tfrac{1}{2}(F^T F - I)``, a material tensor.
 """
 struct GreenLagrangeStrainTensor <: AbstractKinematicQuantity end
 
@@ -170,7 +171,7 @@ struct GreenLagrangeStrainTensor <: AbstractKinematicQuantity end
 """
     CosseratStrainTensor()
 
-The (non-symmetric) strain of a Cosserat continuum, measuring the deformation relative to
+XXXX The (non-symmetric) strain of a Cosserat continuum, measuring the deformation relative to
 the micro-rotation: ``ε = ∇u - \\mathcal{E} \\cdot ω`` under small strains, and its
 finite-strain counterpart ``Γ = R(ω)^T F - I``. It is measured per unit reference volume.
 """
@@ -180,7 +181,7 @@ struct CosseratStrainTensor <: AbstractKinematicQuantity end
 """
     WrynessTensor()
 
-The curvature (wryness) of the micro-rotation of a Cosserat continuum, conjugate to the
+XXXX The curvature (wryness) of the micro-rotation of a Cosserat continuum, conjugate to the
 couple stress. Under small strains it is ``κ = ∇ω``, which can also be written directly as
 the material gradient of the micro-rotation field.
 """
@@ -190,7 +191,7 @@ struct WrynessTensor <: AbstractKinematicQuantity end
 """
     InfinitesimalStrainTensor()
 
-The infinitesimal strain ``ε = \\operatorname{sym}(∇u)``. It is only meaningful under
+XXXX The infinitesimal strain ``ε = \\operatorname{sym}(∇u)``. It is only meaningful under
 [`SmallStrain`](@ref).
 """
 struct InfinitesimalStrainTensor <: AbstractKinematicQuantity end
@@ -199,7 +200,7 @@ struct InfinitesimalStrainTensor <: AbstractKinematicQuantity end
 """
     JacobianDeterminant()
 
-The volume ratio ``J = \\det F = \\mathrm{d}v / \\mathrm{d}v_0``.
+XXXX The volume ratio ``J = \\det F = \\mathrm{d}v / \\mathrm{d}v_0``.
 """
 struct JacobianDeterminant <: AbstractKinematicQuantity end
 
@@ -211,7 +212,7 @@ struct JacobianDeterminant <: AbstractKinematicQuantity end
 """
     CauchyStress()
 
-The Cauchy (true) stress ``σ``: force per unit current area.
+XXXX The Cauchy (true) stress ``σ``: force per unit current area.
 """
 struct CauchyStress <: AbstractStressMeasure end
 
@@ -219,7 +220,7 @@ struct CauchyStress <: AbstractStressMeasure end
 """
     KirchhoffStress()
 
-The Kirchhoff stress ``τ = J σ``: a spatial tensor, but per unit *reference* volume.
+XXXX The Kirchhoff stress ``τ = J σ``: a spatial tensor, but per unit *reference* volume.
 """
 struct KirchhoffStress <: AbstractStressMeasure end
 
@@ -227,7 +228,7 @@ struct KirchhoffStress <: AbstractStressMeasure end
 """
     FirstPiolaStress()
 
-The first Piola–Kirchhoff stress ``P = J σ F^{-T}``: force per unit reference area, a
+XXXX The first Piola–Kirchhoff stress ``P = J σ F^{-T}``: force per unit reference area, a
 two-point tensor.
 """
 struct FirstPiolaStress <: AbstractStressMeasure end
@@ -236,7 +237,7 @@ struct FirstPiolaStress <: AbstractStressMeasure end
 """
     SecondPiolaStress()
 
-The second Piola–Kirchhoff stress ``S = F^{-1} P``, a material tensor.
+XXXX The second Piola–Kirchhoff stress ``S = F^{-1} P``, a material tensor.
 """
 struct SecondPiolaStress <: AbstractStressMeasure end
 
@@ -244,7 +245,7 @@ struct SecondPiolaStress <: AbstractStressMeasure end
 """
     CosseratStress()
 
-The (non-symmetric) force stress of a Cosserat continuum, conjugate to the
+XXXX The (non-symmetric) force stress of a Cosserat continuum, conjugate to the
 [`CosseratStrainTensor`](@ref).
 """
 struct CosseratStress <: AbstractStressMeasure end
@@ -253,7 +254,7 @@ struct CosseratStress <: AbstractStressMeasure end
 """
     CoupleStress()
 
-The couple stress of a Cosserat continuum, conjugate to the [`WrynessTensor`](@ref).
+XXXX The couple stress of a Cosserat continuum, conjugate to the [`WrynessTensor`](@ref).
 """
 struct CoupleStress <: AbstractStressMeasure end
 
@@ -261,7 +262,7 @@ struct CoupleStress <: AbstractStressMeasure end
 """
     HyperStress()
 
-The hyperstress (double stress) of a second-gradient continuum, conjugate to the second
+XXXX The hyperstress (double stress) of a second-gradient continuum, conjugate to the second
 gradient ``∇_0 ∇_0 u``.
 """
 struct HyperStress <: AbstractStressMeasure end
@@ -274,7 +275,7 @@ struct HyperStress <: AbstractStressMeasure end
 """
     MaterialFlux()
 
-A flux ``q_0`` per unit reference area, such as the material heat flux or the material
+XXXX A flux ``q_0`` per unit reference area, such as the material heat flux or the material
 Darcy flux.
 """
 struct MaterialFlux <: AbstractFluxQuantity end
@@ -283,7 +284,7 @@ struct MaterialFlux <: AbstractFluxQuantity end
 """
     SpatialFlux()
 
-A flux ``q`` per unit current area, related to the material flux by the Piola transform
+XXXX A flux ``q`` per unit current area, related to the material flux by the Piola transform
 ``q_0 = J F^{-1} q``.
 """
 struct SpatialFlux <: AbstractFluxQuantity end
@@ -292,7 +293,7 @@ struct SpatialFlux <: AbstractFluxQuantity end
 """
     ReferenceVolumeDensity{S}()
 
-A quantity of shape `S` per unit reference volume, such as a body force ``b_0``, a heat
+XXXX A quantity of shape `S` per unit reference volume, such as a body force ``b_0``, a heat
 source ``r_0`` or a stored content.
 """
 struct ReferenceVolumeDensity{S} <: AbstractDensityQuantity end
@@ -303,7 +304,7 @@ ReferenceVolumeDensity(::S) where {S<:AbstractFieldShape} = ReferenceVolumeDensi
 """
     SpatialVolumeDensity{S}()
 
-A quantity of shape `S` per unit current volume, related to the reference density by
+XXXX A quantity of shape `S` per unit current volume, related to the reference density by
 ``r_0 = J r``.
 """
 struct SpatialVolumeDensity{S} <: AbstractDensityQuantity end
@@ -318,7 +319,7 @@ SpatialVolumeDensity(::S) where {S<:AbstractFieldShape} = SpatialVolumeDensity{S
 """
     ReferenceTraction()
 
-A traction ``t_0 = P n_0`` per unit reference area.
+XXXX A traction ``t_0 = P n_0`` per unit reference area.
 """
 struct ReferenceTraction <: AbstractBoundaryQuantity end
 
@@ -326,7 +327,7 @@ struct ReferenceTraction <: AbstractBoundaryQuantity end
 """
     SpatialTraction()
 
-A traction ``t = σ n`` per unit current area. Under finite strains this is a follower
+XXXX A traction ``t = σ n`` per unit current area. Under finite strains this is a follower
 load, pulled back with Nanson's formula.
 """
 struct SpatialTraction <: AbstractBoundaryQuantity end
@@ -335,7 +336,7 @@ struct SpatialTraction <: AbstractBoundaryQuantity end
 """
     DoubleForce()
 
-The double force of a second-gradient continuum, conjugate to the normal derivative
+XXXX The double force of a second-gradient continuum, conjugate to the normal derivative
 ``∂_{n_0} u`` on the boundary.
 """
 struct DoubleForce <: AbstractBoundaryQuantity end
@@ -344,7 +345,7 @@ struct DoubleForce <: AbstractBoundaryQuantity end
 """
     EdgeForce()
 
-The line force that second-gradient continua carry on sharp edges of the boundary.
+XXXX The line force that second-gradient continua carry on sharp edges of the boundary.
 """
 struct EdgeForce <: AbstractBoundaryQuantity end
 
@@ -352,7 +353,7 @@ struct EdgeForce <: AbstractBoundaryQuantity end
 """
     ReferenceNormalFlux()
 
-A scalar normal flux ``q_0 \\cdot n_0`` per unit reference area.
+XXXX A scalar normal flux ``q_0 \\cdot n_0`` per unit reference area.
 """
 struct ReferenceNormalFlux <: AbstractBoundaryQuantity end
 
@@ -360,7 +361,7 @@ struct ReferenceNormalFlux <: AbstractBoundaryQuantity end
 """
     SpatialNormalFlux()
 
-A scalar normal flux ``q \\cdot n`` per unit current area.
+XXXX A scalar normal flux ``q \\cdot n`` per unit current area.
 """
 struct SpatialNormalFlux <: AbstractBoundaryQuantity end
 
@@ -368,7 +369,7 @@ struct SpatialNormalFlux <: AbstractBoundaryQuantity end
 """
     BoundaryPressure()
 
-A prescribed pressure on the boundary. In flux-based mixed formulations (such as mixed
+XXXX A prescribed pressure on the boundary. In flux-based mixed formulations (such as mixed
 Darcy flow) the pressure is the *natural* condition, conjugate to the normal component of
 the flux test function.
 """
@@ -378,7 +379,7 @@ struct BoundaryPressure <: AbstractBoundaryQuantity end
 """
     ReferencePressure()
 
-A pressure ``p`` acting along the reference normal, ``t_0 = -p \\, n_0`` per unit reference
+XXXX A pressure ``p`` acting along the reference normal, ``t_0 = -p \\, n_0`` per unit reference
 area: a dead load, which neither turns with the boundary nor follows its area.
 """
 struct ReferencePressure <: AbstractBoundaryQuantity end
@@ -387,7 +388,7 @@ struct ReferencePressure <: AbstractBoundaryQuantity end
 """
     SpatialPressure()
 
-A pressure ``p`` acting along the current normal, ``t = -p \\, n`` per unit current area:
+XXXX A pressure ``p`` acting along the current normal, ``t = -p \\, n`` per unit current area:
 the most common follower load (a fluid or confining pressure on a deforming body). Under
 finite strains it is pulled back with Nanson's formula, ``-p \\, J F^{-T} n_0`` per unit
 reference area, so it depends on the deformation; under small strains it is a
@@ -399,7 +400,7 @@ struct SpatialPressure <: AbstractBoundaryQuantity end
 """
     residual_sign(quantity)
 
-Return the sign with which a natural condition prescribing the boundary quantity
+XXXX Return the sign with which a natural condition prescribing the boundary quantity
 `quantity` enters the residual, whose other terms are the internal virtual work as written:
 ``-1`` for a quantity that acts on the body (a traction, a pressure, a double force, an
 edge force), so that the residual is internal minus external work, and ``+1`` for a
@@ -431,7 +432,7 @@ end
 """
     RateOf{Q}(quantity)
 
-The time rate ``\\dot{q}`` of a quantity tagged `Q`. A rate has the same configuration and
+XXXX The time rate ``\\dot{q}`` of a quantity tagged `Q`. A rate has the same configuration and
 the same conjugates as the quantity itself; how it is computed from the unknowns is the
 business of the time integrator.
 
@@ -446,7 +447,7 @@ end
 """
     strip_rate(tag)
 
-Return the tag underneath any number of [`RateOf`](@ref) wrappers.
+XXXX Return the tag underneath any number of [`RateOf`](@ref) wrappers.
 """
 strip_rate(tag::AbstractQuantity) = tag
 strip_rate(tag::RateOf) = strip_rate(tag.quantity)
@@ -459,7 +460,7 @@ strip_rate(tag::RateOf) = strip_rate(tag.quantity)
 """
     quantity_configuration(tag)
 
-Return the configuration that the quantity tagged `tag` is measured per unit of. This is
+XXXX Return the configuration that the quantity tagged `tag` is measured per unit of. This is
 the configuration whose measure the quantity can be integrated against without a
 pull-back.
 
@@ -520,7 +521,7 @@ abstract type AbstractTransformationRule end
 """
     PiolaVectorRule()
 
-The Piola transform of a flux, ``q_0 = J F^{-1} q``.
+XXXX The Piola transform of a flux, ``q_0 = J F^{-1} q``.
 """
 struct PiolaVectorRule <: AbstractTransformationRule end
 
@@ -528,7 +529,7 @@ struct PiolaVectorRule <: AbstractTransformationRule end
 """
     PiolaStressRule()
 
-The Piola transform of the Cauchy stress, ``P = J σ F^{-T}``.
+XXXX The Piola transform of the Cauchy stress, ``P = J σ F^{-T}``.
 """
 struct PiolaStressRule <: AbstractTransformationRule end
 
@@ -536,7 +537,7 @@ struct PiolaStressRule <: AbstractTransformationRule end
 """
     KirchhoffStressRule()
 
-The map from the Kirchhoff stress to the first Piola–Kirchhoff stress, ``P = τ F^{-T}``.
+XXXX The map from the Kirchhoff stress to the first Piola–Kirchhoff stress, ``P = τ F^{-T}``.
 """
 struct KirchhoffStressRule <: AbstractTransformationRule end
 
@@ -544,7 +545,7 @@ struct KirchhoffStressRule <: AbstractTransformationRule end
 """
     CovariantRule()
 
-The covariant map of a gradient: by the chain rule, ``F`` contracts the derivative index
+XXXX The covariant map of a gradient: by the chain rule, ``F`` contracts the derivative index
 only, and the field's own indices are unchanged. For a scalar field this is
 ``∇_0 T = F^T ∇_x T``; for a vector field, with ``(∇v)_{ij} = ∂v_i/∂x_j``, it is
 ``∇_0 v = (∇_x v) F``. The push-forward contracts the same index with ``F^{-1}``
@@ -556,7 +557,7 @@ struct CovariantRule <: AbstractTransformationRule end
 """
     VolumeDensityRule()
 
-The map of a volume density, ``r_0 = J r``.
+XXXX The map of a volume density, ``r_0 = J r``.
 """
 struct VolumeDensityRule <: AbstractTransformationRule end
 
@@ -564,7 +565,7 @@ struct VolumeDensityRule <: AbstractTransformationRule end
 """
     NansonRule()
 
-The map of an area density by Nanson's formula, ``n \\, \\mathrm{d}a = J F^{-T} n_0 \\,
+XXXX The map of an area density by Nanson's formula, ``n \\, \\mathrm{d}a = J F^{-T} n_0 \\,
 \\mathrm{d}a_0``.
 """
 struct NansonRule <: AbstractTransformationRule end
@@ -573,7 +574,7 @@ struct NansonRule <: AbstractTransformationRule end
 """
     transformation_rule(tag)
 
-Return the rule by which the quantity tagged `tag` is pulled back to (or pushed forward
+XXXX Return the rule by which the quantity tagged `tag` is pulled back to (or pushed forward
 from) the reference configuration, or `nothing` if the quantity has no such map.
 """
 transformation_rule(::AbstractQuantity) = nothing
@@ -593,7 +594,7 @@ transformation_rule(::SpatialPressure) = NansonRule()
 """
     pulled_back(tag)
 
-Return the tag of the reference-configuration counterpart of the quantity tagged `tag`,
+XXXX Return the tag of the reference-configuration counterpart of the quantity tagged `tag`,
 or `nothing` if it has none (for example because it already belongs to the reference
 configuration).
 """
@@ -614,7 +615,7 @@ pulled_back(tag::RateOf) = rate_of(pulled_back(tag.quantity))
 """
     pushed_forward(tag)
 
-Return the tag of the current-configuration counterpart of the quantity tagged `tag`, or
+XXXX Return the tag of the current-configuration counterpart of the quantity tagged `tag`, or
 `nothing` if it has none.
 """
 pushed_forward(::AbstractQuantity) = nothing
@@ -642,7 +643,7 @@ rate_of(tag::AbstractQuantity) = RateOf(tag)
 """
     canonical_quantity(assumption, tag)
 
-Return the tag that `tag` is equivalent to under `assumption`.
+XXXX Return the tag that `tag` is equivalent to under `assumption`.
 
 Under [`FiniteStrain`](@ref) every tag is its own canonical form. Under
 [`SmallStrain`](@ref) the distinction between configurations vanishes (``F ≈ I``,
@@ -673,7 +674,7 @@ canonical_quantity(assumption::SmallStrain, tag::RateOf) =
 """
     requires_small_strain(tag)
 
-Return `true` for quantities that are only meaningful under [`SmallStrain`](@ref), such as
+XXXX Return `true` for quantities that are only meaningful under [`SmallStrain`](@ref), such as
 the infinitesimal strain.
 """
 requires_small_strain(::AbstractQuantity) = false
@@ -684,7 +685,7 @@ requires_small_strain(tag::RateOf) = requires_small_strain(tag.quantity)
 """
     is_follower_quantity(tag)
 
-Return `true` when the boundary quantity tagged `tag` is measured per unit current area,
+XXXX Return `true` when the boundary quantity tagged `tag` is measured per unit current area,
 so that under finite strains it follows the deformation: its pull-back (by Nanson's
 formula) depends on the motion.
 """
@@ -699,7 +700,7 @@ is_follower_quantity(tag::AbstractBoundaryQuantity) =
 """
     is_conjugate_pair(assumption, a, b)
 
-Return `true` when the canonical tags `a` and `b`, in that order, form a work-conjugate
+XXXX Return `true` when the canonical tags `a` and `b`, in that order, form a work-conjugate
 pair under `assumption`. This is the table that [`are_conjugate`](@ref) consults; it is
 written one way round and symmetrised there.
 
@@ -768,7 +769,7 @@ is_conjugate_pair(::AbstractFieldValue{ScalarField}, ::AbstractFieldValue{Scalar
 """
     are_conjugate(assumption, test_tag, flux_tag)
 
-Return `true` when the test-side quantity `test_tag` and the flux `flux_tag` of a weak term
+XXXX Return `true` when the test-side quantity `test_tag` and the flux `flux_tag` of a weak term
 form a work-conjugate pair under `assumption`.
 
 Both tags are first reduced to their canonical forms (so that, under small strains,

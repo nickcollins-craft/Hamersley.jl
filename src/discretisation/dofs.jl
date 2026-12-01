@@ -1,4 +1,5 @@
 #=
+YYYY
 Degrees of freedom.
 
 The degree-of-freedom handler is built per subdomain (one Ferrite `SubDofHandler` per
@@ -11,7 +12,7 @@ fields that only exist in part of the domain (a pore pressure in one layer, say)
 """
     build_dofhandler(problem, grid)
 
-Build and close the Ferrite `DofHandler` for `problem` on `grid`, with one `SubDofHandler`
+XXXX Build and close the Ferrite `DofHandler` for `problem` on `grid`, with one `SubDofHandler`
 per subdomain and the fields added in the order `problem` declares them, each with its
 interpolation resolved on the subdomain's reference shape.
 """
@@ -34,7 +35,7 @@ end
 """
     field_dofs(dofhandler, name)
 
-Return the global degrees of freedom of the field called `name`, in increasing order,
+XXXX Return the global degrees of freedom of the field called `name`, in increasing order,
 gathered over every subdomain that carries it.
 """
 function field_dofs(dofhandler::Ferrite.DofHandler, name::Symbol)

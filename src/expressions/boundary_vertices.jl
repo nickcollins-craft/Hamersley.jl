@@ -1,4 +1,5 @@
 #=
+YYYY
 Boundary vertices.
 
 Natural conditions are compiled into boundary terms of the weak form, so that the
@@ -17,7 +18,7 @@ motion through its value as well, and a Robin value depends affinely on its own 
 """
     BoundaryTrace(field, trace)
 
-The trace `trace` of `field` on the boundary: the test side of the boundary term of a
+XXXX The trace `trace` of `field` on the boundary: the test side of the boundary term of a
 natural condition whose trace is not the value (``∂_{n_0} δu`` for a double force,
 ``δq \\cdot n_0`` for a pressure on a flux field).
 
@@ -38,11 +39,11 @@ quantity(::BoundaryTrace, ::Tuple) = nothing
 
 
 """
-    BoundaryLoad(quantity, value, components, field, trace)
+    BoundaryLoad(quantity, value, components, value_components, field, trace)
 
-The load of a natural condition: the boundary quantity `quantity`, with the prescribed
-value `value`, on the components `components`, doing work against the trace `trace` of
-`field`.
+XXXX The load of a natural condition: the boundary quantity `quantity`, with the prescribed
+value `value` (written for the components `value_components`), on the components
+`components`, doing work against the trace `trace` of `field`.
 
 A dead load depends on no field. A value that depends on the current position depends on
 the motion under finite strains (under small strains the current and reference positions
@@ -52,7 +53,9 @@ against.
 # Fields
 - `quantity::Q`: the [`AbstractBoundaryQuantity`](@ref) tag.
 - `value::P`: the [`AbstractPrescription`](@ref).
-- `components::C`: the [`AbstractComponentSelection`](@ref).
+- `components::C`: the [`AbstractComponentSelection`](@ref) of the loaded components.
+- `value_components::V`: the [`AbstractComponentSelection`](@ref) the value is written
+  for, which holds `components` (and more, when a later phase has narrowed the condition).
 - `field::Symbol`: the field the load does work against.
 - `trace::T`: the [`AbstractTrace`](@ref) the load does work against.
 """
@@ -60,11 +63,13 @@ struct BoundaryLoad{
     Q<:AbstractBoundaryQuantity,
     P<:AbstractPrescription,
     C<:AbstractComponentSelection,
+    V<:AbstractComponentSelection,
     T<:AbstractTrace,
 } <: AbstractVertex
     quantity::Q
     value::P
     components::C
+    value_components::V
     field::Symbol
     trace::T
 end
@@ -105,7 +110,7 @@ subvertices(load::BoundaryLoad) =
 """
     trace_operator(field, trace)
 
-Return the vertex for `trace` of `field` on the boundary: the value itself for the value
+XXXX Return the vertex for `trace` of `field` on the boundary: the value itself for the value
 trace, and a [`BoundaryTrace`](@ref) otherwise. Its variation is the test side of a
 natural condition's boundary term, and a Robin value reads it.
 """

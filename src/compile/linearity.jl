@@ -1,4 +1,5 @@
 #=
+YYYY
 Linearity.
 
 A problem is linear when its residual is affine in the unknowns. That property is inferred
@@ -24,7 +25,7 @@ Newton) without being linear.
     is_affine(problem)
     is_affine(problem, phase)
 
-Return `true` when the residual of `problem` is an affine function of its unknowns, in
+XXXX Return `true` when the residual of `problem` is an affine function of its unknowns, in
 every phase or in the one phase `phase` (a name or a position).
 
 Boundary conditions take part through the boundary terms they become: a follower load is
@@ -39,7 +40,7 @@ is_affine(problem::Problem, phase) =
 """
     all_terms_affine(problem, pairs)
 
-Return `true` when every term of the `(equation, term)` pairs `pairs` is affine under the
+XXXX Return `true` when every term of the `(equation, term)` pairs `pairs` is affine under the
 kinematic assumption of `problem`.
 """
 function all_terms_affine(problem::Problem, pairs)
@@ -59,7 +60,7 @@ end
 """
     has_internal_state(problem)
 
-Return `true` when some law of `problem` carries internal state at its quadrature points
+XXXX Return `true` when some law of `problem` carries internal state at its quadrature points
 (that is, its [`initial_state`](@ref) is not `nothing`), so that every step must update
 and commit that state, whichever solver strategy is used.
 """
@@ -77,10 +78,13 @@ end
 """
     FactorisationKey(Δt, parameters_hash, constrained_dofs_hash)
 
-What a cached factorisation of the tangent depends on. A solver reuses its factorisation
+XXXX What a cached factorisation of the tangent depends on. A solver reuses its factorisation
 for as long as the key is unchanged. Changing essential *values* does not change the key
 (only the right-hand side, through Ferrite's `apply_rhs!`); changing *which* degrees of
-freedom are constrained does.
+freedom are constrained does. A material parameter that may change in time (see
+[`parameters_depend_on_time`](@ref)) changes the tangent at every step, so a problem with
+one must refactorise at every step even when it is affine; one that varies in space alone
+does not.
 
 # Fields
 - `Δt::T`: the time step (the integrator's rate factors depend on it).

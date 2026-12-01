@@ -1,4 +1,5 @@
 #=
+YYYY
 The formulation verification.
 
 Before anything is discretised, we check that a problem makes sense as a formulation:
@@ -41,7 +42,7 @@ The rules, in the order they are applied:
 """
     VerificationIssue(message)
 
-One problem found by the verification.
+XXXX One problem found by the verification.
 
 # Fields
 - `message::String`: a description of the issue, with a suggested fix where one is
@@ -55,7 +56,7 @@ end
 """
     VerificationReport(issues)
 
-The outcome of [`verification`](@ref).
+XXXX The outcome of [`verification`](@ref).
 
 # Fields
 - `issues::Vector{VerificationIssue}`: every issue found, in rule order.
@@ -81,7 +82,7 @@ end
 """
     passed(report)
 
-Return `true` when the verification found no issues.
+XXXX Return `true` when the verification found no issues.
 """
 passed(report::VerificationReport) = isempty(report.issues)
 
@@ -89,7 +90,7 @@ passed(report::VerificationReport) = isempty(report.issues)
 """
     issue_messages(report)
 
-Return the messages of every issue in `report`.
+XXXX Return the messages of every issue in `report`.
 """
 issue_messages(report::VerificationReport) =
     String[issue.message for issue in report.issues]
@@ -102,7 +103,7 @@ issue_messages(report::VerificationReport) =
 """
     verification(problem; throw_on_error = false)
 
-Check `problem` against every rule listed at the top of `formulation/verification.jl`.
+XXXX Check `problem` against every rule listed at the top of `formulation/verification.jl`.
 
 # Returns
 An [`VerificationReport`](@ref). With `throw_on_error = true`, an `ArgumentError` listing every
@@ -139,7 +140,7 @@ end
 """
     verification_fields(problem)
 
-Rule 1: return a message for every field name declared more than once, and for every
+XXXX Rule 1: return a message for every field name declared more than once, and for every
 field that a vertex refers to but `problem` does not declare.
 """
 function verification_fields(problem::Problem)
@@ -179,7 +180,7 @@ end
 """
     verification_terms(problem)
 
-Rules 2 to 4: return a message for every equation whose test field is undeclared, and for
+XXXX Rules 2 to 4: return a message for every equation whose test field is undeclared, and for
 every term whose test side, conjugacy or measure is wrong (see [`verification_test_side`](@ref),
 [`verification_conjugacy`](@ref) and [`verification_measure`](@ref)).
 """
@@ -214,7 +215,7 @@ end
 """
     verification_test_side(problem, equation, term)
 
-Rule 2: return a message if the test side of `term` is not the variation of a vertex built
+XXXX Rule 2: return a message if the test side of `term` is not the variation of a vertex built
 from field operators, kinematic vertices, transforms and kinematic maps that depends on
 the test field of `equation`. The vertex may depend on other fields as well (a Cosserat
 strain depends on the displacement and the micro-rotation): the variation is then the
@@ -274,7 +275,7 @@ end
 """
     verification_conjugacy(problem, assumption, name, term)
 
-Rule 3: return a message if the test side and flux of `term` (in the equation called
+XXXX Rule 3: return a message if the test side and flux of `term` (in the equation called
 `name`) are not work-conjugate under `assumption`, or if either is a quantity that is only
 meaningful under small strains while `assumption` is finite.
 """
@@ -328,7 +329,7 @@ end
 """
     verification_measure(problem, assumption, name, term)
 
-Rule 4: return a message if the flux of `term` (in the equation called `name`) is not
+XXXX Rule 4: return a message if the flux of `term` (in the equation called `name`) is not
 measured per unit of the configuration it is integrated over, suggesting the transform
 that would reconcile them, and report interface terms, which cannot yet be assembled.
 """
@@ -366,7 +367,7 @@ end
 """
     measure_hint(flux_tag, measure)
 
-Suggest how to reconcile a flux with the measure it is integrated over. The formulation verification never
+XXXX Suggest how to reconcile a flux with the measure it is integrated over. The formulation verification never
 inserts transforms itself, because where they go is a modelling decision.
 """
 function measure_hint(flux_tag::AbstractQuantity, measure::AbstractMeasure)
@@ -390,7 +391,7 @@ end
 """
     verification_kinematics(problem)
 
-Rule 5: under finite strains, return a message if the motion field is undeclared or is
+XXXX Rule 5: under finite strains, return a message if the motion field is undeclared or is
 not a vector field. Under small strains there is no motion to check.
 """
 verification_kinematics(::Problem{<:Any,<:Any,<:Any,SmallStrain}) = String[]
@@ -415,9 +416,29 @@ end
 # ---------------------------------------------------------------------------------------- #
 
 """
+    binding_label(binding)
+
+XXXX Return the name of `binding` (with its law's, when it has a name of its own), followed by
+the parameters and initial state that vary through the body, if any:
+`NeoHookean (varying shear_modulus)`, `rubber: NeoHookean (varying initial κ)`.
+"""
+function binding_label(binding::Constitutive)
+    law = string(law_name(binding.law))
+    name = binding_name(binding)
+    label = name === law_name(binding.law) ? law : "$name: $law"
+    varying = String[string(parameter) for parameter in keys(binding.parameters)]
+    append!(varying, ["initial $variable" for variable in keys(binding.initial_state)])
+    if isempty(varying)
+        return label
+    end
+    return label * " (varying " * join(varying, ", ") * ")"
+end
+
+
+"""
     verification_constitutive(problem)
 
-Rule 6: return a message for every binding whose inputs do not match its law's declared
+XXXX Rule 6: return a message for every binding whose inputs do not match its law's declared
 slots, every inconsistent dependency declaration, and every output vertex that names an
 output its law does not have.
 """
@@ -454,7 +475,7 @@ end
 """
     dependency_issues(law)
 
-Return messages for declared dependencies that name unknown outputs or input slots.
+XXXX Return messages for declared dependencies that name unknown outputs or input slots.
 """
 function dependency_issues(law::AbstractLaw)
     messages = String[]
@@ -492,7 +513,7 @@ end
 """
     verification_interpolations(problem)
 
-Rule 7: return a message for every field whose interpolation family is not supported, for
+XXXX Rule 7: return a message for every field whose interpolation family is not supported, for
 every element-local field (whose static condensation is not yet written), and for every
 operator applied to a field whose interpolation is not regular enough for it (see
 [`verification_regularity`](@ref)).
@@ -521,7 +542,7 @@ end
 """
     verification_regularity(problem)
 
-Rule 7: return a message for every operator (or kinematic vertex) applied, on either side
+XXXX Rule 7: return a message for every operator (or kinematic vertex) applied, on either side
 of a weak term, to a field of a supported family whose conformity is too weak for it (see
 [`supports_operator`](@ref)), such as a second gradient of a ``C^0`` Lagrange field. Each
 field and kind of operator is reported once.
@@ -559,7 +580,7 @@ end
 """
     regularity_message(field, vertex, conformity)
 
-Return the message reporting that `vertex` cannot be applied to `field`, whose
+XXXX Return the message reporting that `vertex` cannot be applied to `field`, whose
 interpolation has the conformity `conformity`.
 """
 function regularity_message(field::Field, vertex::AbstractVertex, conformity)
@@ -583,7 +604,7 @@ end
 """
     verification_boundary_conditions(problem)
 
-Rule 8: return the messages of [`verification_schedule`](@ref), of
+XXXX Rule 8: return the messages of [`verification_schedule`](@ref), of
 [`verification_boundary_condition`](@ref) for every condition as written, and, phase by
 phase, of [`verification_conflicts`](@ref) and (in strict mode) one for every non-standard
 trace that is left defaulted to zero. When the problem has several phases, the messages
@@ -621,7 +642,7 @@ end
 """
     strict_boundary_issues(problem, phase)
 
-Return a message for every non-standard trace that no claim covers at all in `phase`.
+XXXX Return a message for every non-standard trace that no claim covers at all in `phase`.
 Traces covered on only some components leave a remainder whose existence depends on the
 spatial dimension, which the compile step checks.
 """
@@ -646,7 +667,7 @@ end
 """
     verification_schedule(problem)
 
-Return a message for every phase name used twice, every phase that can never be reached
+XXXX Return a message for every phase name used twice, every phase that can never be reached
 (after a phase that never ends, or ending no later than the phase before it), and every
 release that removes nothing.
 """
@@ -700,7 +721,7 @@ end
 """
     verification_boundary_condition(problem, bc)
 
-Return a message if `bc` targets an undeclared field; acts on a kind of region it cannot
+XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it cannot
 act on; targets a trace that the weak form does not produce; pairs a quantity with a trace
 it is not conjugate to; cannot be imposed by the field's interpolation; selects components
 badly; has a value of the wrong shape; or depends on the solution in a way its category
@@ -778,7 +799,7 @@ end
 """
     verification_condition_value(bc, target, location)
 
-Return a message for every badly formed component selection of `bc`, every value of the
+XXXX Return a message for every badly formed component selection of `bc`, every value of the
 wrong shape for the field `target` it is written on, a dependence on the current position
 by anything but a follower load, and a [`Robin`](@ref) value on anything but a natural
 condition.
@@ -832,7 +853,7 @@ end
 """
     verification_conflicts(problem, conditions)
 
-Return a message for every pair of claims (by `conditions`, or by boundary terms written in
+XXXX Return a message for every pair of claims (by `conditions`, or by boundary terms written in
 the equations) on overlapping components of the same trace on the same region that cannot
 both hold: anything together with an essential condition, or two natural conditions. A
 natural condition and boundary terms written in the equations may share components, since
@@ -865,7 +886,7 @@ end
 """
     claims_conflict(a, b)
 
-Return `true` when the claims `a` and `b` on the same components cannot both hold.
+XXXX Return `true` when the claims `a` and `b` on the same components cannot both hold.
 """
 function claims_conflict(a::TraceClaim, b::TraceClaim)
     # An essential condition constrains the trace, so nothing else can claim it.
@@ -883,7 +904,7 @@ end
 """
     claim_label(claim)
 
-Return a description of what makes `claim`, for messages.
+XXXX Return a description of what makes `claim`, for messages.
 """
 function claim_label(claim::TraceClaim)
     label = if claim.source isa AbstractBoundaryCondition
@@ -902,7 +923,7 @@ end
 """
     verification_linearity(problem)
 
-Rule 9: return a message if `problem` is declared linear but its residual is not affine
+XXXX Rule 9: return a message if `problem` is declared linear but its residual is not affine
 in the unknowns.
 """
 function verification_linearity(problem::Problem)
@@ -927,7 +948,7 @@ end
 """
     verification_dependence(problem)
 
-Rule 10: return a message for every equation whose residual depends on none of the
+XXXX Rule 10: return a message for every equation whose residual depends on none of the
 unknowns, naming the laws whose dependency declarations should be checked.
 
 Such an equation contributes empty rows to the tangent, so the system is singular whatever
@@ -1000,7 +1021,7 @@ end
 """
     verification_nonlocal(problem)
 
-Rule 11: return a message for every nonlocal average of another average, and the messages
+XXXX Rule 11: return a message for every nonlocal average of another average, and the messages
 of [`verification_lagged_state`](@ref).
 
 Assembly evaluates the inputs of every average first, then the averages, then the laws
@@ -1036,7 +1057,7 @@ end
 """
     verification_lagged_state(problem)
 
-Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no binding
+XXXX Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no binding
 of `problem` uses (or that several use), a state variable its law does not declare (see
 [`law_state`](@ref)), a tag other than the declared one, or a law without internal state,
 and for every one that is not beneath a nonlocal average, where alone the lag means
@@ -1046,18 +1067,23 @@ function verification_lagged_state(problem::Problem)
     messages = String[]
     bindings = problem_constitutive(problem)
 
-    # Every lagged state must resolve to exactly one binding, whose law declares it.
+    # Every lagged state must resolve, by name, to exactly one binding, whose law declares
+    # it. A binding goes by its law's name unless it is given one of its own.
     for vertex in problem_vertices(problem)
         if !(vertex isa StateOf)
             continue
         end
         label = "StateOf($(repr(vertex.law)), $(repr(vertex.variable)))"
-        matches = filter(binding -> law_name(binding.law) === vertex.law, bindings)
+        matches = filter(binding -> binding_name(binding) === vertex.law, bindings)
         if isempty(matches)
-            push!(messages, "$label names a law that no binding of the problem uses")
+            push!(messages, "$label names a binding that the problem does not use")
             continue
         elseif length(matches) > 1
-            push!(messages, "$label is ambiguous: several bindings use law $(vertex.law)")
+            push!(
+                messages,
+                "$label is ambiguous: several bindings are called $(vertex.law); give " *
+                    "them distinct names with Constitutive(…; name = …)",
+            )
             continue
         end
         law = only(matches).law
@@ -1098,7 +1124,7 @@ end
 """
     problem_vertices(problem)
 
-Return every distinct vertex beneath the test and flux sides of every term of `problem`.
+XXXX Return every distinct vertex beneath the test and flux sides of every term of `problem`.
 """
 function problem_vertices(problem::Problem)
     vertices = AbstractVertex[]
@@ -1116,7 +1142,7 @@ end
 """
     vertices_outside_averages(problem)
 
-Return every distinct vertex of `problem` that can be reached from a term without passing
+XXXX Return every distinct vertex of `problem` that can be reached from a term without passing
 through a nonlocal average.
 """
 function vertices_outside_averages(problem::Problem)
@@ -1133,7 +1159,7 @@ end
 """
     collect_outside_averages!(vertices, vertex)
 
-Append `vertex` and everything beneath it to `vertices`, stopping at nonlocal averages.
+XXXX Append `vertex` and everything beneath it to `vertices`, stopping at nonlocal averages.
 """
 function collect_outside_averages!(vertices::Vector{AbstractVertex}, vertex::AbstractVertex)
     if vertex isa NonlocalAverage
@@ -1154,7 +1180,7 @@ end
 """
     verification_time_integration(problem)
 
-Rule 12: return a message for every entry of the `time_integration` of `problem` that names
+XXXX Rule 12: return a message for every entry of the `time_integration` of `problem` that names
 an undeclared field, the messages of [`rate_issues`](@ref) for every [`Rate`](@ref), and a
 message for every [`Previous`](@ref) of a vertex that depends on no field (lagged state, or
 a law output that depends on no input), whose value at the start of the step is not
@@ -1196,7 +1222,7 @@ end
 """
     rate_issues(problem, rate)
 
-Return a message when `rate` depends on no field; names, through its `field`, a field that
+XXXX Return a message when `rate` depends on no field; names, through its `field`, a field that
 its vertex does not depend on; is integrated by a declared field without an integrator;
 depends on fields with different integrators without naming one; or has an order that its
 integrator does not define. Undeclared fields are left to rule 1.
@@ -1279,7 +1305,7 @@ end
 """
     verification_quadrature(problem)
 
-Rule 13: return a message for everything stored at quadrature points that the terms of
+XXXX Rule 13: return a message for everything stored at quadrature points that the terms of
 `problem` integrate with different rules on some reference shape (see
 [`point_data_items`](@ref)). Such data lives at the points of one rule: a law with state
 read by a stiffness at one point and by an inertia at three would carry two unrelated
@@ -1330,7 +1356,7 @@ end
 """
     explain(problem)
 
-Return a human-readable summary of `problem`: its kinematic assumption, fields, equations,
+XXXX Return a human-readable summary of `problem`: its kinematic assumption, fields, equations,
 laws, whether it is linear, the time integrator of each field, the history kept from one
 step to the next, how each term is integrated, and, phase by phase, the status of every
 derived boundary trace and the discrete conditions (at points and along edges).
@@ -1351,7 +1377,7 @@ function explain(problem::Problem)
 
     # Equations and laws.
     push!(lines, "  equations: " * join(string.(equation_names(problem)), ", "))
-    law_names = [string(law_name(binding.law)) for binding in problem_constitutive(problem)]
+    law_names = [binding_label(binding) for binding in problem_constitutive(problem)]
     push!(lines, "  laws: " * (isempty(law_names) ? "none" : join(law_names, ", ")))
     push!(lines, "  linear (inferred): $(is_affine(problem))")
 
@@ -1387,7 +1413,7 @@ end
 """
     explain_phase(problem, phase, indent)
 
-Return the lines of [`explain`](@ref) for the phase `phase`: the status of every derived
+XXXX Return the lines of [`explain`](@ref) for the phase `phase`: the status of every derived
 trace, and the discrete conditions, indented by `indent`.
 """
 function explain_phase(problem::Problem, phase, indent::String)

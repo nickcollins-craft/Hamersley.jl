@@ -1,4 +1,5 @@
 #=
+YYYY
 Regions and component selections.
 
 A boundary condition acts on a region of the boundary (a set of facets, edges or
@@ -30,7 +31,7 @@ abstract type AbstractRegion end
 """
     FacetSet(name)
 
-The facets (faces in 3D, edges in 2D) of the mesh's facet set `name`. A bare `Symbol`
+XXXX The facets (faces in 3D, edges in 2D) of the mesh's facet set `name`. A bare `Symbol`
 given as a region means a facet set.
 
 # Fields
@@ -45,7 +46,7 @@ end
     EdgeSet(name)
     EdgeSet(first_facet_set, second_facet_set)
 
-The edges of a 3D mesh: either a named edge set, or the edges where two facet sets meet
+XXXX The edges of a 3D mesh: either a named edge set, or the edges where two facet sets meet
 (for example `EdgeSet(:top, :front)`). Ferrite grids carry no named edge sets, so the
 second form is the one that can be checked against a grid today.
 
@@ -67,7 +68,7 @@ EdgeSet(first_facet_set::Symbol, second_facet_set::Symbol) =
 """
     VertexSet(name)
 
-The vertices of the mesh's vertex set `name`, for conditions at individual points (most
+XXXX The vertices of the mesh's vertex set `name`, for conditions at individual points (most
 often pinning a point to remove a rigid-body mode).
 
 # Fields
@@ -81,7 +82,7 @@ end
 """
     as_region(on)
 
-Return the region that `on` names: a region is returned as it is, and a `Symbol` is a
+XXXX Return the region that `on` names: a region is returned as it is, and a `Symbol` is a
 [`FacetSet`](@ref).
 """
 as_region(region::AbstractRegion) = region
@@ -91,7 +92,7 @@ as_region(name::Symbol) = FacetSet(name)
 """
     region_label(region)
 
-Return a short description of `region` for messages and reports. A facet set is labelled
+XXXX Return a short description of `region` for messages and reports. A facet set is labelled
 by its name alone, as it always has been.
 """
 region_label(region::FacetSet) = string(region.name)
@@ -111,7 +112,7 @@ end
 """
     facet_set_name(region)
 
-Return the name of the facet set that `region` is, or `nothing` for any other region. A
+XXXX Return the name of the facet set that `region` is, or `nothing` for any other region. A
 weak term restricted to a domain names its facet set this way.
 """
 facet_set_name(region::FacetSet) = region.name
@@ -134,7 +135,7 @@ abstract type AbstractComponentSelection end
 """
     AllComponents()
 
-Every component: the default.
+XXXX Every component: the default.
 """
 struct AllComponents <: AbstractComponentSelection end
 
@@ -142,7 +143,7 @@ struct AllComponents <: AbstractComponentSelection end
 """
     SomeComponents(indices)
 
-The components `indices`, numbered from one, sorted and without repetition.
+XXXX The components `indices`, numbered from one, sorted and without repetition.
 
 # Fields
 - `indices::Tuple{Vararg{Int}}`: the selected components.
@@ -155,7 +156,7 @@ end
 """
     AllComponentsExcept(indices)
 
-Every component except `indices`. This is what remains of a condition on every component
+XXXX Every component except `indices`. This is what remains of a condition on every component
 once a later phase replaces some of them, which can be stated without knowing how many
 components there are.
 
@@ -170,7 +171,7 @@ end
 """
     Normal(components = nothing)
 
-The contraction of the trace's value with the reference normal ``n_0``: ``u \\cdot n_0`` for
+XXXX The contraction of the trace's value with the reference normal ``n_0``: ``u \\cdot n_0`` for
 a vector (a sliding condition), ``ψ \\, n_0`` for a tensor (the normal gradient carried by
 an auxiliary gradient field), optionally restricted to some components of the result. The
 reference normal is used because a rigid plane's normal does not change, so the condition
@@ -190,7 +191,7 @@ Normal(components=nothing) = Normal(component_selection(components))
 """
     Tangential()
 
-What is left of the trace's value once its contraction with the reference normal is taken
+XXXX What is left of the trace's value once its contraction with the reference normal is taken
 away (the tangential components of a vector, for example).
 """
 struct Tangential <: AbstractComponentSelection end
@@ -199,7 +200,7 @@ struct Tangential <: AbstractComponentSelection end
 """
     component_selection(components)
 
-Return the selection that the `components` keyword of a condition names: `nothing` (or
+XXXX Return the selection that the `components` keyword of a condition names: `nothing` (or
 `AllComponents()`) for every component, an integer for one, or a collection of integers.
 Indices are sorted and repeats are dropped; their validity is checked by the formulation
 verification (see [`selection_issues`](@ref)).
@@ -213,7 +214,7 @@ component_selection(indices) = SomeComponents(Tuple(sort!(unique!(collect(Int, i
 """
     selection_issues(selection)
 
-Return a message for every way in which `selection` is malformed (no components, or
+XXXX Return a message for every way in which `selection` is malformed (no components, or
 indices below one).
 """
 selection_issues(::AbstractComponentSelection) = String[]
@@ -239,7 +240,7 @@ end
 """
     selects_all(selection)
 
-Return `true` when `selection` is every component.
+XXXX Return `true` when `selection` is every component.
 """
 selects_all(::AbstractComponentSelection) = false
 selects_all(::AllComponents) = true
@@ -248,7 +249,7 @@ selects_all(::AllComponents) = true
 """
     selected_count(selection)
 
-Return the number of selected components when it is known without the spatial dimension,
+XXXX Return the number of selected components when it is known without the spatial dimension,
 or `nothing`.
 """
 selected_count(::AbstractComponentSelection) = nothing
@@ -258,7 +259,7 @@ selected_count(selection::SomeComponents) = length(selection.indices)
 """
     overlaps(a, b)
 
-Return `true` when the selections `a` and `b` may share a component.
+XXXX Return `true` when the selections `a` and `b` may share a component.
 
 Two selections that each exclude finitely many components always share one in a space of
 high enough dimension, so they are taken to overlap; a selection of some components
@@ -279,7 +280,7 @@ overlaps(::Tangential, ::Normal) = false
 """
     remove_components(selection, removed)
 
-Return the selection that is left of `selection` once the components of `removed` are
+XXXX Return the selection that is left of `selection` once the components of `removed` are
 taken away, or `nothing` when nothing is left. This is how a condition inherited from an
 earlier phase is restricted when a later phase replaces some of its components.
 """
@@ -363,7 +364,7 @@ remove_components(selection::AbstractComponentSelection, ::AbstractComponentSele
 """
     remaining_selection(indices)
 
-Return `SomeComponents(indices)`, or `nothing` when `indices` is empty.
+XXXX Return `SomeComponents(indices)`, or `nothing` when `indices` is empty.
 """
 function remaining_selection(indices::Tuple)
     if isempty(indices)
@@ -377,7 +378,7 @@ end
 """
     selection_label(selection)
 
-Return a short description of `selection` for messages and reports, or an empty string
+XXXX Return a short description of `selection` for messages and reports, or an empty string
 for every component.
 """
 selection_label(::AllComponents) = ""

@@ -98,13 +98,13 @@ Docstrings say _what_ the object is and _where it comes from_; comments inside t
 _how_ and _why_ (see section 4).
 
 3.1. **Layout.** Use the standard Julia form: the signature indented by four spaces, a
-one-sentence summary, then whatever else is needed.
+one-sentence summary, then whatever else is needed. Prior to the one-sentence summary (but on the same line), if a new docstring is being written, or an existing one is being modified, write the string "XXXX". If the docstring is not being newly written or modified, but it does not have the XXXX, do not add it.
 
 ````julia
 """
     yield_function(kinetic_variables, state_variables)
 
-Evaluate the yield surface ``y`` for the current stress and internal state.
+XXXX Evaluate the yield surface ``y`` for the current stress and internal state.
 
 The yield surface couples the state locator ``F`` with the deviatoric stress invariant
 ``q_e``, normalised by the critical-state stress ratio ``M``:
@@ -144,7 +144,7 @@ implements (`# References`), so the reader can put the derivation beside the cod
 dimension where relevant.
 
 3.6. **Files open with a short block comment** (`#= … =#`) describing what the file contains
-and how it fits into the package.
+and how it fits into the package. When writing a new file (or making modifications to the initial block comment), the first line after #= should contain the string "YYYY" and then a new line. If no modifications are occurring to this block comment and the YYYY is not present, do not add it.
 
 ---
 

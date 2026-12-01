@@ -1,4 +1,5 @@
 #=
+YYYY
 The vertices of a formulation's dataflow graph.
 
 A Hamersley formulation is a small directed graph:
@@ -49,7 +50,7 @@ abstract type AbstractFieldOperator <: AbstractVertex end
 """
     quantity(vertex, fields)
 
-Return the quantity tag carried by the value of `vertex`, given the tuple of declared
+XXXX Return the quantity tag carried by the value of `vertex`, given the tuple of declared
 `fields`, or `nothing` when it cannot be known (for example because `vertex` refers to an
 undeclared field, which the formulation verification reports separately).
 """
@@ -59,7 +60,7 @@ function quantity end
 """
     vertex_fields(vertex, assumption)
 
-Return a vector of the names of the fields that the value of `vertex` depends on under
+XXXX Return a vector of the names of the fields that the value of `vertex` depends on under
 `assumption`. This is what the coupling matrix and the sparsity pattern are built from.
 """
 function vertex_fields end
@@ -68,7 +69,7 @@ function vertex_fields end
 """
     subvertices(vertex)
 
-Return a tuple of the vertices directly beneath `vertex` in the graph.
+XXXX Return a tuple of the vertices directly beneath `vertex` in the graph.
 """
 function subvertices end
 
@@ -76,7 +77,7 @@ function subvertices end
 """
     operand_field(vertex)
 
-Return the name of the field that the field operator or kinematic vertex `vertex` acts on.
+XXXX Return the name of the field that the field operator or kinematic vertex `vertex` acts on.
 """
 function operand_field end
 
@@ -88,7 +89,7 @@ function operand_field end
 """
     Value(field)
 
-The point value of `field`. Its quantity tag is whatever the field declares it represents,
+XXXX The point value of `field`. Its quantity tag is whatever the field declares it represents,
 which is how interpolated stresses and pressures enter mixed formulations.
 
 # Fields
@@ -102,7 +103,7 @@ end
 """
     ReferenceGradient(field)
 
-The gradient ``∇_0`` of `field` with respect to the material coordinates.
+XXXX The gradient ``∇_0`` of `field` with respect to the material coordinates.
 
 # Fields
 - `field::Symbol`: the name of the field.
@@ -115,7 +116,7 @@ end
 """
     Divergence(field)
 
-The material divergence ``\\operatorname{Div}`` of the vector field `field`.
+XXXX The material divergence ``\\operatorname{Div}`` of the vector field `field`.
 
 # Fields
 - `field::Symbol`: the name of the field.
@@ -128,7 +129,7 @@ end
 """
     SecondGradient(field)
 
-The second gradient ``∇_0 ∇_0`` of `field`. This is part of the structure for
+XXXX The second gradient ``∇_0 ∇_0`` of `field`. This is part of the structure for
 second-gradient continua; with ``C^0`` (Lagrange) elements it cannot be discretised
 directly, and such models are written as micromorphic formulations instead.
 
@@ -155,7 +156,7 @@ quantity(operator::SecondGradient, fields::Tuple) =
 """
     field_quantity(tag_of_field, operator, fields)
 
-Apply `tag_of_field` to the field that `operator` acts on, or return `nothing` if that
+XXXX Apply `tag_of_field` to the field that `operator` acts on, or return `nothing` if that
 field is not declared (the formulation verification reports undeclared fields separately).
 """
 function field_quantity(tag_of_field, operator::AbstractVertex, fields::Tuple)
@@ -172,7 +173,7 @@ end
 """
     wrapped_quantity(tag_of_inner, wrapper, fields)
 
-Apply `tag_of_inner` to the quantity tag of the vertex that `wrapper` wraps (a rate, a
+XXXX Apply `tag_of_inner` to the quantity tag of the vertex that `wrapper` wraps (a rate, a
 pull-back or a push-forward), or return `nothing` if that inner tag is unknown.
 """
 function wrapped_quantity(tag_of_inner, wrapper::AbstractVertex, fields::Tuple)
@@ -202,7 +203,7 @@ subvertices(::AbstractFieldOperator) = ()
 """
     Variation(vertex)
 
-The variation ``δ(\\cdot)`` of `vertex` in the direction of the test function: the test side
+XXXX The variation ``δ(\\cdot)`` of `vertex` in the direction of the test function: the test side
 of a weak term. `Variation(DeformationGradient(:u))` is ``δF = ∇_0 δu``, and
 `Variation(GreenLagrangeStrain(:u))` is ``δE = \\operatorname{sym}(F^T ∇_0 δu)``, which
 depends on the solution and therefore contributes to the tangent.
@@ -244,7 +245,7 @@ subvertices(variation::Variation) = (variation.vertex,)
 """
     Rate(vertex; order = 1, field = nothing)
 
-The time derivative of order `order` of `vertex`. A law receives a rate as an ordinary
+XXXX The time derivative of order `order` of `vertex`. A law receives a rate as an ordinary
 input and differentiates with respect to it; the time integrator supplies the factor
 ``∂\\dot{x}/∂x_{n+1}`` that relates it to the current unknowns (for backward Euler,
 ``1/Δt``).
@@ -290,7 +291,7 @@ end
 """
     rate_label(rate)
 
-Return a short description of `rate`, for messages and reports.
+XXXX Return a short description of `rate`, for messages and reports.
 """
 function rate_label(rate::Rate)
     field = rate.field === nothing ? "" : ", field = $(repr(rate.field))"
@@ -317,7 +318,7 @@ subvertices(rate::Rate) = (rate.vertex,)
 """
     Previous(vertex)
 
-The value of `vertex` at the start of the step, ``t_n``: converged, and fixed while the
+XXXX The value of `vertex` at the start of the step, ``t_n``: converged, and fixed while the
 step is solved. It depends on no field of the current iterate, so its derivative is zero
 and the linearisation stops there. It is how a term is treated explicitly (a coupling
 evaluated at ``t_n`` in an implicit–explicit scheme), and `Previous(Rate(vertex))` is the
@@ -356,7 +357,7 @@ end
 """
     previous_label(previous)
 
-Return a short description of `previous`, for messages and reports.
+XXXX Return a short description of `previous`, for messages and reports.
 """
 previous_label(previous::Previous) = "Previous($(vertex_label(previous.vertex)))"
 
@@ -364,7 +365,7 @@ previous_label(previous::Previous) = "Previous($(vertex_label(previous.vertex)))
 """
     vertex_label(vertex)
 
-Return a short description of `vertex`, for messages and reports: its default printing,
+XXXX Return a short description of `vertex`, for messages and reports: its default printing,
 except for the wrappers that have a label of their own.
 """
 vertex_label(vertex::AbstractVertex) = string(vertex)
@@ -387,7 +388,7 @@ subvertices(previous::Previous) = (previous.vertex,)
 """
     evaluate(vertex, point_state)
 
-Evaluate `vertex` at a quadrature point, given the interpolated field values and gradients
+XXXX Evaluate `vertex` at a quadrature point, given the interpolated field values and gradients
 in `point_state`.
 """
 function evaluate(vertex::AbstractVertex, point_state)
@@ -399,7 +400,7 @@ end
 """
     derivative(vertex, field, point_state)
 
-Return the derivative of `vertex` with respect to the field called `field` at a quadrature
+XXXX Return the derivative of `vertex` with respect to the field called `field` at a quadrature
 point. The compile step chains these derivatives from each weak term back to the fields,
 which is how every block of a multiphysics tangent is formed.
 """

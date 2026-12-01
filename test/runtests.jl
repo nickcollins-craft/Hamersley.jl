@@ -1,4 +1,5 @@
 #=
+YYYY
 The Hamersley test suite.
 
 Code-quality checks (Aqua and JET) come first, then the structural tests, from the core

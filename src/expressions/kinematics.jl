@@ -1,4 +1,5 @@
 #=
+YYYY
 Kinematic vertices.
 
 These vertices build the standard kinematic quantities of continuum mechanics from a
@@ -19,7 +20,7 @@ abstract type AbstractKinematicVertex <: AbstractVertex end
 """
     DeformationGradient(field)
 
-The deformation gradient ``F = I + ∇_0 u`` of the displacement field `field`.
+XXXX The deformation gradient ``F = I + ∇_0 u`` of the displacement field `field`.
 
 # Fields
 - `field::Symbol`: the name of the displacement field ``u``.
@@ -32,7 +33,7 @@ end
 """
     GreenLagrangeStrain(field)
 
-The Green–Lagrange strain ``E = \\tfrac{1}{2}(F^T F - I)`` of the displacement field
+XXXX The Green–Lagrange strain ``E = \\tfrac{1}{2}(F^T F - I)`` of the displacement field
 `field`.
 
 # Fields
@@ -46,7 +47,7 @@ end
 """
     InfinitesimalStrain(field)
 
-The infinitesimal strain ``ε = \\operatorname{sym}(∇u)`` of the displacement field
+XXXX The infinitesimal strain ``ε = \\operatorname{sym}(∇u)`` of the displacement field
 `field`. It is only meaningful under [`SmallStrain`](@ref).
 
 # Fields
@@ -60,7 +61,7 @@ end
 """
     VolumeRatio(field)
 
-The volume ratio ``J = \\det F`` of the displacement field `field`. Under small strains it
+XXXX The volume ratio ``J = \\det F`` of the displacement field `field`. Under small strains it
 is linearised to ``J ≈ 1 + \\operatorname{tr} ε``.
 
 # Fields
@@ -93,7 +94,7 @@ subvertices(::AbstractKinematicVertex) = ()
 """
     is_affine(vertex, assumption)
 
-Return `true` when the value of `vertex` is an affine function of the fields it depends on
+XXXX Return `true` when the value of `vertex` is an affine function of the fields it depends on
 under `assumption`.
 
 ``F = I + ∇_0 u`` and ``ε`` are affine in ``u``. ``E`` and ``J`` are not under finite

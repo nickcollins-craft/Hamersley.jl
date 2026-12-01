@@ -1,4 +1,5 @@
 #=
+YYYY
 Boundary traces.
 
 A trace is the restriction of a field (or of one of its derivatives) to the boundary.
@@ -21,7 +22,7 @@ abstract type AbstractTrace end
 """
     ValueTrace()
 
-The value of the field on the boundary, ``u|_{∂Ω}``. This is the ordinary trace of an
+XXXX The value of the field on the boundary, ``u|_{∂Ω}``. This is the ordinary trace of an
 ``H^1`` field, conjugate to tractions and normal fluxes.
 """
 struct ValueTrace <: AbstractTrace end
@@ -30,7 +31,7 @@ struct ValueTrace <: AbstractTrace end
 """
     NormalGradientTrace()
 
-The normal derivative of the field on the boundary, ``∂_{n_0} u = (∇_0 u) n_0``, which
+XXXX The normal derivative of the field on the boundary, ``∂_{n_0} u = (∇_0 u) n_0``, which
 appears in second-gradient continua and is conjugate to the double force.
 """
 struct NormalGradientTrace <: AbstractTrace end
@@ -39,7 +40,7 @@ struct NormalGradientTrace <: AbstractTrace end
 """
     NormalComponentTrace()
 
-The normal component of a vector field on the boundary, ``q \\cdot n_0``, which is the
+XXXX The normal component of a vector field on the boundary, ``q \\cdot n_0``, which is the
 natural trace of an ``H(\\mathrm{div})`` field.
 """
 struct NormalComponentTrace <: AbstractTrace end
@@ -48,7 +49,7 @@ struct NormalComponentTrace <: AbstractTrace end
 """
     TangentialComponentTrace()
 
-The tangential component of a vector field on the boundary, ``q × n_0``, which is the
+XXXX The tangential component of a vector field on the boundary, ``q × n_0``, which is the
 natural trace of an ``H(\\mathrm{curl})`` field.
 """
 struct TangentialComponentTrace <: AbstractTrace end
@@ -57,7 +58,7 @@ struct TangentialComponentTrace <: AbstractTrace end
 """
     EdgeValueTrace()
 
-The value of the field on a sharp edge of the boundary (a corner in two dimensions),
+XXXX The value of the field on a sharp edge of the boundary (a corner in two dimensions),
 conjugate to the edge forces of second-gradient continua.
 """
 struct EdgeValueTrace <: AbstractTrace end
@@ -66,7 +67,7 @@ struct EdgeValueTrace <: AbstractTrace end
 """
     conjugate_trace(boundary_quantity)
 
-Return the trace that the boundary quantity `boundary_quantity` does work against. This
+XXXX Return the trace that the boundary quantity `boundary_quantity` does work against. This
 is how a natural boundary condition infers its trace, so that users only name the
 quantity they prescribe.
 """
@@ -84,7 +85,7 @@ conjugate_trace(::SpatialPressure) = ValueTrace()
 """
     is_standard_trace(trace)
 
-Return `true` for the ordinary value trace, and `false` for the non-standard traces of
+XXXX Return `true` for the ordinary value trace, and `false` for the non-standard traces of
 higher-order and mixed formulations. Strict boundary checking in the formulation verification insists that
 non-standard traces are dealt with explicitly.
 """

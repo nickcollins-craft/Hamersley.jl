@@ -1,4 +1,5 @@
 #=
+YYYY
 Boundary conditions.
 
 Conditions are classified by how they enter the weak form, not by the form of the PDE
@@ -58,7 +59,7 @@ abstract type AbstractNaturalCondition <: AbstractBoundaryCondition end
 """
     EssentialBC(field; on, value, trace = ValueTrace(), components = nothing)
 
-Prescribe the trace `trace` of `field` on the region `on`.
+XXXX Prescribe the trace `trace` of `field` on the region `on`.
 
 # Fields
 - `field::Symbol`: the field constrained.
@@ -66,6 +67,9 @@ Prescribe the trace `trace` of `field` on the region `on`.
 - `region::R`: the [`AbstractRegion`](@ref); a `Symbol` names a [`FacetSet`](@ref).
 - `components::C`: the selected components of the trace (see
   [`component_selection`](@ref)).
+- `value_components::V`: the components the value is written for: those selected when the
+  condition was written, which a later phase may narrow `components` to some of (see
+  [`with_components`](@ref)) while the value keeps its layout.
 - `value::P`: the prescribed value, an [`AbstractPrescription`](@ref); numbers, tuples
   and functions are converted (see [`prescription`](@ref)).
 """
@@ -73,12 +77,14 @@ struct EssentialBC{
     T<:AbstractTrace,
     R<:AbstractRegion,
     C<:AbstractComponentSelection,
+    V<:AbstractComponentSelection,
     P<:AbstractPrescription,
 } <: AbstractEssentialCondition
     field::Symbol
     trace::T
     region::R
     components::C
+    value_components::V
     value::P
 end
 
@@ -90,13 +96,9 @@ function EssentialBC(
     trace::AbstractTrace=ValueTrace(),
     components=nothing,
 )
-    bc = EssentialBC(
-        field,
-        trace,
-        as_region(on),
-        component_selection(components),
-        prescription(value),
-    )
+    # As written, the value is laid out over the selected components.
+    selection = component_selection(components)
+    bc = EssentialBC(field, trace, as_region(on), selection, selection, prescription(value))
     return bc
 end
 
@@ -118,6 +120,9 @@ the trace it works against (a convective face, an elastic support).
 - `trace::T`: the [`AbstractTrace`](@ref) the quantity is conjugate to.
 - `region::R`: the [`AbstractRegion`](@ref); a `Symbol` names a [`FacetSet`](@ref).
 - `components::C`: the selected components of the quantity.
+- `value_components::V`: the components the value is written for: those selected when the
+  condition was written, which a later phase may narrow `components` to some of (see
+  [`with_components`](@ref)) while the value keeps its layout.
 - `quantity::Q`: the [`AbstractBoundaryQuantity`](@ref) prescribed.
 - `value::P`: the prescribed value, an [`AbstractPrescription`](@ref).
 - `quadrature::A`: how the boundary term of the condition is integrated, an
@@ -127,6 +132,7 @@ struct NaturalBC{
     T<:AbstractTrace,
     R<:AbstractRegion,
     C<:AbstractComponentSelection,
+    V<:AbstractComponentSelection,
     Q<:AbstractBoundaryQuantity,
     P<:AbstractPrescription,
     A<:AbstractQuadratureChoice,
@@ -135,6 +141,7 @@ struct NaturalBC{
     trace::T
     region::R
     components::C
+    value_components::V
     quantity::Q
     value::P
     quadrature::A
@@ -150,11 +157,14 @@ function NaturalBC(
     trace::AbstractTrace=conjugate_trace(quantity),
     quadrature=AutomaticQuadrature(),
 )
+    # As written, the value is laid out over the selected components.
+    selection = component_selection(components)
     bc = NaturalBC(
         field,
         trace,
         as_region(on),
-        component_selection(components),
+        selection,
+        selection,
         quantity,
         prescription(value),
         quadrature_choice(quadrature),
@@ -166,6 +176,7 @@ end
 bc_field(bc::AbstractBoundaryCondition) = bc.field
 bc_region(bc::AbstractBoundaryCondition) = bc.region
 bc_components(bc::AbstractBoundaryCondition) = bc.components
+bc_value_components(bc::AbstractBoundaryCondition) = bc.value_components
 bc_trace(bc::AbstractBoundaryCondition) = bc.trace
 bc_quantity(bc::NaturalBC) = bc.quantity
 bc_value(bc::AbstractBoundaryCondition) = bc.value
@@ -174,7 +185,7 @@ bc_value(bc::AbstractBoundaryCondition) = bc.value
 """
     condition_regions(bc)
 
-Return the regions that `bc` acts on, as a tuple. Most conditions act on one region; a
+XXXX Return the regions that `bc` acts on, as a tuple. Most conditions act on one region; a
 periodic pair will act on two (its mirror and image), and so claims both, and is replaced
 or released on either.
 """
@@ -184,7 +195,7 @@ condition_regions(bc) = (bc_region(bc),)
 """
     regions_label(bc)
 
-Return a description of the regions of `bc`, for messages.
+XXXX Return a description of the regions of `bc`, for messages.
 """
 function regions_label(bc)
     labels = String[region_label(region) for region in condition_regions(bc)]
@@ -195,7 +206,7 @@ end
 """
     condition_label(bc)
 
-Return a short name for the kind of `bc`, for messages.
+XXXX Return a short name for the kind of `bc`, for messages.
 """
 condition_label(::EssentialBC) = "an essential condition"
 condition_label(::NaturalBC) = "a natural condition"
@@ -204,17 +215,25 @@ condition_label(::NaturalBC) = "a natural condition"
 """
     with_components(bc, components)
 
-Return a copy of `bc` acting on the component selection `components` instead. This is how
+XXXX Return a copy of `bc` acting on the component selection `components` instead. This is how
 a condition inherited from an earlier phase is restricted when a later phase replaces
-some of its components.
+some of its components. The value is not changed: it keeps the layout it was written with
+(`bc.value_components`), and only the components in `components` are applied.
 """
-with_components(bc::EssentialBC, components::AbstractComponentSelection) =
-    EssentialBC(bc.field, bc.trace, bc.region, components, bc.value)
+with_components(bc::EssentialBC, components::AbstractComponentSelection) = EssentialBC(
+    bc.field,
+    bc.trace,
+    bc.region,
+    components,
+    bc.value_components,
+    bc.value,
+)
 with_components(bc::NaturalBC, components::AbstractComponentSelection) = NaturalBC(
     bc.field,
     bc.trace,
     bc.region,
     components,
+    bc.value_components,
     bc.quantity,
     bc.value,
     bc.quadrature,
@@ -228,7 +247,7 @@ with_components(bc::NaturalBC, components::AbstractComponentSelection) = Natural
 """
     carries_trace(region, trace)
 
-Return `true` when `trace` is one that integration by parts produces on `region`: the
+XXXX Return `true` when `trace` is one that integration by parts produces on `region`: the
 facet traces on facets, and the edge values of second-gradient continua on edges.
 Conditions on other regions (a pinned vertex, say) are discrete rather than variational,
 and do not enter the status of any trace.
@@ -242,7 +261,7 @@ carries_trace(::EdgeSet, ::EdgeValueTrace) = true
 """
     is_discrete_condition(bc)
 
-Return `true` when `bc` prescribes a value at points or along edges of an ordinary
+XXXX Return `true` when `bc` prescribes a value at points or along edges of an ordinary
 continuum (an essential value trace on a vertex or edge region), which is not a trace of
 the weak form and so is not checked against the derived traces.
 """
@@ -254,7 +273,7 @@ is_discrete_condition(bc::EssentialBC) =
 """
     region_issue(bc)
 
-Return a message if `bc` acts on a kind of region it cannot act on, or `nothing`.
+XXXX Return a message if `bc` acts on a kind of region it cannot act on, or `nothing`.
 """
 function region_issue(bc::EssentialBC)
     region = bc_region(bc)
@@ -291,7 +310,7 @@ end
 """
     trace_value_shape(field_shape, trace)
 
-Return the shape of the value of `trace` for a field of shape `field_shape`, with every
+XXXX Return the shape of the value of `trace` for a field of shape `field_shape`, with every
 component selected.
 """
 trace_value_shape(::AbstractFieldShape, ::AbstractTrace) = UnknownShape()
@@ -310,7 +329,7 @@ trace_value_shape(::VectorField, ::TangentialComponentTrace) = VectorValue(nothi
 """
     quantity_value_shape(quantity, field_shape)
 
-Return the shape of the value of the boundary quantity `quantity` acting on a field of
+XXXX Return the shape of the value of the boundary quantity `quantity` acting on a field of
 shape `field_shape`, with every component selected.
 """
 quantity_value_shape(::AbstractBoundaryQuantity, ::AbstractFieldShape) = UnknownShape()
@@ -333,7 +352,7 @@ quantity_value_shape(::Union{DoubleForce,EdgeForce}, field_shape::AbstractFieldS
 """
     full_value_shape(bc, field_shape)
 
-Return the shape of the value of `bc`, on a field of shape `field_shape`, with every
+XXXX Return the shape of the value of `bc`, on a field of shape `field_shape`, with every
 component selected.
 """
 full_value_shape(bc::EssentialBC, field_shape::AbstractFieldShape) =
@@ -345,7 +364,7 @@ full_value_shape(bc::NaturalBC, field_shape::AbstractFieldShape) =
 """
     selected_shape(shape, selection)
 
-Return the shape of a value of shape `shape` restricted to the components `selection`.
+XXXX Return the shape of a value of shape `shape` restricted to the components `selection`.
 """
 selected_shape(shape::AbstractValueShape, ::AbstractComponentSelection) = shape
 selected_shape(::VectorValue, selection::AbstractComponentSelection) =
@@ -374,7 +393,7 @@ abstract type AbstractImposition end
 """
     StrongImposition()
 
-The condition is imposed by constraining degrees of freedom (Ferrite's
+XXXX The condition is imposed by constraining degrees of freedom (Ferrite's
 `ConstraintHandler`).
 """
 struct StrongImposition <: AbstractImposition end
@@ -383,7 +402,7 @@ struct StrongImposition <: AbstractImposition end
 """
     WeakImposition()
 
-The condition is imposed weakly, by Nitsche's method. Not yet implemented.
+XXXX The condition is imposed weakly, by Nitsche's method. Not yet implemented.
 """
 struct WeakImposition <: AbstractImposition end
 
@@ -391,7 +410,7 @@ struct WeakImposition <: AbstractImposition end
 """
     AffineImposition()
 
-The condition acts on the contraction of a trace with the normal (or on what is left of
+XXXX The condition acts on the contraction of a trace with the normal (or on what is left of
 it): it is imposed strongly, as a selection of components, on faces aligned with the axes,
 and by one affine constraint per node (Ferrite's `AffineConstraint`) on other faces. Which
 applies is decided at compile time, when the mesh is known.
@@ -402,7 +421,7 @@ struct AffineImposition <: AbstractImposition end
 """
     NaturalImposition()
 
-The condition enters the weak form as a boundary integral.
+XXXX The condition enters the weak form as a boundary integral.
 """
 struct NaturalImposition <: AbstractImposition end
 
@@ -410,7 +429,7 @@ struct NaturalImposition <: AbstractImposition end
 """
     can_impose_strongly(conformity, trace)
 
-Return `true` when an interpolation with Ferrite conformity `conformity` has degrees of
+XXXX Return `true` when an interpolation with Ferrite conformity `conformity` has degrees of
 freedom that represent `trace` directly: values for ``H^1``, normal components for
 ``H(\\mathrm{div})`` and tangential components for ``H(\\mathrm{curl})``.
 """
@@ -423,7 +442,7 @@ can_impose_strongly(::Ferrite.HcurlConformity, ::TangentialComponentTrace) = tru
 """
     imposition(bc, field)
 
-Return how `bc` is imposed on `field`.
+XXXX Return how `bc` is imposed on `field`.
 """
 imposition(::AbstractNaturalCondition, ::Field) = NaturalImposition()
 
@@ -434,7 +453,7 @@ imposition(bc::EssentialBC, field::Field) =
 """
     essential_imposition(field, trace, selection)
 
-Return how an essential condition on the components `selection` of `trace` of `field` is
+XXXX Return how an essential condition on the components `selection` of `trace` of `field` is
 imposed. Under a formulation template, these are the *translated* field, trace and
 selection, since the condition is imposed on the discretised fields.
 """

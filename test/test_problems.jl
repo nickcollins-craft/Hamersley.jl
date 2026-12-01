@@ -1,4 +1,5 @@
 #=
+YYYY
 Shared test problems.
 
 Small formulations used across several test files: small-strain linear elasticity;
@@ -13,7 +14,7 @@ lagged state.
 """
     small_strain_elasticity(; linear = nothing)
 
-Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamped on `left` and
+XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamped on `left` and
 loaded by a traction on `right`.
 """
 function small_strain_elasticity(; linear=nothing)
@@ -44,7 +45,7 @@ end
 """
     finite_strain_thermomechanics(; traction = ReferenceTraction())
 
-Finite-strain thermo-mechanics: ``∫ P(F, T) : δF \\, \\mathrm{d}v_0`` for momentum, and
+XXXX Finite-strain thermo-mechanics: ``∫ P(F, T) : δF \\, \\mathrm{d}v_0`` for momentum, and
 ``∫ (J F^{-1} q) \\cdot ∇_0 δT \\, \\mathrm{d}v_0`` for heat, with ``q`` given by a spatial
 Fourier law in ``∇_x T = F^{-T} ∇_0 T``.
 """
@@ -108,7 +109,7 @@ end
 """
     thermoviscous_problem(inputs; time_integration = (;), kinematics = SmallStrain())
 
-Thermo-viscoelasticity whose mechanical law reads the strain and the further inputs
+XXXX Thermo-viscoelasticity whose mechanical law reads the strain and the further inputs
 `inputs` (a named tuple of vertices: rates and previous values of
 `InfinitesimalStrain(:u)`, `Value(:T)` or `THERMAL_STRAIN`, a strain that depends on both
 fields), each tagged as its vertex is. Heat is conducted by a Fourier law. Under
@@ -189,7 +190,7 @@ const THERMAL_STRAIN = output(
 """
     inertial_plasticity(; stiffness_quadrature = AutomaticQuadrature(), stateful = true)
 
-Small-strain elastoplasticity with inertia, on linear elements: a plastic law with state
+XXXX Small-strain elastoplasticity with inertia, on linear elements: a plastic law with state
 (when `stateful`) giving the stress and a porosity, and an inertial force whose density
 reads that porosity and the acceleration. The stiffness is integrated with
 `stiffness_quadrature`, the inertia automatically.
@@ -248,7 +249,7 @@ Hamersley.quantity_configuration(::EquivalentStrain) = ReferenceConfiguration()
                          state_quantities = (κ = EquivalentStrain(),),
                          initial_state = (κ = 0.0,), name = :plasticity, averaged = true)
 
-Integral-type nonlocal plasticity: the yield function reads the average of the plastic
+XXXX Integral-type nonlocal plasticity: the yield function reads the average of the plastic
 strain κ, which the same law's return mapping produces, through the lagged state.
 """
 function nonlocal_plasticity(;

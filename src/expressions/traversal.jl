@@ -1,4 +1,5 @@
 #=
+YYYY
 Traversal of the dataflow graph.
 
 These helpers walk a vertex and everything beneath it. They are what the formulation verification, the trace
@@ -9,7 +10,7 @@ derivation, the linearity inference and the coupling analysis are built on.
 """
     collect_vertices(vertex)
 
-Return a vector holding `vertex` and every vertex beneath it, in depth-first order.
+XXXX Return a vector holding `vertex` and every vertex beneath it, in depth-first order.
 """
 function collect_vertices(vertex::AbstractVertex)
     # We start from an empty vector and let the in-place version append to it recursively.
@@ -22,7 +23,7 @@ end
 """
     collect_vertices!(vertices, vertex)
 
-Append `vertex` and every vertex beneath it to `vertices`, in depth-first order.
+XXXX Append `vertex` and every vertex beneath it to `vertices`, in depth-first order.
 """
 function collect_vertices!(vertices::Vector{AbstractVertex}, vertex::AbstractVertex)
     # The vertex itself comes before its children, which gives depth-first (pre-)order.
@@ -37,7 +38,7 @@ end
 """
     collect_constitutive(vertex)
 
-Return the distinct [`Constitutive`](@ref) bindings used anywhere beneath `vertex`.
+XXXX Return the distinct [`Constitutive`](@ref) bindings used anywhere beneath `vertex`.
 """
 function collect_constitutive(vertex::AbstractVertex)
     bindings = Constitutive[]
@@ -54,7 +55,7 @@ end
 """
     varied_fields(vertex)
 
-Return the fields that the operators and kinematic vertices beneath `vertex` act on,
+XXXX Return the fields that the operators and kinematic vertices beneath `vertex` act on,
 ignoring the motion fields of transforms (which enter the value but not the variation's
 direction). These are the fields with respect to which `vertex` can be varied.
 """
@@ -72,7 +73,7 @@ end
 """
     referenced_fields(vertex)
 
-Return every field name that `vertex` or any vertex beneath it refers to, whether or not the
+XXXX Return every field name that `vertex` or any vertex beneath it refers to, whether or not the
 value depends on it (this is what the formulation verification checks for undeclared fields).
 """
 function referenced_fields(vertex::AbstractVertex)
@@ -92,7 +93,7 @@ end
 """
     push_unique!(collection, item)
 
-Append `item` to `collection` unless it is already there. Membership is tested with `in`
+XXXX Append `item` to `collection` unless it is already there. Membership is tested with `in`
 (that is, `isequal`), which for the immutable vertices, traces and bindings of the graph
 compares them by content.
 """

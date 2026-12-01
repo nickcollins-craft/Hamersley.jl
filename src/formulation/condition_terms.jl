@@ -1,4 +1,5 @@
 #=
+YYYY
 Boundary conditions as boundary terms.
 
 A natural condition is a boundary integral of the weak form, ``∫ δu \\cdot t \\,
@@ -22,7 +23,7 @@ an edge measure, which does not yet exist, and is a dead load in any case.
 """
     condition_terms(problem, conditions)
 
-Return the boundary terms that the natural conditions among `conditions` become,
+XXXX Return the boundary terms that the natural conditions among `conditions` become,
 each paired with the equation tested by its field, as a vector of `(equation, term)`
 tuples. Conditions on fields without an equation, or on regions without a facet integral,
 give no term (the formulation verification reports the former).
@@ -49,7 +50,7 @@ end
 """
     condition_term(problem, bc)
 
-Return the boundary term that `bc` becomes, or `nothing` when it does not become one.
+XXXX Return the boundary term that `bc` becomes, or `nothing` when it does not become one.
 """
 condition_term(::Problem, ::AbstractBoundaryCondition) = nothing
 
@@ -63,7 +64,14 @@ function condition_term(problem::Problem, bc::NaturalBC)
     # The load does work against the translated trace of the translated field.
     field, trace, selection = translated_condition(problem, bc)
     test = Variation(trace_operator(field, trace))
-    load = BoundaryLoad(bc_quantity(bc), bc_value(bc), selection, field, trace)
+    load = BoundaryLoad(
+        bc_quantity(bc),
+        bc_value(bc),
+        selection,
+        bc_value_components(bc),
+        field,
+        trace,
+    )
     measure = boundary_measure(quantity_configuration(bc_quantity(bc)))
     term = Term(test, load, measure; on=domain, quadrature=bc.quadrature)
     return term
@@ -72,7 +80,7 @@ end
 """
     boundary_measure(configuration)
 
-Return the boundary measure that a quantity measured per unit area of `configuration` is
+XXXX Return the boundary measure that a quantity measured per unit area of `configuration` is
 integrated over: the current boundary for a follower load, and the reference boundary
 otherwise (including quantities that belong to no configuration).
 """

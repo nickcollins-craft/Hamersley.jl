@@ -1,4 +1,5 @@
 #=
+YYYY
 Global assembly.
 
 Global assembly runs the class kernels of every integration group over their cells and
@@ -29,7 +30,10 @@ changes. A piece is rebuilt only when it may have changed: when a law it holds d
 that its slope depends on the step ([`tangent_depends_on_step`](@ref)) and the step length
 has changed. Caching is an exact reuse and never an approximation: a term that is not
 affine (a density that follows the solution, say) is in the variable part and is rebuilt
-at every iteration, with no frozen or explicit mass.
+at every iteration, with no frozen or explicit mass. So is an affine term whose law has a
+parameter that may change in time (a modulus given as a function of ``(X, t)``), since its
+slope changes from step to step; a parameter that varies in space alone
+([`SpatiallyVarying`](@ref)) leaves the term cached.
 
 The residual of every term, cached or not, is integrated cell by cell, so the laws are
 evaluated (and write their state) at every assembly that asks for the residual.
@@ -39,18 +43,23 @@ evaluated (and write their state) at every assembly that asks for the residual.
 """
     is_cached_term(term, problem)
 
-Return `true` when the tangent of `term` is cached: the term is affine (see
+XXXX Return `true` when the tangent of `term` is cached: the term is affine (see
 [`is_affine`](@ref)), so that its tangent depends on the parameters and the step length
-alone, and the factors of its rates come out of it.
+alone, and the factors of its rates come out of it, and none of the laws it reads has a
+parameter that changes in time (see [`parameters_depend_on_time`](@ref)), which would
+change its tangent from one step to the next without the step length changing.
 """
-is_cached_term(term::Term, problem::Problem) =
-    is_affine(term, kinematic_assumption(problem))
+function is_cached_term(term::Term, problem::Problem)
+    affine = is_affine(term, kinematic_assumption(problem))
+    bindings = collect_constitutive(term_flux(term))
+    return affine && !any(parameters_depend_on_time, bindings)
+end
 
 
 """
     term_laws(term)
 
-Return the laws that the flux of `term` reads, directly or through other laws.
+XXXX Return the laws that the flux of `term` reads, directly or through other laws.
 """
 function term_laws(term::Term)
     laws = AbstractLaw[]
@@ -66,7 +75,7 @@ end
 """
     varied_orders(vertex)
 
-Return the `(field, order)` pairs along which `vertex` varies: order 0 for a field operator
+XXXX Return the `(field, order)` pairs along which `vertex` varies: order 0 for a field operator
 read directly, the order of a rate for a rate of one, and nothing beneath a previous value.
 """
 function varied_orders(vertex)
@@ -129,7 +138,7 @@ end
 """
     piece_factor(piece, step)
 
-Return the factor ``a_k`` that scales `piece` in the tangent over `step`: one for the value,
+XXXX Return the factor ``a_k`` that scales `piece` in the tangent over `step`: one for the value,
 and the integrator's [`rate_factor`](@ref) for a rate.
 """
 piece_factor(piece::CachedPiece{Nothing}, ::TimeStep) = 1.0
@@ -140,7 +149,7 @@ piece_factor(piece::CachedPiece, step::TimeStep) =
 """
     is_stale(piece, step)
 
-Return `true` when `piece` must be (re)built before it is used over `step`: it has never
+XXXX Return `true` when `piece` must be (re)built before it is used over `step`: it has never
 been built, or its slope depends on the step length and that has changed.
 """
 is_stale(piece::CachedPiece, step::TimeStep) =
@@ -150,7 +159,7 @@ is_stale(piece::CachedPiece, step::TimeStep) =
 """
     refresh!(piece, state, step)
 
-Build `piece` if it is stale over `step`, in the current iterate of `state` (which, the
+XXXX Build `piece` if it is stale over `step`, in the current iterate of `state` (which, the
 cached terms being affine, does not change it).
 """
 function refresh!(piece::CachedPiece, state::StepState, step::TimeStep)
@@ -172,14 +181,21 @@ end
 # ---------------------------------------------------------------------------------------- #
 
 """
-    GlobalAssembly(problem, state, dofhandler; block_selection = FullTangent(),
+    GlobalAssembly(problem, state, dofhandler; phase = 1, block_selection = FullTangent(),
                    cache_affine_terms = true, tasks = Threads.nthreads())
 
-Everything the global assembly of `problem` keeps from one assembly to the next: the class
-kernels of the variable part of the tangent (and of every residual), the cached pieces of
-the tangent, the scratch of each kernel, and the sparsity pattern of the tangent. Allocate
-the global arrays with [`allocate_residual`](@ref) and [`allocate_tangent`](@ref), and fill
-them with [`assemble!`](@ref).
+XXXX Everything the global assembly of `problem` in one phase of its schedule keeps from one
+assembly to the next: the class kernels of the variable part of the tangent (and of every
+residual), the cached pieces of the tangent, the scratch of each kernel, and the sparsity
+pattern of the tangent. Allocate the global arrays with [`allocate_residual`](@ref) and
+[`allocate_tangent`](@ref), and fill them with [`assemble!`](@ref).
+
+An assembly belongs to the phase `phase` (a name or a position): it integrates the terms
+written in the equations and the boundary terms of the natural conditions that apply in
+that phase alone (see [`tested_terms`](@ref)), so a change of phase needs the assembly of
+the new phase. The sparsity pattern is that of every phase together (see
+[`coupling_matrix`](@ref)), so the global arrays of one phase fit the assembly of any other,
+and the `StepState`, whose points are laid out for every phase, is shared by them all.
 
 With `cache_affine_terms = false`, every term's tangent is assembled at every assembly: the
 same tangent, at a higher cost, which is what the tests compare the cached pieces with.
@@ -189,15 +205,18 @@ own scratch (see [`ClassRun`](@ref)). The result does not depend on `tasks`: eve
 the global arrays receives its contributions in the order of the colouring.
 
 # Fields
+- `phase::Int`: the position of the phase the assembly belongs to.
 - `runs::Vector{ClassRun}`: the ordinary kernels, with their scratch and colours.
 - `pieces::Vector{CachedPiece}`: the cached pieces of the tangent.
 - `prototype::SparseMatrixCSC{Float64,Int}`: an empty tangent with the sparsity pattern.
 - `blocks::B`: the block selection.
-- `cached::Vector{String}`: the labels of the terms whose tangent is cached.
+- `cached::Vector{String}`: the labels of the terms active in the phase whose tangent is
+  cached.
 - `dofhandler::D`: the degree-of-freedom handler.
 - `tasks::Int`: the number of tasks within a colour.
 """
 struct GlobalAssembly{B<:AbstractBlockSelection,D<:Ferrite.DofHandler}
+    phase::Int
     runs::Vector{ClassRun}
     pieces::Vector{CachedPiece}
     prototype::SparseMatrixCSC{Float64,Int}
@@ -212,18 +231,23 @@ function GlobalAssembly(
     problem::Problem,
     state::StepState,
     dofhandler::Ferrite.DofHandler;
+    phase=1,
     block_selection::AbstractBlockSelection=FullTangent(),
     cache_affine_terms::Bool=true,
     tasks::Integer=Threads.nthreads(),
 )
-    # The terms whose tangent is cached, and the pieces they vary along.
-    # A piece depends on the step length when one of the terms that vary along it does.
+    # The phase is given by name or position; we keep its position.
+    phase_position = phase_index(problem, phase)
+
+    # The terms active in the phase whose tangent is cached, and the pieces they vary
+    # along. A piece depends on the step length when one of the terms that vary along it
+    # does.
     cached = String[]
     orders = Tuple{Symbol,Int}[]
     depends_on_step = Dict{Tuple{Symbol,Int},Bool}()
     if cache_affine_terms
-        for (label, _, term) in tested_terms(problem)
-            if !is_cached_term(term, problem)
+        for (label, _, term, phases) in tested_terms(problem)
+            if !(phase_position in phases) || !is_cached_term(term, problem)
                 continue
             end
             push!(cached, label)
@@ -234,15 +258,23 @@ function GlobalAssembly(
             end
         end
     end
-    is_cached = member -> member.label in cached
+    # We decide whether a term is cached from the term itself rather than its label, so
+    # that two terms that happen to share a label cannot be confused.
+    is_cached = member -> cache_affine_terms && is_cached_term(member.term, problem)
 
     prototype = allocate_pattern(problem, dofhandler, block_selection)
-    role = ordinary_role(block_selection; cached=is_cached)
+    role = ordinary_role(block_selection; phase=phase_position, cached=is_cached)
     kernels = group_kernels(problem, state, dofhandler, role)
 
     pieces = CachedPiece[]
     for (field, order) in orders
-        role = piece_role(OrderOf{field,order}(), block_selection; cached=is_cached)
+        direction = OrderOf{field,order}()
+        role = piece_role(
+            direction,
+            block_selection;
+            phase=phase_position,
+            cached=is_cached,
+        )
         piece_kernels = group_kernels(problem, state, dofhandler, role)
         integrator = order == 0 ? nothing : field_integrator(problem, field)
         piece = CachedPiece(
@@ -259,6 +291,7 @@ function GlobalAssembly(
     end
 
     return GlobalAssembly(
+        phase_position,
         ClassRun[ClassRun(kernel, tasks) for kernel in kernels],
         pieces,
         prototype,
@@ -273,7 +306,7 @@ end
 """
     allocate_pattern(problem, dofhandler, blocks)
 
-Return an empty tangent whose sparsity pattern holds the blocks that the graph of `problem`
+XXXX Return an empty tangent whose sparsity pattern holds the blocks that the graph of `problem`
 couples ([`coupling_matrix`](@ref)) and that the block selection `blocks` keeps.
 """
 function allocate_pattern(
@@ -296,7 +329,7 @@ end
 """
     allocate_residual(assembly)
 
-Return a zero global residual for `assembly`.
+XXXX Return a zero global residual for `assembly`.
 """
 allocate_residual(assembly::GlobalAssembly) = zeros(Ferrite.ndofs(assembly.dofhandler))
 
@@ -304,7 +337,7 @@ allocate_residual(assembly::GlobalAssembly) = zeros(Ferrite.ndofs(assembly.dofha
 """
     allocate_tangent(assembly)
 
-Return a zero global tangent with the sparsity pattern of `assembly`. [`assemble!`](@ref)
+XXXX Return a zero global tangent with the sparsity pattern of `assembly`. [`assemble!`](@ref)
 accepts only a tangent with this pattern, since the cached pieces are added to it entry by
 entry.
 """
@@ -314,7 +347,7 @@ allocate_tangent(assembly::GlobalAssembly) = copy(assembly.prototype)
 """
     assemble!(residual, tangent, mode, assembly, state, step)
 
-Assemble the global `residual` and/or `tangent` (whichever `mode` asks for; the other may be
+XXXX Assemble the global `residual` and/or `tangent` (whichever `mode` asks for; the other may be
 `nothing`) of `assembly`, in the current iterate of `state` at the end of `step`. The arrays
 are overwritten. The tangent is the sum of the cached pieces, each scaled by its factor
 over `step` (and rebuilt first if it is stale), and of the variable part, assembled cell by
@@ -359,7 +392,7 @@ end
 """
     check_global_arrays(residual, tangent, mode, assembly)
 
-Throw an `ArgumentError` unless the arrays that `mode` asks for fit `assembly`: a residual
+XXXX Throw an `ArgumentError` unless the arrays that `mode` asks for fit `assembly`: a residual
 of the right length, and a tangent with its sparsity pattern.
 """
 function check_global_arrays(residual, tangent, mode::AbstractAssemblyMode, assembly)

@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of previous values (`Previous`) and of the history that a step must keep from the
 start of the step, read off the graph by `history_requirements`.
 =#
@@ -7,7 +8,7 @@ start of the step, read off the graph by `history_requirements`.
 """
     field_orders(requirements)
 
-Return a dictionary from each field to the orders its history keeps.
+XXXX Return a dictionary from each field to the orders its history keeps.
 """
 field_orders(requirements) =
     Dict(entry.field => entry.orders for entry in requirements.fields)
@@ -16,7 +17,7 @@ field_orders(requirements) =
 """
     point_orders(requirements)
 
-Return a vector of `(vertex, orders)` pairs for the history kept at quadrature points.
+XXXX Return a vector of `(vertex, orders)` pairs for the history kept at quadrature points.
 """
 point_orders(requirements) = [(entry.vertex, entry.orders) for entry in requirements.points]
 
@@ -24,7 +25,7 @@ point_orders(requirements) = [(entry.vertex, entry.orders) for entry in requirem
 """
     thermal_expansion(values)
 
-A strain affine in the strain and the temperature, ``ε - α T I`` with ``α = 10^{-5}``, as a
+XXXX A strain affine in the strain and the temperature, ``ε - α T I`` with ``α = 10^{-5}``, as a
 kinematic quantity of both fields.
 """
 thermal_expansion(values) = values.ε - 1.0e-5 * values.T * one(values.ε)

@@ -1,4 +1,5 @@
 #=
+YYYY
 The public interface of Hamersley.
 
 Only names a user types to build and run a problem are exported. Internals (traversal
@@ -37,7 +38,7 @@ export RateOf
 export ValueTrace, NormalGradientTrace, NormalComponentTrace, TangentialComponentTrace
 export EdgeValueTrace
 export FacetSet, EdgeSet, VertexSet, Normal, Tangential
-export Constant, Prescribed, Tabulated, Robin
+export Constant, Prescribed, SpatiallyVarying, Tabulated, Robin
 
 # Constitutive laws.
 export PlaceholderLaw, IsotropicLinearElasticity, NeoHookean, LinearInertia

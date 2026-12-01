@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of subdomains and integration groups: the split of a grid by cell type, the grouping
 of terms by where and how they are integrated, and the per-task Ferrite values of a group.
 =#
@@ -7,7 +8,7 @@ of terms by where and how they are integrated, and the per-task Ferrite values o
 """
     mixed_grid()
 
-A grid of one quadrilateral and two triangles over ``[0, 2] × [0, 1]``, with facet sets
+XXXX A grid of one quadrilateral and two triangles over ``[0, 2] × [0, 1]``, with facet sets
 `left` and `right` and a cell set `triangles`.
 """
 function mixed_grid()
@@ -31,7 +32,7 @@ end
 """
     points_of(group)
 
-Return the number of quadrature points of `group` per cell (or per facet).
+XXXX Return the number of quadrature points of `group` per cell (or per facet).
 """
 points_of(group) = Hamersley.points_per_entity(group)
 

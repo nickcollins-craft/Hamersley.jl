@@ -1,4 +1,5 @@
 #=
+YYYY
 History requirements.
 
 While a step from ``t_n`` to ``t_{n+1}`` is solved, every value is converged history (fixed
@@ -21,7 +22,7 @@ is stored at the quadrature points.
 """
     FieldHistory(field, orders)
 
-The history of a field: its degree-of-freedom vector and the vectors of its time
+XXXX The history of a field: its degree-of-freedom vector and the vectors of its time
 derivatives of the orders `orders`, at the start of the step.
 
 # Fields
@@ -37,7 +38,7 @@ end
 """
     PointHistory(vertex, orders)
 
-The history of a vertex that cannot be rebuilt from the fields' histories: its value and
+XXXX The history of a vertex that cannot be rebuilt from the fields' histories: its value and
 its time derivatives of the orders `orders`, at the start of the step, at every quadrature
 point where it is evaluated.
 
@@ -54,7 +55,7 @@ end
 """
     HistoryRequirements(fields, points)
 
-Everything a step of a problem must remember from ``t_n`` (see
+XXXX Everything a step of a problem must remember from ``t_n`` (see
 [`history_requirements`](@ref)).
 
 # Fields
@@ -71,7 +72,7 @@ end
 """
     history_requirements(problem)
 
-Return the [`HistoryRequirements`](@ref) of `problem`.
+XXXX Return the [`HistoryRequirements`](@ref) of `problem`.
 
 - Every field keeps its value at ``t_n`` (for the predictor, and to roll a step back), and
   the orders its integrator needs ([`history_levels`](@ref)).
@@ -137,7 +138,7 @@ end
 """
     require_history!(fields, points, problem, vertex, orders, integrator)
 
-Record that `vertex` is needed at the orders `orders` at the start of the step, with its
+XXXX Record that `vertex` is needed at the orders `orders` at the start of the step, with its
 rates integrated by `integrator` (`nothing` when only its value is needed): in the
 histories of its fields when they can supply it (see [`history_requirements`](@ref)), and
 at the quadrature points otherwise.
@@ -199,7 +200,7 @@ end
 """
     is_kinematic(vertex)
 
-Return `true` when `vertex` is computed from the fields by operators alone (field
+XXXX Return `true` when `vertex` is computed from the fields by operators alone (field
 operators, kinematic vertices, kinematic maps and transforms), so that its value at any
 time follows from the fields' values at that time. Laws, averages, rates, previous values
 and lagged state are not.
@@ -218,7 +219,7 @@ end
 """
     history_lines(problem, indent)
 
-Return the lines of [`explain`](@ref) that list the history of `problem`, indented by
+XXXX Return the lines of [`explain`](@ref) that list the history of `problem`, indented by
 `indent`.
 """
 function history_lines(problem::Problem, indent::String)

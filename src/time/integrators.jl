@@ -1,4 +1,5 @@
 #=
+YYYY
 Time integrators.
 
 A `Rate` vertex in a formulation is an ordinary input to the laws that consume it. What
@@ -27,7 +28,7 @@ abstract type AbstractTimeIntegrator end
 """
     QuasiStatic()
 
-No time integration: rates vanish, and so does their contribution to the tangent.
+XXXX No time integration: rates vanish, and so does their contribution to the tangent.
 """
 struct QuasiStatic <: AbstractTimeIntegrator end
 
@@ -35,7 +36,7 @@ struct QuasiStatic <: AbstractTimeIntegrator end
 """
     BackwardEuler()
 
-The backward Euler scheme, ``\\dot{x}_{n+1} = (x_{n+1} - x_n)/Δt``.
+XXXX The backward Euler scheme, ``\\dot{x}_{n+1} = (x_{n+1} - x_n)/Δt``.
 """
 struct BackwardEuler <: AbstractTimeIntegrator end
 
@@ -43,7 +44,7 @@ struct BackwardEuler <: AbstractTimeIntegrator end
 """
     Newmark(; beta, gamma)
 
-The Newmark scheme for second-order problems.
+XXXX The Newmark scheme for second-order problems.
 
 # Fields
 - `β::T`: the Newmark parameter ``β`` (``1/4`` for the average-acceleration rule).
@@ -70,7 +71,7 @@ end
 """
     rate_factor(integrator, order, Δt)
 
-Return the factor ``a = ∂x^{(k)}_{n+1} / ∂x_{n+1}`` relating the time derivative of order
+XXXX Return the factor ``a = ∂x^{(k)}_{n+1} / ∂x_{n+1}`` relating the time derivative of order
 `order` (``k = 1`` or ``2``) to the current value under `integrator` with time step `Δt`.
 
 | Integrator       | ``k = 1``          | ``k = 2``             |
@@ -120,7 +121,7 @@ end
 """
     max_order(integrator)
 
-Return the highest order of time derivative that `integrator` defines: 1 for
+XXXX Return the highest order of time derivative that `integrator` defines: 1 for
 `BackwardEuler`, 2 for `Newmark`. `QuasiStatic` defines every order a `Rate` may take,
 since its rates all vanish.
 """
@@ -132,7 +133,7 @@ max_order(::Newmark) = 2
 """
     history_levels(integrator)
 
-Return the orders of the time derivatives, at the start of the step, that `integrator`
+XXXX Return the orders of the time derivatives, at the start of the step, that `integrator`
 needs in order to integrate a quantity: none for `QuasiStatic`, the value (order 0) for
 `BackwardEuler`, and the value, rate and second rate (orders 0, 1 and 2) for `Newmark`.
 """
@@ -144,7 +145,7 @@ history_levels(::Newmark) = [0, 1, 2]
 """
     integrator_label(integrator)
 
-Return a short description of `integrator`, for messages and reports.
+XXXX Return a short description of `integrator`, for messages and reports.
 """
 integrator_label(::QuasiStatic) = "QuasiStatic()"
 integrator_label(::BackwardEuler) = "BackwardEuler()"
@@ -168,7 +169,7 @@ arithmetic is the same.
 """
     rate(integrator, order, x, levels, step)
 
-Return `(value, factor)`: the time derivative of order `order` at the end of `step` of a
+XXXX Return `(value, factor)`: the time derivative of order `order` at the end of `step` of a
 quantity whose value there is `x` and whose history is `levels`, and the factor
 ``a = ∂x^{(k)}_{n+1}/∂x_{n+1}`` (see [`rate_factor`](@ref)).
 
@@ -207,7 +208,7 @@ end
 """
     predictor!(x, integrator, levels, step)
 
-Overwrite `x` with the initial guess of the value at the end of `step` from the history
+XXXX Overwrite `x` with the initial guess of the value at the end of `step` from the history
 `levels`: the value at the start of the step for `QuasiStatic` and `BackwardEuler`, and
 for `Newmark` the motion that keeps the acceleration of the start of the step,
 ``x_n + Δt \\dot{x}_n + Δt^2 \\ddot{x}_n / 2``. The guess only decides where Newton's
@@ -233,7 +234,7 @@ end
 """
     update_history!(integrator, levels, x, step)
 
-Overwrite the history `levels` with that of the start of the next step, from the converged
+XXXX Overwrite the history `levels` with that of the start of the next step, from the converged
 value `x` at the end of `step`: the value itself, and every rate that `levels` keeps,
 computed with [`rate`](@ref) from the old history before any of it is overwritten.
 """

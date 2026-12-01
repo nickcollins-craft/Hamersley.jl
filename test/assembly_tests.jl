@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of global assembly: the residual and tangent it scatters against the element kernels
 assembled by hand, the cached pieces of the tangent against a tangent assembled in full at
 every call, the block selection on a coupled problem, and the sparsity pattern.
@@ -14,7 +15,7 @@ using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, nonzeros
 """
     RelaxingElasticity(elastic)
 
-Linear elasticity scaled by ``1/(1 + Δt)``: an affine law whose slope depends on the step
+XXXX Linear elasticity scaled by ``1/(1 + Δt)``: an affine law whose slope depends on the step
 length, as a Maxwell model's does. It keeps the default `tangent_depends_on_step = true`.
 """
 struct RelaxingElasticity{L} <: Hamersley.AbstractLaw
@@ -35,7 +36,7 @@ end
 """
     AffineCounting(elastic)
 
-Linear elasticity that counts its evaluations in its state, and declares itself affine (its
+XXXX Linear elasticity that counts its evaluations in its state, and declares itself affine (its
 slope does not depend on that state): a cached term whose law has state.
 """
 struct AffineCounting{L} <: Hamersley.AbstractLaw
@@ -57,7 +58,7 @@ end
 """
     ThermalStress(elastic, β)
 
-Small-strain thermoelasticity, ``σ = C : ε - β T I``: a law of two fields, so that the
+XXXX Small-strain thermoelasticity, ``σ = C : ε - β T I``: a law of two fields, so that the
 momentum equation depends on the temperature. It is left nonlinear by default.
 """
 struct ThermalStress{L} <: Hamersley.AbstractLaw
@@ -79,7 +80,7 @@ end
 """
     Conduction(k)
 
-Fourier conduction, ``q = -k ∇T``, written so that the heat equation pairs ``∇δT`` with
+XXXX Fourier conduction, ``q = -k ∇T``, written so that the heat equation pairs ``∇δT`` with
 ``k ∇T``. Declared affine.
 """
 struct Conduction <: Hamersley.AbstractLaw
@@ -97,7 +98,7 @@ Hamersley.constitutive_update(law::Conduction, inputs, state_n, step) =
 """
     HeatCapacity(c)
 
-The heat stored per unit reference volume, ``c \\dot T``. Declared affine.
+XXXX The heat stored per unit reference volume, ``c \\dot T``. Declared affine.
 """
 struct HeatCapacity <: Hamersley.AbstractLaw
     c::Float64
@@ -114,7 +115,7 @@ Hamersley.constitutive_update(law::HeatCapacity, inputs, state_n, step) =
 """
     global_arrays(setup, mode; kwargs...)
 
-Return the global residual and tangent of `setup` assembled by a [`GlobalAssembly`](@ref)
+XXXX Return the global residual and tangent of `setup` assembled by a [`GlobalAssembly`](@ref)
 built with `kwargs`, with the assembly.
 """
 function global_arrays(setup::KernelSetup, mode; kwargs...)
@@ -134,7 +135,7 @@ end
 """
     thermoelastic_problem(elastic; traction_on = :right)
 
-Thermoelasticity on linear elements: a momentum equation whose stress depends on the
+XXXX Thermoelasticity on linear elements: a momentum equation whose stress depends on the
 temperature, and a heat equation with conduction and a heat capacity under backward Euler,
 which does not depend on the displacement, and a traction on the facet set `traction_on`.
 """
@@ -319,6 +320,34 @@ end
         @test Matrix(cached_tangent) ≈ finite_difference_tangent(finite_setup) atol = 1e-6
     end
 
+    @testset "Parameters that vary in space, or in time" begin
+        # A modulus that varies in space alone keeps the stiffness cached; one that may
+        # change in time puts it in the variable part. Either way the arrays are those of
+        # the element kernels.
+        spatial = Constitutive(
+            elastic,
+            (ε=ε,);
+            parameters=(shear_modulus=SpatiallyVarying(X -> 1.0 + 0.5 * X[1]),),
+        )
+        ageing = Constitutive(
+            elastic,
+            (ε=ε,);
+            parameters=(shear_modulus=Prescribed((X, t) -> 1.0 + t * X[2]^2),),
+        )
+        for (binding, cached_count) in ((spatial, 1), (ageing, 0))
+            problem = elastic_problem(; test=ε, flux=output(binding, :σ))
+            setup = KernelSetup(problem, grid)
+            n = length(setup.state.iterate.solution)
+            setup.state.iterate.solution .= [0.001 * sin(j) for j in 1:n]
+            mode = Hamersley.ResidualAndTangent()
+            dense_residual, dense_tangent = assemble_dense(setup, mode)
+            residual, tangent, assembly = global_arrays(setup, mode)
+            @test length(assembly.cached) == cached_count
+            @test residual ≈ dense_residual
+            @test Matrix(tangent) ≈ dense_tangent
+        end
+    end
+
     @testset "Building a piece leaves the state alone" begin
         counting = output(Constitutive(AffineCounting(elastic), (ε=ε,)), :σ)
         problem = elastic_problem(; test=ε, flux=counting)
@@ -457,5 +486,123 @@ end
             state,
             step,
         )
+    end
+
+    @testset "Phases of a schedule" begin
+        # A traction on the right edge; then its y component taken over by an essential
+        # condition, which leaves the x component loaded; then the right edge released,
+        # and a Robin support put on the top edge.
+        pull = NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.5))
+        hold_y = EssentialBC(:u; on=:right, value=0.0, components=2)
+        support = NaturalBC(
+            :u;
+            on=:top,
+            quantity=ReferenceTraction(),
+            value=Robin(-4.0; reference=(0.1, 0.0)),
+        )
+        schedule = Schedule(
+            Phase(:pull; conditions=(pull,), until=AtTime(1.0)),
+            Phase(:hold; conditions=(hold_y,), until=AtTime(2.0)),
+            Phase(:support; conditions=(Release(:u; on=:right), support)),
+        )
+        problem = elastic_problem(; test=ε, flux=stress, schedule=schedule)
+        phase_names = (:pull, :hold, :support)
+        mode = Hamersley.ResidualAndTangent()
+
+        # At rest, the residual is the loads alone. The right edge has length 2, and the
+        # loads act on the body, so they enter with a minus sign. In the hold phase the x
+        # traction acts once (the restricted condition replaces the original, rather than
+        # adding to it), and in the support phase only the Robin load on the top acts.
+        setup = KernelSetup(problem, grid)
+        load_totals = Dict(
+            name => begin
+                residual, _, _ = global_arrays(setup, Hamersley.ResidualOnly(); phase=name)
+                (sum(residual[1:2:end]), sum(residual[2:2:end]))
+            end for name in phase_names
+        )
+        @test all(load_totals[:pull] .≈ (-2.0, -1.0))
+        @test load_totals[:hold][1] ≈ -2.0
+        @test load_totals[:hold][2] ≈ 0.0 atol = 1e-12
+        @test all(load_totals[:support] .≈ (-0.8, 0.0))
+
+        # At a moving iterate, the assembly of each phase is that of a problem with the
+        # phase's conditions alone, whether or not the affine terms are cached.
+        n = length(setup.state.iterate.solution)
+        setup.state.iterate.solution .= [0.01 * sin(j) for j in 1:n]
+        for (index, name) in enumerate(phase_names)
+            conditions = Tuple(Hamersley.phase_conditions(problem, name))
+            alone_problem =
+                elastic_problem(; test=ε, flux=stress, boundary_conditions=conditions)
+            alone = KernelSetup(alone_problem, grid)
+            alone.state.iterate.solution .= setup.state.iterate.solution
+            expected_residual, expected_tangent = assemble_dense(alone, mode)
+            for cache in (false, true)
+                residual, tangent, assembly =
+                    global_arrays(setup, mode; phase=name, cache_affine_terms=cache)
+                @test assembly.phase == index
+                @test residual ≈ expected_residual
+                @test Matrix(tangent) ≈ expected_tangent
+            end
+        end
+
+        # A Robin support narrowed to its y component is one written on y alone: its value
+        # is read on the components it was written for, and applied on those it keeps.
+        narrowing = Schedule(
+            Phase(:both; conditions=(support,), until=AtTime(1.0)),
+            Phase(:y_only; conditions=(EssentialBC(:u; on=:top, value=0.0, components=1),)),
+        )
+        narrowed = elastic_problem(; test=ε, flux=stress, schedule=narrowing)
+        written_on_y = NaturalBC(
+            :u;
+            on=:top,
+            quantity=ReferenceTraction(),
+            value=Robin(-4.0; reference=0.0),
+            components=2,
+        )
+        narrowed_setup = KernelSetup(narrowed, grid)
+        narrowed_setup.state.iterate.solution .= setup.state.iterate.solution
+        written_setup = KernelSetup(
+            elastic_problem(; test=ε, flux=stress, boundary_conditions=(written_on_y,)),
+            grid,
+        )
+        written_setup.state.iterate.solution .= setup.state.iterate.solution
+        expected_residual, expected_tangent = assemble_dense(written_setup, mode)
+        residual, tangent, _ = global_arrays(narrowed_setup, mode; phase=:y_only)
+        @test residual ≈ expected_residual
+        @test Matrix(tangent) ≈ expected_tangent
+
+        # Each phase caches the tangent of its own terms, and the labels of the boundary
+        # terms name the phases they act in.
+        cached_labels(name) = begin
+            _, _, assembly = global_arrays(setup, Hamersley.TangentOnly(); phase=name)
+            sort(assembly.cached)
+        end
+        @test cached_labels(:pull) == [
+            "momentum, natural condition on right in phase pull",
+            "momentum, term 1",
+        ]
+        @test cached_labels(:hold) == [
+            "momentum, natural condition on right in phase hold",
+            "momentum, term 1",
+        ]
+        @test cached_labels(:support) == [
+            "momentum, natural condition on top in phase support",
+            "momentum, term 1",
+        ]
+
+        # The kernels built without naming a phase are those of the first.
+        @test sum(kernel -> length(kernel.terms), setup.kernels) ==
+            sum(run -> length(run.kernel.terms), global_arrays(setup, mode)[3].runs)
+
+        # A phase that the schedule does not have is refused, with the phases listed.
+        error = try
+            global_arrays(setup, mode; phase=4)
+            nothing
+        catch caught
+            caught
+        end
+        @test error isa ArgumentError
+        @test occursin("1 (pull), 2 (hold), 3 (support)", sprint(showerror, error))
+        @test_throws ArgumentError global_arrays(setup, mode; phase=:missing)
     end
 end

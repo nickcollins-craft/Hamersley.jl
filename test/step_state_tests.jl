@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of the degree-of-freedom handler and of the state of a step: its layout by
 integration group, the read-only history, and the lifecycle of a step (begin, iterate,
 commit, roll back).

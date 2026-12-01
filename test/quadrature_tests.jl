@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of quadrature per term: the choices a term or natural condition can make, the
 translation of a degree into a Ferrite rule, the automatic degree read off the graph, the
 verification that data stored at quadrature points lives at one set of points (rule 13),
@@ -9,7 +10,7 @@ and the report given by `explain`.
 """
     exact_monomial_integral(shape, powers)
 
-Return the exact integral of ``\\prod_i ξ_i^{a_i}`` over Ferrite's reference `shape`: the
+XXXX Return the exact integral of ``\\prod_i ξ_i^{a_i}`` over Ferrite's reference `shape`: the
 unit simplex for triangles and tetrahedra, ``[-1, 1]^d`` for quadrilaterals and
 hexahedra.
 """
@@ -26,7 +27,7 @@ end
 """
     rule_is_exact(shape, degree)
 
-Return `true` when the Ferrite rule chosen for `degree` on `shape` integrates every
+XXXX Return `true` when the Ferrite rule chosen for `degree` on `shape` integrates every
 monomial of that degree exactly: of total degree at most `degree` on simplices, of degree
 at most `degree` in each direction on hypercubes.
 """
@@ -51,7 +52,7 @@ end
 """
     UnknownVertex()
 
-A vertex of a kind that has no automatic quadrature degree.
+XXXX A vertex of a kind that has no automatic quadrature degree.
 """
 struct UnknownVertex <: Hamersley.AbstractVertex end
 

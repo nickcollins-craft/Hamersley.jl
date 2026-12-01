@@ -1,4 +1,5 @@
 #=
+YYYY
 Pull-backs and push-forwards.
 
 Under finite strains a quantity measured per unit current volume or area must be pulled
@@ -22,7 +23,7 @@ formula.
 """
     PullBack(vertex; motion = nothing)
 
-The pull-back of `vertex` to the reference configuration.
+XXXX The pull-back of `vertex` to the reference configuration.
 
 # Fields
 - `vertex::N`: the vertex being pulled back.
@@ -41,7 +42,7 @@ PullBack(vertex::AbstractVertex; motion::Union{Symbol,Nothing}=nothing) =
 """
     PushForward(vertex; motion = nothing)
 
-The push-forward of `vertex` to the current configuration.
+XXXX The push-forward of `vertex` to the current configuration.
 
 # Fields
 - `vertex::N`: the vertex being pushed forward.
@@ -75,7 +76,7 @@ quantity(transform::PushForward, fields::Tuple) =
 """
     transform_motion(transform, assumption)
 
-Return the displacement field whose motion `transform` uses under `assumption`, or
+XXXX Return the displacement field whose motion `transform` uses under `assumption`, or
 `nothing` under small strains, where the transform is the identity.
 """
 transform_motion(::AbstractTransformVertex, ::SmallStrain) = nothing
@@ -120,7 +121,7 @@ subvertices(transform::AbstractTransformVertex) = (transform.vertex,)
 """
     pulled_back_measure(measure)
 
-Return the reference-configuration counterpart of `measure`. Under the total Lagrangian
+XXXX Return the reference-configuration counterpart of `measure`. Under the total Lagrangian
 approach every integral is ultimately taken over ``Ω_0`` or ``∂Ω_0``.
 """
 pulled_back_measure(measure::AbstractMeasure) = measure
@@ -131,7 +132,7 @@ pulled_back_measure(::CurrentBoundary) = ReferenceBoundary()
 """
     measure_transformation_rule(measure)
 
-Return the rule by which `measure` is mapped onto its reference counterpart:
+XXXX Return the rule by which `measure` is mapped onto its reference counterpart:
 ``\\mathrm{d}v = J \\, \\mathrm{d}v_0`` for volumes, and Nanson's formula for areas. Returns
 `nothing` for measures that are already referential.
 """
@@ -143,7 +144,7 @@ measure_transformation_rule(::CurrentBoundary) = NansonRule()
 """
     measure_fields(measure, assumption)
 
-Return a vector of the names of the fields that `measure` depends on under `assumption`.
+XXXX Return a vector of the names of the fields that `measure` depends on under `assumption`.
 
 A reference measure is fixed, so it depends on nothing. Under [`FiniteStrain`](@ref) a
 current measure is pulled back with a factor that depends on the motion (``J`` for a volume,
@@ -166,7 +167,7 @@ end
 """
     is_affine(measure, assumption)
 
-Return `true` when integrating against `measure` keeps an affine integrand affine under
+XXXX Return `true` when integrating against `measure` keeps an affine integrand affine under
 `assumption`.
 
 Under [`FiniteStrain`](@ref) a current measure is not: ``∫ δT \\, c T \\, \\mathrm{d}v =

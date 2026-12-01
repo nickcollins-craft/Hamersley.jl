@@ -1,4 +1,5 @@
 #=
+YYYY
 Generating test geometries.
 
 Generators for typical geomechanics test geometries (cylindrical triaxial specimens,
@@ -12,7 +13,7 @@ written.
 """
     cylindrical_specimen(; radius, height, element_size, order = 1)
 
-Generate a cylindrical specimen, as used in triaxial tests, of the given `radius` and
+XXXX Generate a cylindrical specimen, as used in triaxial tests, of the given `radius` and
 `height` (m), meshed with elements of characteristic size `element_size` (m) and geometric
 order `order`.
 

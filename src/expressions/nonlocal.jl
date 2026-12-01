@@ -1,4 +1,5 @@
 #=
+YYYY
 Nonlocal averages.
 
 An integral-type nonlocal model replaces a local quantity ``e`` by its weighted average
@@ -41,7 +42,7 @@ abstract type AbstractNonlocalKernel end
 """
     BellKernel(radius)
 
-The bell-shaped kernel ``α(r) = (1 - r^2/R^2)^2`` for ``r < R``, and zero beyond, of
+XXXX The bell-shaped kernel ``α(r) = (1 - r^2/R^2)^2`` for ``r < R``, and zero beyond, of
 Pijaudier-Cabot and Bažant.
 
 # Fields
@@ -67,7 +68,7 @@ end
 """
     GaussianKernel(length; cutoff = 3.0)
 
-The Gaussian kernel ``α(r) = \\exp(-r^2 / (2 ℓ^2))``, truncated at ``r = c ℓ`` so that the
+XXXX The Gaussian kernel ``α(r) = \\exp(-r^2 / (2 ℓ^2))``, truncated at ``r = c ℓ`` so that the
 neighbourhood of a point is finite.
 
 # Fields
@@ -96,7 +97,7 @@ end
 """
     interaction_radius(kernel)
 
-Return the distance beyond which `kernel` vanishes: the radius of the neighbourhood that
+XXXX Return the distance beyond which `kernel` vanishes: the radius of the neighbourhood that
 a point's average reads.
 """
 interaction_radius(kernel::BellKernel) = kernel.R
@@ -106,7 +107,7 @@ interaction_radius(kernel::GaussianKernel) = kernel.c*kernel.ℓ
 """
     kernel_value(kernel, r)
 
-Return ``α(r)`` for `kernel`.
+XXXX Return ``α(r)`` for `kernel`.
 """
 function kernel_value(kernel::BellKernel, r::Real)
     # (1 - r²/R²)² inside the radius, zero outside.
@@ -130,7 +131,7 @@ end
 """
     kernel_integral(kernel, dimension)
 
-Return ``∫ α(|x|) \\, \\mathrm{d}x`` over the whole space of dimension `dimension`: the
+XXXX Return ``∫ α(|x|) \\, \\mathrm{d}x`` over the whole space of dimension `dimension`: the
 normalisation of an average far from the boundary. For the Gaussian kernel this is the
 integral of the untruncated kernel, ``(2π)^{d/2} ℓ^d``, which the truncation at ``3ℓ``
 changes by less than about 1 % in three dimensions.
@@ -177,7 +178,7 @@ abstract type AbstractBoundaryTreatment end
 """
     Renormalised()
 
-Divide by the integral of the kernel over the part of the neighbourhood inside the body,
+XXXX Divide by the integral of the kernel over the part of the neighbourhood inside the body,
 so that the average of a constant is that constant everywhere, including near the
 boundary. This is the usual choice.
 """
@@ -187,7 +188,7 @@ struct Renormalised <: AbstractBoundaryTreatment end
 """
     Truncated()
 
-Divide by the integral of the kernel over the whole space (see [`kernel_integral`](@ref)),
+XXXX Divide by the integral of the kernel over the whole space (see [`kernel_integral`](@ref)),
 so that near the boundary the average is reduced by the part of the neighbourhood that
 lies outside the body. Eringen's integral elasticity is usually written this way.
 """
@@ -201,7 +202,7 @@ struct Truncated <: AbstractBoundaryTreatment end
 """
     NonlocalAverage(vertex; kernel, boundary = Renormalised())
 
-The nonlocal average of `vertex` with the weight function `kernel`, over the reference
+XXXX The nonlocal average of `vertex` with the weight function `kernel`, over the reference
 configuration.
 
 # Fields
@@ -251,8 +252,9 @@ subvertices(average::NonlocalAverage) = (average.vertex,)
 """
     StateOf(law, variable; quantity)
 
-The internal state variable `variable` of the law called `law`, as it stood at the
-*previous* global iteration, tagged `quantity`.
+XXXX The internal state variable `variable` of the law of the binding called `law` (see
+[`binding_name`](@ref): the law's own name, unless the binding was given another), as it
+stood at the *previous* global iteration, tagged `quantity`.
 
 This is how an integral-type model averages a quantity that its own local update produces,
 as nonlocal plasticity averages its plastic strain: the yield function at a point reads
@@ -264,17 +266,20 @@ graph acyclic within an iteration, so the vertex reads stored data rather than t
 current output, and it depends on no field of the current iterate (the law's own
 dependence on its inputs carries the coupling).
 
-The law is named rather than given as a binding, because the binding's inputs, which
-contain the average, must exist before the binding does. The formulation verification
-resolves the name, and checks that the law declares the variable with this tag (see
-[`law_state`](@ref)), that it carries internal state, and that the vertex is averaged.
+The binding is named rather than given, because its inputs, which contain the average,
+must exist before it does. When two bindings use the same law (nonlocal plasticity with
+different parameters in two regions, say), each is given a name of its own,
+`Constitutive(…; name = :clay)`, and `StateOf(:clay, :κ; …)` refers to it. The formulation
+verification resolves the name, and checks that the law declares the variable with this
+tag (see [`law_state`](@ref)), that it carries internal state, and that the vertex is
+averaged.
 
 The implicit-gradient form, with the nonlocal plastic strain as a field of its own,
 needs none of this: the field breaks the cycle, and Newton's method solves the coupling
 with a consistent tangent.
 
 # Fields
-- `law::Symbol`: the name of the law (see [`law_name`](@ref)).
+- `law::Symbol`: the name of the binding (see [`binding_name`](@ref)).
 - `variable::Symbol`: the name of the state variable.
 - `quantity::Q`: the quantity tag of the state variable.
 """

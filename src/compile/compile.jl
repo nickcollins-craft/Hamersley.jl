@@ -1,4 +1,5 @@
 #=
+YYYY
 Compilation.
 
 The formulation layer is deliberately not type-stable: it is small, it is built once, and
@@ -33,7 +34,7 @@ struct CompiledProblem end
 """
     compile(problem, grid)
 
-Compile `problem` against `grid`.
+XXXX Compile `problem` against `grid`.
 
 We first verify the formulation of the problem (throwing on any issue) and check that the grid provides every
 set the problem names; both checks are implemented. Building the kernels is not yet.

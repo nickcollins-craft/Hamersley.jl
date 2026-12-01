@@ -1,7 +1,7 @@
 # Architecture
 
 This page records how Hamersley is organised, and tries to give some explanation as to _why_
-it is organised that way.
+it is organised that way. What remains to be built is listed in `TODO.md`.
 
 Hamersley is a finite element framework for higher-order and multiphysics solid mechanics,
 built on [Ferrite](https://ferrite-fem.github.io/Ferrite.jl/stable/). It is designed to be
@@ -92,6 +92,41 @@ on that field inside the varied vertex: here `∇δu` leaves the displacement's 
 while `-E ⋅ δω` leaves no trace of the micro-rotation. A kinematic map is stateless, which
 is what distinguishes it from a constitutive law, and why it may appear on the test side.
 
+### Materials that vary through the body
+
+Different materials in different parts of the body are different terms restricted to cell
+sets (`Term(…; on = :steel)`, `Term(…; on = :rubber)`), each with its own binding. Terms
+with the same rule share an integration group and its points, and each class of cells
+lowers only the laws its own terms read, so a law is never evaluated where it does not
+act. A law's internal state is stored only at the points of the cells its own terms cover,
+with a layout of its own (`StepState.state_points`), and the kernel finds a law's slot by
+the point's cell. Two bindings of the same law (steel and aluminium, both linear elastic)
+are told apart by name, `Constitutive(…; name = :steel)`, which is how messages and a
+lagged `StateOf` refer to them. Against the grid, a cell that no volume term of an
+equation covers is an error (its rows would be empty), and materials given on overlapping
+cell sets are a warning, since a composite is written the same way.
+
+A material parameter that varies continuously (a graded modulus, a density that increases
+with depth) is given on the binding, not in the law:
+`Constitutive(law, inputs; parameters = (shear_modulus = SpatiallyVarying(X -> …),))`. A law
+declares which of its parameters may vary (`law_parameters`), under ASCII names, and holds
+plain values, so its update still reads like the paper. At each point the kernel evaluates
+the prescriptions at the reference position, at the end of the step, and calls
+`constitutive_update` with a copy of the law holding those values (`with_parameters`), of
+the same type so that the kernel stays type-stable. A parameter does not depend on the
+unknowns, so it is never differentiated and changes neither the linearity nor the sparsity
+of the problem. A parameter that may change in time (a `Prescribed` function of `(X, t)`, a
+table) does change the tangent between steps, so a term reading one is not cached; one
+given as `SpatiallyVarying` is. The automatic quadrature counts a parameter given as a
+function of position as degree 1, added to the degree of the law's inputs.
+
+The initial state of a law varies through the body the same way:
+`Constitutive(law, inputs; initial_state = (κ = SpatiallyVarying(X -> …),))` names some of
+the variables of the law's own `initial_state`, and each is evaluated at the reference
+position of every point when the `StepState` is built, converted to the type of the law's
+own value so that every point holds the same type. The variables not named keep the law's
+values.
+
 ## Linearisation
 
 - **Linearisation needs to pass through the whole graph, not only the constitutive laws.**
@@ -150,17 +185,17 @@ The traces of each field are derived from the operators acting on its test funct
 volume terms: a gradient leaves the value, a second gradient leaves the value, the normal
 gradient and edge values, and a divergence leaves the normal component. Natural conditions
 infer their trace from the quantity they prescribe. Whether an essential condition can be
-imposed strongly follows from Ferrite's conformity of the interpolation. The current
-implementation only supports Lagrangian elements, which support a strong imposition, but
-this is not the case for every element available in Ferrite.
+imposed strongly follows from Ferrite's conformity of the interpolation. Lagrange
+elements, the only family admitted so far, support a strong imposition, but this is not
+the case for every element available in Ferrite.
 
 Unspecified traces default to homogeneous natural conditions (that can be thought of as
 analogous to "if a boundary doesn't specify a traction or a displacement, it experiences a
 zero traction"). `explain(problem)` reports the status of every trace on every named
 boundary, and `strict_boundaries = true` turns the default non-standard trace into a
 formulation verification error, so that explicitly accounting for every boundary can be
-imposed if need be. Formulation templates (for example a future second-gradient template
-discretised micromorphically) translate continuum boundary conditions onto the discretised
+imposed if need be. Formulation templates (a second-gradient continuum discretised
+micromorphically, say) translate continuum boundary conditions onto the discretised
 fields. A translation maps the field, the trace and the selection of components
 (`translate_condition`), because it may change which part of a trace is meant: the normal
 gradient `∂u/∂n` of a second-gradient continuum is carried by an auxiliary gradient field
@@ -190,15 +225,15 @@ operators applied to it (`supports_operator`): a gradient needs `H^1`, a diverge
 volume term on `C^0` Lagrange elements is therefore reported: the normal gradient jumps
 across faces, so the term is not consistent, and on first-order simplices it vanishes. Such
 continua are written in mixed (micromorphic) form, with an auxiliary gradient field
-`ψ ≈ ∇u`, until `C^0` interior-penalty terms (which need interface terms) exist. The
-constraint `ψ = ∇u` then holds only as well as the coupling enforces it: to the order of
+`ψ ≈ ∇u`; `C^0` interior-penalty terms, which need interface terms, are the alternative.
+The constraint `ψ = ∇u` then holds only as well as the coupling enforces it: to the order of
 the inverse coupling modulus when it is energetic (a relative strain `ψ - ∇u` in the
 energy), and weakly when it is imposed by a multiplier field. (This is not the "relaxed
 micromorphic" model of Neff and co-workers, whose micro-distortion enters only through its
 Curl and lives in `H(curl)`.)
 
-Element-local fields (discontinuous pressures or stresses) are part of the structure for
-static condensation, which is not yet implemented.
+Element-local fields (discontinuous pressures or stresses) are part of the structure so
+that they can be statically condensed.
 
 ## Nonlocal models
 
@@ -272,13 +307,7 @@ tag, and a law that carries state, and it must be beneath an average, where alon
 means anything. The grid check reports an interaction radius no larger than the largest
 cell.
 
-Implemented: the averaging vertex, kernels and boundary treatments, lagged state, the
-verification and grid checks, neighbour lists, averaging, interacting cells, the pass
-structure, the tangent choice and the lag tolerance. Still to come with the runtime:
-storing the averaged inputs between passes, reading the previous iteration's state in the
-first pass, the nonlocal blocks of the tangent and of the sparsity pattern, the
-convergence test on the lagged state, and neighbour lists across the partitions of a
-parallel run. Fully nonlocal theories without derivatives (peridynamics) and fractional
+Fully nonlocal theories without derivatives (peridynamics) and fractional
 operators are not weak forms in Hamersley's sense, and are out of scope.
 
 ## Linear problems
@@ -305,5 +334,5 @@ at the solution whenever any constitutive law carries internal state.
 - Gmsh and FerriteGmsh are ordinary dependencies, used only by the `Meshing` submodule,
   whose sole output is a `Ferrite.Grid` with named sets. Meshes from anywhere else are just
   as good.
-- NonlinearSolve is not a dependency. Material-point solves go through `solve_local`; the
-  choice of solver behind it will be made when plasticity models are written.
+- NonlinearSolve is not a dependency. Material-point solves go through `solve_local`,
+  which hides the choice of local solver from the material library.

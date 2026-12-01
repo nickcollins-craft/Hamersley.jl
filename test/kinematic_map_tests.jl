@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of kinematic maps built from several fields, of their partial variations in the
 equations of each field, of the traces those variations leave, and of writing a weak form
 once and splitting it by test field. Small-strain Cosserat elasticity and a micromorphic
@@ -18,7 +19,7 @@ Hamersley.is_conjugate_pair(::RelativeStrainTensor, ::RelativeStress) = true
 """
     cosserat_strain(values)
 
-The small-strain Cosserat strain ``ε_{ij} = u_{j,i} + e_{ijk} ω_k`` (its value is not
+XXXX The small-strain Cosserat strain ``ε_{ij} = u_{j,i} + e_{ijk} ω_k`` (its value is not
 needed by these tests, which only check the structure).
 """
 cosserat_strain(values) = values.G
@@ -27,7 +28,7 @@ cosserat_strain(values) = values.G
 """
     small_strain_cosserat(; affine = true)
 
-Small-strain Cosserat elasticity, written once as a virtual work and split into the
+XXXX Small-strain Cosserat elasticity, written once as a virtual work and split into the
 momentum and moment equations.
 """
 function small_strain_cosserat(; affine=true)
@@ -226,7 +227,7 @@ end
 """
     AuxiliaryGradientTemplate()
 
-A template for a second-gradient continuum discretised with an auxiliary gradient field
+XXXX A template for a second-gradient continuum discretised with an auxiliary gradient field
 ``ψ ≈ ∇u``: the normal gradient of ``u`` is carried by ``ψ`` contracted with the normal.
 """
 struct AuxiliaryGradientTemplate <: Hamersley.AbstractFormulationTemplate end
@@ -247,7 +248,7 @@ end
 """
     micromorphic_second_gradient(conditions; template = AuxiliaryGradientTemplate())
 
-A second-gradient continuum in micromorphic form, with an auxiliary gradient field ``ψ``
+XXXX A second-gradient continuum in micromorphic form, with an auxiliary gradient field ``ψ``
 coupled energetically to ``∇u``: the relative strain ``ψ - ∇u`` and the gradient of ``ψ``,
 written once and split by test field.
 """

@@ -1,4 +1,5 @@
 #=
+YYYY
 Equations.
 
 An equation is the set of weak terms tested by one field. A multiphysics problem has one
@@ -10,7 +11,7 @@ equation per test field: balance of momentum tested by ``δu``, balance of energ
 """
     Equation(name, test_field, terms...)
 
-A weak equation: the sum of `terms`, tested by the field `test_field`, set to zero.
+XXXX A weak equation: the sum of `terms`, tested by the field `test_field`, set to zero.
 
 # Fields
 - `name::Symbol`: a name for the equation (for example `:momentum`).
@@ -38,7 +39,7 @@ equation_terms(equation::Equation) = equation.terms
 """
     split_by_test_field(terms...; names)
 
-Return the equations of a weak form written once, as a virtual work: each term is added to
+XXXX Return the equations of a weak form written once, as a virtual work: each term is added to
 the equation of every field its test side depends on, where it stands for the partial
 variation with respect to that field. A Cosserat continuum, for example, is
 

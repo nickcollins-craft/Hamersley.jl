@@ -1,4 +1,5 @@
 #=
+YYYY
 Build script for the Hamersley documentation.
 
 Documenter renders the pages in `docs/src` (and the docstrings they reference), runs the
@@ -24,11 +25,7 @@ makedocs(;
     ),
     pages = [
         "Home" => "index.md",
-        "Architecture" => "architecture.md",
-        "Boundary conditions (design)" => "boundary_conditions.md",
-        "Time integration (design)" => "time_integration.md",
-        "Quadrature and assembly (design)" => "quadrature_and_assembly.md",
-    ],
+        ],
 )
 
 # We deploy only from the main branch.

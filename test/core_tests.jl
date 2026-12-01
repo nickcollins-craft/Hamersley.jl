@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of the core vocabulary: kinematic assumptions, configuration collapse, the
 pull-back tables and the conjugacy table.
 =#

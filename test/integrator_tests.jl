@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of the time integrators: the rate factors they supply to the linearisation, their
 assignment to fields, and the verification of every rate against them (rule 12).
 =#
@@ -7,7 +8,7 @@ assignment to fields, and the verification of every rate against them (rule 12).
 """
     time_integration_messages(problem)
 
-Return the messages of rule 12 alone for `problem`.
+XXXX Return the messages of rule 12 alone for `problem`.
 """
 time_integration_messages(problem) = Hamersley.verification_time_integration(problem)
 

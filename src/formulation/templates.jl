@@ -1,4 +1,5 @@
 #=
+YYYY
 Formulation templates.
 
 Some formulations are discretised differently from how users think about them. A
@@ -23,7 +24,7 @@ abstract type AbstractFormulationTemplate end
 """
     NoTemplate()
 
-The default: boundary conditions are written directly on the discretised fields.
+XXXX The default: boundary conditions are written directly on the discretised fields.
 """
 struct NoTemplate <: AbstractFormulationTemplate end
 
@@ -31,7 +32,7 @@ struct NoTemplate <: AbstractFormulationTemplate end
 """
     translate_trace(template, field, trace)
 
-Map a boundary condition written in terms of the continuum theory (on `field`, trace
+XXXX Map a boundary condition written in terms of the continuum theory (on `field`, trace
 `trace`) onto the discretised formulation. Returns a tuple `(field, trace)`; the default
 is the identity.
 """
@@ -42,7 +43,7 @@ translate_trace(::AbstractFormulationTemplate, field::Symbol, trace::AbstractTra
 """
     translate_condition(template, field, trace, selection)
 
-Map a boundary condition on the components `selection` of `trace` of `field`, written in
+XXXX Map a boundary condition on the components `selection` of `trace` of `field`, written in
 terms of the continuum theory, onto the discretised formulation, returning a tuple
 `(field, trace, selection)`. The default translates the field and trace with
 [`translate_trace`](@ref) and keeps the selection.

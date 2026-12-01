@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of boundary conditions: regions and component selections, value prescriptions,
 the boundary terms that natural conditions (Robin values included) become, the conflict
 rule, schedules of phases, and conditions on several regions.
@@ -8,7 +9,7 @@ rule, schedules of phases, and conditions on several regions.
 """
     TwoRegionTie(field, regions, components)
 
-A stand-in for a future periodic pair: an essential condition on two regions at once,
+XXXX A stand-in for a future periodic pair: an essential condition on two regions at once,
 used to check that claims, conflicts, inheritance and releases treat such conditions as
 a whole.
 """
@@ -37,7 +38,7 @@ Hamersley.with_components(bc::TwoRegionTie, components) =
 """
     with_conditions(base, conditions; kinematics = base.kinematics, strict = false)
 
-Return `base` with its boundary conditions replaced by `conditions`.
+XXXX Return `base` with its boundary conditions replaced by `conditions`.
 """
 function with_conditions(base, conditions; kinematics=base.kinematics, strict=false)
     problem = Problem(;
@@ -54,7 +55,7 @@ end
 """
     with_schedule(base, schedule)
 
-Return `base` with its boundary conditions replaced by `schedule`.
+XXXX Return `base` with its boundary conditions replaced by `schedule`.
 """
 function with_schedule(base, schedule)
     problem = Problem(;

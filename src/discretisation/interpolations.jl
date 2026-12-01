@@ -1,4 +1,5 @@
 #=
+YYYY
 Interpolations.
 
 Fields declare a Ferrite interpolation family and an order. This file holds the single
@@ -31,7 +32,7 @@ const SUPPORTED_FAMILIES = (Ferrite.Lagrange,)
 """
     is_supported_family(spec)
 
-Return `true` when the interpolation family of `spec` is supported. This is the only
+XXXX Return `true` when the interpolation family of `spec` is supported. This is the only
 place that decides it.
 """
 is_supported_family(::FamilySpec) = false
@@ -41,7 +42,7 @@ is_supported_family(::FamilySpec{Ferrite.Lagrange}) = true
 """
     supported_family_names()
 
-Return the names of the supported families, for error messages.
+XXXX Return the names of the supported families, for error messages.
 """
 supported_family_names() = join(string.(nameof.(SUPPORTED_FAMILIES)), ", ")
 
@@ -49,7 +50,7 @@ supported_family_names() = join(string.(nameof.(SUPPORTED_FAMILIES)), ", ")
 """
     unsupported_family_message(field)
 
-Return the message reporting that the family of `field` is not supported, listing the
+XXXX Return the message reporting that the family of `field` is not supported, listing the
 families that are. The formulation verification and [`check_supported_family`](@ref) share it, so that the
 two always say the same thing.
 """
@@ -65,7 +66,7 @@ end
 """
     check_supported_family(field)
 
-Throw an `ArgumentError` naming `field`, its family and the supported families if the
+XXXX Throw an `ArgumentError` naming `field`, its family and the supported families if the
 family of `field` is not supported.
 """
 function check_supported_family(field::Field)
@@ -100,7 +101,7 @@ const REPRESENTATIVE_REFERENCE_SHAPES = (
 """
     family_conformity(spec)
 
-Return Ferrite's conformity (for example `Ferrite.H1Conformity()`) of the family of
+XXXX Return Ferrite's conformity (for example `Ferrite.H1Conformity()`) of the family of
 `spec`.
 """
 function family_conformity(spec::FamilySpec)
@@ -132,7 +133,7 @@ end
 """
     supports_operator(conformity, vertex)
 
-Return `true` when an interpolation with Ferrite conformity `conformity` is regular enough
+XXXX Return `true` when an interpolation with Ferrite conformity `conformity` is regular enough
 for the operator or kinematic vertex `vertex` to be applied to it in a conforming
 discretisation.
 
@@ -157,7 +158,7 @@ supports_operator(conformity, ::SecondGradient) = false
 """
     operator_description(vertex)
 
-Return a description of what `vertex` takes of its field, for messages.
+XXXX Return a description of what `vertex` takes of its field, for messages.
 """
 operator_description(::AbstractVertex) = "derivative"
 operator_description(::ReferenceGradient) = "gradient"
@@ -173,7 +174,7 @@ operator_description(::SecondGradient) = "second gradient"
 """
     resolve_interpolation(field, reference_shape, dimension)
 
-Return the concrete Ferrite interpolation of `field` on cells of `reference_shape` in a
+XXXX Return the concrete Ferrite interpolation of `field` on cells of `reference_shape` in a
 mesh of spatial dimension `dimension`.
 
 The family is resolved against the reference shape here, per subdomain, because Ferrite
@@ -217,7 +218,7 @@ end
 """
     vectorise(shape, interpolation, dimension)
 
-Adapt `interpolation` to a field of shape `shape`: scalar interpolations are vectorised
+XXXX Adapt `interpolation` to a field of shape `shape`: scalar interpolations are vectorised
 for vector fields (``\\mathrm{ip}^d``), vector interpolations are kept as they are.
 """
 vectorise(::ScalarField, interpolation::Ferrite.ScalarInterpolation, ::Integer) =

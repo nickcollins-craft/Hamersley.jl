@@ -1,4 +1,5 @@
 #=
+YYYY
 Schedules.
 
 Boundary conditions may change during an analysis: a face loaded by a traction until some
@@ -31,7 +32,7 @@ abstract type AbstractTrigger end
 """
     AtTime(time)
 
-End the phase at the time `time`. The step controller shortens the last step of the phase
+XXXX End the phase at the time `time`. The step controller shortens the last step of the phase
 so that it lands exactly on it.
 
 # Fields
@@ -45,7 +46,7 @@ end
 """
     Never()
 
-The phase never ends: it is the last one, and runs to the end of the analysis.
+XXXX The phase never ends: it is the last one, and runs to the end of the analysis.
 """
 struct Never <: AbstractTrigger end
 
@@ -57,7 +58,7 @@ struct Never <: AbstractTrigger end
 """
     Release(field; on, trace = ValueTrace(), components = nothing)
 
-Return the trace `trace` of `field` on the region `on` (or some of its components) to the
+XXXX Return the trace `trace` of `field` on the region `on` (or some of its components) to the
 homogeneous natural default, removing whatever condition a phase inherited there.
 
 # Fields
@@ -94,7 +95,7 @@ bc_components(release::Release) = release.components
 """
     Phase(name; conditions = (), until = Never())
 
-A phase of an analysis: the boundary conditions that change at its start (new conditions
+XXXX A phase of an analysis: the boundary conditions that change at its start (new conditions
 and [`Release`](@ref)s) and the trigger that ends it.
 
 # Fields
@@ -118,7 +119,7 @@ phase_name(phase::Phase) = phase.name
 """
     Schedule(phases...)
 
-A sequence of [`Phase`](@ref)s.
+XXXX A sequence of [`Phase`](@ref)s.
 
 # Fields
 - `phases::Ps`: the phases, in order.
@@ -134,7 +135,7 @@ Schedule(phases::Phase...) = Schedule(phases)
 """
     single_phase_schedule(conditions)
 
-Return the schedule of a problem given a plain tuple of boundary conditions: one phase,
+XXXX Return the schedule of a problem given a plain tuple of boundary conditions: one phase,
 called `default`, that never ends.
 """
 single_phase_schedule(conditions::Tuple) = Schedule(Phase(:default; conditions=conditions))
@@ -147,7 +148,7 @@ single_phase_schedule(conditions::Tuple) = Schedule(Phase(:default; conditions=c
 """
     shares_key(a, b)
 
-Return `true` when the conditions (or releases) `a` and `b` act on the same field and trace
+XXXX Return `true` when the conditions (or releases) `a` and `b` act on the same field and trace
 on a common region, so that they compete for the same components. A condition on several
 regions (a periodic pair) shares a key with anything on any of them, and is restricted on
 all of them together, since it cannot hold on one alone.
@@ -163,7 +164,7 @@ end
 """
     restrict_inherited(inherited, entry)
 
-Return the conditions of `inherited` with the components of `entry` (a new condition or a
+XXXX Return the conditions of `inherited` with the components of `entry` (a new condition or a
 release on the same key) taken away; a condition left with no components is dropped. The
 second return value says whether `entry` replaced or released anything.
 """
@@ -191,7 +192,7 @@ end
 """
     resolved_phases(schedule)
 
-Return, for every phase of `schedule`, the vector of boundary conditions that apply in it
+XXXX Return, for every phase of `schedule`, the vector of boundary conditions that apply in it
 once inheritance, replacement and releases are taken into account.
 """
 function resolved_phases(schedule::Schedule)
@@ -219,7 +220,7 @@ end
 """
     ineffective_releases(schedule)
 
-Return, as `(phase, release)` pairs, every release that removes nothing it inherited
+XXXX Return, as `(phase, release)` pairs, every release that removes nothing it inherited
 (usually a mistyped region or field).
 """
 function ineffective_releases(schedule::Schedule)

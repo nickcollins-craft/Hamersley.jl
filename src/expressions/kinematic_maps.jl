@@ -1,4 +1,5 @@
 #=
+YYYY
 Kinematic maps.
 
 Many formulations measure deformation by a quantity built from several fields at once:
@@ -24,7 +25,7 @@ reports a constitutive output beneath it.
 """
     KinematicMap(map; inputs, quantity, affine = false, name = default_map_name(map))
 
-The kinematic quantity `map(values)`, where `values` is a named tuple holding the value of
+XXXX The kinematic quantity `map(values)`, where `values` is a named tuple holding the value of
 each vertex of `inputs`, tagged `quantity`.
 
 # Fields
@@ -92,7 +93,7 @@ end
 """
     default_map_name(map)
 
-Return the name of the function `map`, or `:kinematic_map` for a callable that has none.
+XXXX Return the name of the function `map`, or `:kinematic_map` for a callable that has none.
 """
 default_map_name(map::Function) = Symbol(nameof(map))
 default_map_name(map) = :kinematic_map

@@ -1,4 +1,5 @@
 #=
+YYYY
 Quadrature choices.
 
 Quadrature belongs to a term, not to a cell: a mass term and a stiffness term on the same
@@ -23,7 +24,7 @@ abstract type AbstractQuadratureChoice end
 """
     AutomaticQuadrature()
 
-Integrate a term at the degree of its integrand, read off the graph (see
+XXXX Integrate a term at the degree of its integrand, read off the graph (see
 [`automatic_degree`](@ref)). This is the default.
 """
 struct AutomaticQuadrature <: AbstractQuadratureChoice end
@@ -32,7 +33,7 @@ struct AutomaticQuadrature <: AbstractQuadratureChoice end
 """
     QuadratureDegree(degree)
 
-Integrate a term with the rule of each reference shape that is exact for polynomials of
+XXXX Integrate a term with the rule of each reference shape that is exact for polynomials of
 degree `degree` (total degree on simplices, degree per direction on hypercubes). A degree
 below the automatic one is reduced integration, which is honoured as given.
 
@@ -54,7 +55,7 @@ end
 """
     quadrature_choice(choice)
 
-Return `choice` as an [`AbstractQuadratureChoice`](@ref): an integer is shorthand for a
+XXXX Return `choice` as an [`AbstractQuadratureChoice`](@ref): an integer is shorthand for a
 [`QuadratureDegree`](@ref), as plain numbers are for `Constant` values.
 """
 quadrature_choice(choice::AbstractQuadratureChoice) = choice
@@ -73,7 +74,7 @@ end
 """
     quadrature_label(choice)
 
-Return a short description of `choice`, for messages and reports.
+XXXX Return a short description of `choice`, for messages and reports.
 """
 quadrature_label(::AutomaticQuadrature) = "automatic"
 quadrature_label(choice::QuadratureDegree) = "degree $(choice.degree)"

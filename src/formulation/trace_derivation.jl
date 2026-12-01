@@ -1,4 +1,5 @@
 #=
+YYYY
 Derivation of boundary traces from the weak form.
 
 Integrating a weak form by parts leaves one boundary term per trace of the test function,
@@ -31,7 +32,7 @@ under a divergence.
 """
     operator_traces(operator)
 
-Return the boundary traces left by integrating by parts a test function under the field
+XXXX Return the boundary traces left by integrating by parts a test function under the field
 operator `operator`.
 """
 operator_traces(::AbstractFieldOperator) = ()
@@ -43,7 +44,7 @@ operator_traces(::SecondGradient) = (ValueTrace(), NormalGradientTrace(), EdgeVa
 """
     boundary_traces(vertex, field)
 
-Return the boundary traces of `field` left by integrating by parts a volume term whose test
+XXXX Return the boundary traces of `field` left by integrating by parts a volume term whose test
 side is the partial variation of `vertex` with respect to `field`: the traces of the
 operators acting on `field` inside `vertex`.
 """
@@ -75,7 +76,7 @@ end
 """
     derived_traces(problem, field)
 
-Return the boundary traces of the field called `field`, derived from the operators that
+XXXX Return the boundary traces of the field called `field`, derived from the operators that
 act on its test function in the volume terms of `problem`.
 """
 function derived_traces(problem::Problem, field::Symbol)
@@ -107,7 +108,7 @@ abstract type AbstractTraceStatus end
 """
     PrescribedTrace()
 
-The trace is prescribed by an essential boundary condition.
+XXXX The trace is prescribed by an essential boundary condition.
 """
 struct PrescribedTrace <: AbstractTraceStatus end
 
@@ -115,7 +116,7 @@ struct PrescribedTrace <: AbstractTraceStatus end
 """
     LoadedTrace()
 
-The conjugate boundary quantity is prescribed by a natural boundary condition.
+XXXX The conjugate boundary quantity is prescribed by a natural boundary condition.
 """
 struct LoadedTrace <: AbstractTraceStatus end
 
@@ -123,7 +124,7 @@ struct LoadedTrace <: AbstractTraceStatus end
 """
     TermLoadedTrace()
 
-The trace is loaded by a boundary term written in an equation (a radiating face, say).
+XXXX The trace is loaded by a boundary term written in an equation (a radiating face, say).
 """
 struct TermLoadedTrace <: AbstractTraceStatus end
 
@@ -131,7 +132,7 @@ struct TermLoadedTrace <: AbstractTraceStatus end
 """
     DefaultedToZero()
 
-Nothing is prescribed, so the homogeneous natural condition applies (zero traction, zero
+XXXX Nothing is prescribed, so the homogeneous natural condition applies (zero traction, zero
 double force, …).
 """
 struct DefaultedToZero <: AbstractTraceStatus end
@@ -140,7 +141,7 @@ struct DefaultedToZero <: AbstractTraceStatus end
 """
     status_label(status)
 
-Return the word that reports print for `status`.
+XXXX Return the word that reports print for `status`.
 """
 status_label(::PrescribedTrace) = "Prescribed"
 status_label(::LoadedTrace) = "Loaded"
@@ -151,7 +152,7 @@ status_label(::DefaultedToZero) = "DefaultedToZero"
 """
     BoundaryTraceStatus(region, field, trace, components, status)
 
-The status of some components of one derived trace of one field on one region.
+XXXX The status of some components of one derived trace of one field on one region.
 
 # Fields
 - `region::R`: the [`AbstractRegion`](@ref).
@@ -178,7 +179,7 @@ end
 """
     condition_status(bc)
 
-Return the status that `bc` gives the trace it acts on, which follows from its category:
+XXXX Return the status that `bc` gives the trace it acts on, which follows from its category:
 an essential condition prescribes it, a natural condition loads it.
 """
 condition_status(::AbstractEssentialCondition) = PrescribedTrace()
@@ -188,7 +189,7 @@ condition_status(::AbstractNaturalCondition) = LoadedTrace()
 """
     TraceClaim(region, field, trace, components, status, source)
 
-One claim on some components of a trace on a region, by a boundary condition or by a
+XXXX One claim on some components of a trace on a region, by a boundary condition or by a
 boundary term written in an equation, after the template's translation. Trace statuses
 and the conflict rule are both built from these.
 
@@ -213,7 +214,7 @@ end
 """
     trace_claims(problem, conditions)
 
-Return the claims that `conditions` and the boundary terms written in the equations of
+XXXX Return the claims that `conditions` and the boundary terms written in the equations of
 `problem` make on the traces of the discretised fields. Discrete conditions (a pinned
 vertex, say) make no claim on any trace of the weak form, but with
 `include_discrete = true` they are included, so that two conditions on the same points can
@@ -253,7 +254,7 @@ end
 """
     condition_claims(problem, bc)
 
-Return the claims that `bc` makes, one per region it acts on (a periodic pair will claim
+XXXX Return the claims that `bc` makes, one per region it acts on (a periodic pair will claim
 its mirror and its image), on its translated trace and components.
 """
 function condition_claims(problem::Problem, bc::AbstractBoundaryCondition)
@@ -269,7 +270,7 @@ end
 """
     whole_boundary_term_fields(problem)
 
-Return the fields whose value trace is loaded on every boundary by a boundary term that is
+XXXX Return the fields whose value trace is loaded on every boundary by a boundary term that is
 not restricted to a facet set.
 """
 function whole_boundary_term_fields(problem::Problem)
@@ -288,7 +289,7 @@ end
 """
     boundary_status(problem, phase = 1)
 
-Return the status of every derived trace of every field on every facet or edge region
+XXXX Return the status of every derived trace of every field on every facet or edge region
 that `problem` names (in a condition of the phase, or as the domain of a boundary term),
 component by component, in the phase `phase` (a name or a position).
 
@@ -325,7 +326,7 @@ end
 """
     trace_statuses(claims, everywhere, region, field, trace)
 
-Return the statuses of `trace` of `field` on `region`: one per claim on it, and one for the
+XXXX Return the statuses of `trace` of `field` on `region`: one per claim on it, and one for the
 components that no claim covers, which default to zero (unless a boundary term on the
 whole boundary loads the value trace of `field`).
 """

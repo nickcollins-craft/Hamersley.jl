@@ -1,4 +1,5 @@
 #=
+YYYY
 Kinematic assumptions.
 
 A Hamersley problem declares, once and explicitly, whether it is posed under small
@@ -26,7 +27,7 @@ abstract type AbstractKinematicAssumption end
 """
     SmallStrain()
 
-The small-strain (geometrically linear) assumption. The reference and current
+XXXX The small-strain (geometrically linear) assumption. The reference and current
 configurations are identified, every pull-back and push-forward is the identity, and the
 infinitesimal strain ``ε = \\operatorname{sym}(∇u)`` is work-conjugate to the Cauchy stress
 ``σ``.
@@ -37,7 +38,7 @@ struct SmallStrain <: AbstractKinematicAssumption end
 """
     FiniteStrain(; motion)
 
-The finite-strain (geometrically nonlinear) assumption, solved in a total Lagrangian
+XXXX The finite-strain (geometrically nonlinear) assumption, solved in a total Lagrangian
 manner.
 
 # Fields
@@ -55,7 +56,7 @@ FiniteStrain(; motion::Symbol) = FiniteStrain(motion)
 """
     motion_field(assumption)
 
-Return the name of the field that defines the motion, or `nothing` under small strains
+XXXX Return the name of the field that defines the motion, or `nothing` under small strains
 (where the motion does not enter any pull-back).
 """
 motion_field(::SmallStrain) = nothing
@@ -65,7 +66,7 @@ motion_field(assumption::FiniteStrain) = assumption.motion
 """
     effective_configuration(assumption, configuration_value)
 
-Return the configuration that `configuration_value` is equivalent to under `assumption`.
+XXXX Return the configuration that `configuration_value` is equivalent to under `assumption`.
 
 Under [`SmallStrain`](@ref) every configuration except
 [`ConfigurationIndependent`](@ref) collapses onto the reference configuration (because
@@ -91,7 +92,7 @@ end
 """
     same_configuration(assumption, a, b)
 
-Return `true` when `a` and `b` (configurations, measures or quantity tags) belong to the
+XXXX Return `true` when `a` and `b` (configurations, measures or quantity tags) belong to the
 same configuration once `assumption` has been taken into account.
 """
 function same_configuration(assumption::AbstractKinematicAssumption, a, b)

@@ -1,4 +1,5 @@
 #=
+YYYY
 Evaluation at a quadrature point, through typed nodes.
 
 An element kernel integrates each of its terms, ``∫ δ(\text{test}) : \text{flux}``, point
@@ -45,7 +46,7 @@ const FieldLevelOperator =
 """
     Zero()
 
-A variation that is structurally zero. Its type is what removes an empty block of the
+XXXX A variation that is structurally zero. Its type is what removes an empty block of the
 tangent when a kernel is compiled; its arithmetic absorbs it into sums and products.
 """
 struct Zero end
@@ -64,7 +65,7 @@ Base.:*(::Number, ::Zero) = Zero()
     ValueOperator(), GradientOperator(), DivergenceOperator(),
     SymmetricGradientOperator(), DeformationGradientOperator()
 
-The operators a field-level vertex applies to its field, as singletons that a typed node
+XXXX The operators a field-level vertex applies to its field, as singletons that a typed node
 carries in its type.
 """
 struct ValueOperator end
@@ -77,7 +78,7 @@ struct DeformationGradientOperator end
 """
     operator_of(vertex)
 
-Return the singleton operator that a field-level vertex applies to its field.
+XXXX Return the singleton operator that a field-level vertex applies to its field.
 """
 operator_of(::Value) = ValueOperator()
 operator_of(::ReferenceGradient) = GradientOperator()
@@ -89,7 +90,7 @@ operator_of(::DeformationGradient) = DeformationGradientOperator()
 """
     operator_value(operator, values, point, coefficients, order)
 
-Return `operator` applied to the field with `coefficients` at `point`. `order` is the order
+XXXX Return `operator` applied to the field with `coefficients` at `point`. `order` is the order
 of the time derivative the coefficients hold: a deformation gradient ``I + ∇u`` has the
 identity in its value but not in its rates.
 """
@@ -111,7 +112,7 @@ end
 """
     shape_variation(operator, values, point, index)
 
-Return the variation of `operator` along the shape function `index` of its field: the same
+XXXX Return the variation of `operator` along the shape function `index` of its field: the same
 operator applied to the shape function.
 """
 shape_variation(::ValueOperator, values, point, index) =
@@ -133,7 +134,7 @@ shape_variation(::DeformationGradientOperator, values, point, index) =
 """
     FieldNode{F,Op}()
 
-A field-level operator `Op` applied to the field `F`.
+XXXX A field-level operator `Op` applied to the field `F`.
 """
 struct FieldNode{F,Op} end
 
@@ -141,7 +142,7 @@ struct FieldNode{F,Op} end
 """
     LawOutputNode{K,Name}()
 
-The output `Name` of the `K`-th law evaluated at the point.
+XXXX The output `Name` of the `K`-th law evaluated at the point.
 """
 struct LawOutputNode{K,Name} end
 
@@ -149,7 +150,7 @@ struct LawOutputNode{K,Name} end
 """
     RateNode{F,Op,Order}(integrator)
 
-The time derivative of order `Order` of the operator `Op` of the field `F`, integrated by
+XXXX The time derivative of order `Order` of the operator `Op` of the field `F`, integrated by
 `integrator`.
 """
 struct RateNode{F,Op,Order,I}
@@ -160,39 +161,51 @@ end
 """
     PreviousNode{F,Op,Order}()
 
-The time derivative of order `Order` (0 for the value) of the operator `Op` of the field
+XXXX The time derivative of order `Order` (0 for the value) of the operator `Op` of the field
 `F`, at the start of the step.
 """
 struct PreviousNode{F,Op,Order} end
 
 
 """
-    LoadNode{S}(quantity, value, indices, trace)
+    LoadNode{S}(quantity, value, indices, value_indices, trace)
 
-The load of a natural condition on a field of shape `S`: its quantity, its prescribed value,
-the components it loads (for a vector field), and the node of the trace that a Robin value
-works against (or `nothing`).
+XXXX The load of a natural condition on a field of shape `S`: its quantity, its prescribed value,
+the components it loads and the components its value is written for (for a vector field),
+and the node of the trace that a Robin value works against (or `nothing`). The two sets of
+components differ only for a condition that a later phase has narrowed: its value is
+evaluated on the components it was written for, and applied on those it still loads.
 """
-struct LoadNode{S,Q,P,N,T}
+struct LoadNode{S,Q,P,N,M,T}
     quantity::Q
     value::P
     indices::NTuple{N,Int}
+    value_indices::NTuple{M,Int}
     trace::T
 end
 
-LoadNode{S}(quantity::Q, value::P, indices::NTuple{N,Int}, trace::T) where {S,Q,P,N,T} =
-    LoadNode{S,Q,P,N,T}(quantity, value, indices, trace)
+LoadNode{S}(
+    quantity::Q,
+    value::P,
+    indices::NTuple{N,Int},
+    value_indices::NTuple{M,Int},
+    trace::T,
+) where {S,Q,P,N,M,T} =
+    LoadNode{S,Q,P,N,M,T}(quantity, value, indices, value_indices, trace)
 
 
 """
-    LawNode(law, inputs, states)
+    LawNode(law, inputs, parameters, states)
 
-A law to evaluate at every point: its compiled inputs, and its state vectors at ``t_n``
-and in the iterate (or `nothing` for a law without state).
+XXXX A law to evaluate at every point: its compiled inputs, the prescriptions of its
+parameters that vary through the body (an empty named tuple when none do), and its state
+vectors at ``t_n`` and in the iterate with the layout of their points (or `nothing` for a
+law without state).
 """
-struct LawNode{L,In<:NamedTuple,S}
+struct LawNode{L,In<:NamedTuple,Pa<:NamedTuple,S}
     law::L
     inputs::In
+    parameters::Pa
     states::S
 end
 
@@ -200,7 +213,7 @@ end
 """
     CompiledTerm{F}(test, flux, sign)
 
-A term with its test side varied along the field `F`, its flux, and the sign with which it
+XXXX A term with its test side varied along the field `F`, its flux, and the sign with which it
 enters the residual.
 """
 struct CompiledTerm{F,T,X}
@@ -220,7 +233,7 @@ CompiledTerm{F}(test::T, flux::X, sign::Real) where {F,T,X} =
 """
     Lowering(problem, state, group_index, dimension)
 
-The laws met while lowering the terms of one kernel, in the order they must be evaluated:
+XXXX The laws met while lowering the terms of one kernel, in the order they must be evaluated:
 a law is added after the laws its inputs read.
 """
 struct Lowering
@@ -239,7 +252,7 @@ Lowering(problem::Problem, state::StepState, group_index::Int, dimension::Int) =
 """
     lower(vertex, lowering)
 
-Return the typed node of `vertex`, adding the laws it reads to `lowering`.
+XXXX Return the typed node of `vertex`, adding the laws it reads to `lowering`.
 """
 lower(vertex::FieldLevelOperator, ::Lowering) =
     FieldNode{operand_field(vertex),typeof(operator_of(vertex))}()
@@ -274,11 +287,18 @@ function lower(vertex::ConstitutiveOutput, lowering::Lowering)
     binding = vertex.constitutive
     position = findfirst(known -> isequal(known, binding), lowering.bindings)
     if position === nothing
+        # A parameter the law cannot vary, or one that depends on the unknowns, would be
+        # evaluated wrongly (or not at all), so we refuse it even if nothing verified it.
+        issues = parameter_issues(binding)
+        if !isempty(issues)
+            throw(ArgumentError(join(issues, "; ")))
+        end
+
         # The inputs first, so that the laws they read come earlier.
         inputs = map(input -> lower(input, lowering), binding.inputs)
         states = law_states(binding, lowering)
         push!(lowering.bindings, binding)
-        push!(lowering.nodes, LawNode(binding.law, inputs, states))
+        push!(lowering.nodes, LawNode(binding.law, inputs, binding.parameters, states))
         position = length(lowering.bindings)
     end
     return LawOutputNode{position,vertex.name}()
@@ -293,25 +313,29 @@ end
 
 function lower(load::BoundaryLoad, lowering::Lowering)
     shape = field_shape(field_by_name(lowering.problem, load.field))
-    indices = if shape isa ScalarField
-        ()
+    indices, value_indices = if shape isa ScalarField
+        ((), ())
     else
-        Tuple(selected_indices(load.components, lowering.dimension))
+        (
+            Tuple(selected_indices(load.components, lowering.dimension)),
+            Tuple(selected_indices(load.value_components, lowering.dimension)),
+        )
     end
     trace = if load.value isa Robin
         lower(trace_operator(load.field, load.trace), lowering)
     else
         nothing
     end
-    return LoadNode{typeof(shape)}(load.quantity, load.value, indices, trace)
+    return LoadNode{typeof(shape)}(load.quantity, load.value, indices, value_indices, trace)
 end
 
 
 """
     law_states(binding, lowering)
 
-Return the state vectors of the law of `binding` in the group being lowered, at ``t_n`` and
-in the iterate, or `nothing` for a law without state.
+XXXX Return the state vectors of the law of `binding` in the group being lowered, at ``t_n`` and
+in the iterate, with the [`GroupPoints`](@ref) that lays them out (the points of the cells
+its terms cover), or `nothing` for a law without state.
 """
 function law_states(binding::Constitutive, lowering::Lowering)
     if initial_state(binding.law) === nothing
@@ -320,17 +344,21 @@ function law_states(binding::Constitutive, lowering::Lowering)
     index = findfirst(known -> isequal(known, binding), lowering.state.bindings)
     key = (lowering.group_index, something(index, 0))
     if !haskey(lowering.state.history.law_states, key)
-        name = law_name(binding.law)
-        throw(ArgumentError("law $name has no state stored in this group"))
+        description = binding_description(binding)
+        throw(ArgumentError("$description has no state stored in this group"))
     end
-    return (lowering.state.history.law_states[key], lowering.state.iterate.law_states[key])
+    return (
+        lowering.state.history.law_states[key],
+        lowering.state.iterate.law_states[key],
+        lowering.state.state_points[key],
+    )
 end
 
 
 """
     selected_indices(selection, count)
 
-Return the indices of the components that `selection` selects among `count`.
+XXXX Return the indices of the components that `selection` selects among `count`.
 """
 selected_indices(::AllComponents, count::Integer) = collect(1:count)
 selected_indices(selection::SomeComponents, ::Integer) = collect(selection.indices)
@@ -347,10 +375,11 @@ selected_indices(selection::AllComponentsExcept, count::Integer) =
 
 Everything the evaluation at one quadrature point reads, concretely typed: each field's
 values and coefficients (and history levels), the laws and the results of those already
-evaluated at the point, the step, where the point's state is stored, and the point's
-position (and outward normal, on a facet).
+evaluated at the point, the step, the cell or facet the point is on (by which each law
+finds where its state is stored), and the point's position (and outward normal, on a
+facet).
 """
-struct PointContext{V<:NamedTuple,C<:NamedTuple,H<:NamedTuple,L<:Tuple,R<:Tuple,S,X,N}
+struct PointContext{V<:NamedTuple,C<:NamedTuple,H<:NamedTuple,L<:Tuple,R<:Tuple,S,E,X,N}
     values::V
     point::Int
     coefficients::C
@@ -358,7 +387,7 @@ struct PointContext{V<:NamedTuple,C<:NamedTuple,H<:NamedTuple,L<:Tuple,R<:Tuple,
     laws::L
     results::R
     step::S
-    slot::Int
+    entity::E
     position::X
     normal::N
 end
@@ -371,7 +400,7 @@ with_result(context::PointContext, result) = PointContext(
     context.laws,
     (context.results..., result),
     context.step,
-    context.slot,
+    context.entity,
     context.position,
     context.normal,
 )
@@ -384,7 +413,7 @@ with_result(context::PointContext, result) = PointContext(
 """
     node_value(node, context)
 
-Return the value of `node` at the point of `context`.
+XXXX Return the value of `node` at the point of `context`.
 """
 node_value(::FieldNode{F,Op}, context::PointContext) where {F,Op} =
     operator_value(Op(), context.values[F], context.point, context.coefficients[F], 0)
@@ -414,7 +443,7 @@ node_value(load::LoadNode, context::PointContext) = load_value(load, context)
 """
     history_levels(operator, values, point, levels)
 
-Return `operator` applied to each level of a field's history at `point`, as a tuple.
+XXXX Return `operator` applied to each level of a field's history at `point`, as a tuple.
 """
 history_levels(operator, values, point, levels::Tuple) = ntuple(
     k -> operator_value(operator, values, point, levels[k], k - 1),
@@ -425,9 +454,11 @@ history_levels(operator, values, point, levels::Tuple) = ntuple(
 """
     evaluate_laws(laws, context, stores = Val(true))
 
-Evaluate `laws` in order at the point of `context`, each reading the results of those
-before it, and return the context with their results. A law with state starts from its
-state at ``t_n`` and, when `stores` is `Val(true)`, writes its new state into the iterate.
+XXXX Evaluate `laws` in order at the point of `context`, each reading the results of those
+before it, and return the context with their results. A law whose parameters vary through
+the body is evaluated with their values at the point (see [`point_law`](@ref)). A law with
+state starts from its state at ``t_n`` and, when `stores` is `Val(true)`, writes its new
+state into the iterate.
 The kernels of cached pieces of the tangent evaluate laws only for their tangents, and
 pass `Val(false)`, so that building a piece leaves the state alone.
 """
@@ -435,14 +466,46 @@ evaluate_laws(::Tuple{}, context::PointContext, stores::Val=Val(true)) = context
 
 function evaluate_laws(laws::Tuple, context::PointContext, stores::Val=Val(true))
     node = first(laws)
+    law = point_law(node.law, node.parameters, context)
     inputs = map(input -> node_value(input, context), node.inputs)
-    state_n = node.states === nothing ? nothing : node.states[1][context.slot]
-    outputs, tangents, state_new =
-        constitutive_update(node.law, inputs, state_n, context.step)
-    store_state!(stores, node.states, context.slot, state_new)
+    slot = state_slot(node.states, context)
+    state_n = node.states === nothing ? nothing : node.states[1][slot]
+    outputs, tangents, state_new = constitutive_update(law, inputs, state_n, context.step)
+    store_state!(stores, node.states, slot, state_new)
     result = (outputs, tangents)
     return evaluate_laws(Base.tail(laws), with_result(context, result), stores)
 end
+
+"""
+    state_slot(states, context)
+
+XXXX Return where the state of a law with `states` is stored for the point of `context`, in the
+layout of the law's own points, or `0` for a law without state. The layout is looked up by
+the point's cell (or facet), a dictionary lookup per point and stateful law, which we
+accept so that a law stores nothing where it does not act.
+"""
+state_slot(::Nothing, ::PointContext) = 0
+state_slot(states::Tuple, context::PointContext) =
+    point_slot(states[3], context.entity, context.point)
+
+
+"""
+    point_law(law, parameters, context)
+
+XXXX Return `law` as it is at the point of `context`: with each of its `parameters` (a named
+tuple of prescriptions) replaced by its value at the point's reference position, at the
+end of the step, when the law is evaluated. A law with no varying parameters is returned
+as it is, so that it costs nothing.
+"""
+point_law(law, ::NamedTuple{()}, ::PointContext) = law
+
+function point_law(law, parameters::NamedTuple, context::PointContext)
+    # Parameters are evaluated at t_{n+1}, like every other input of the update.
+    X, time = context.position, end_time(context.step)
+    values = map(parameter -> prescribed_value(parameter, X, time), parameters)
+    return with_parameters(law, values)
+end
+
 
 store_state!(::Val, ::Nothing, slot, state_new) = nothing
 store_state!(::Val{false}, ::Tuple, slot, state_new) = nothing
@@ -460,7 +523,7 @@ end
 """
     OrderOf{G,K}()
 
-The direction of the variation that builds one cached piece of the tangent: along the
+XXXX The direction of the variation that builds one cached piece of the tangent: along the
 shape functions of the field `G`, through its time derivatives of order `K` alone (its
 value, for ``K = 0``), with the integrator's factor left out. Summed over the orders, with
 their factors ``a_K``, these pieces are the variation along `Val(G)`:
@@ -488,7 +551,7 @@ column_field(::OrderOf{G}) where {G} = G
 """
     node_variation(node, context, direction, index)
 
-Return the variation of `node` at the point of `context` along the shape function `index`
+XXXX Return the variation of `node` at the point of `context` along the shape function `index`
 of the field of `direction` (a [`Direction`](@ref)), or `Zero()` when it is structurally
 zero, which dispatch decides from the types alone.
 """
@@ -552,7 +615,7 @@ end
 """
     law_variation(names, tangents, inputs, context, field, index)
 
-Return the sum over the input slots `names` of the law's tangent with respect to each,
+XXXX Return the sum over the input slots `names` of the law's tangent with respect to each,
 contracted with the variation of that input. A tangent the law leaves out is a structural
 zero, as its contract allows, so only the slots of `tangents` are visited.
 """
@@ -569,7 +632,7 @@ end
 """
     apply_tangent(tangent, δ)
 
-Return the tangent of an output with respect to an input, contracted with the variation `δ`
+XXXX Return the tangent of an output with respect to an input, contracted with the variation `δ`
 of that input over all of `δ`'s indices: a product for a scalar, a single contraction for a
 vector, a double contraction for a second-order tensor, and `Zero()` for a structural zero.
 """
@@ -585,7 +648,7 @@ apply_tangent(tangent::AbstractTensor, δ::SecondOrderTensor) = tangent ⊡ δ
 """
     pair(test, flux)
 
-Return the work-conjugate pairing of a test-side variation and a flux: a product, a dot
+XXXX Return the work-conjugate pairing of a test-side variation and a flux: a product, a dot
 product, or a double contraction.
 """
 pair(test::Number, flux::Number) = test * flux
@@ -600,9 +663,10 @@ pair(test::SecondOrderTensor, flux::SecondOrderTensor) = test ⊡ flux
 """
     load_value(load, context)
 
-Return the value of the load of a natural condition at the point of `context`, as it pairs
+XXXX Return the value of the load of a natural condition at the point of `context`, as it pairs
 with the test function: a flux on a scalar field as given, a traction on the loaded
-components, and a pressure as ``-p n_0``.
+components (its value read on the components it was written for), and a pressure as
+``-p n_0``.
 """
 function load_value(load::LoadNode, context::PointContext)
     time = end_time(context.step)
@@ -620,19 +684,22 @@ shaped_load(
 ) = -Float64(value) * context.normal
 
 function shaped_load(
-    load::LoadNode{VectorField,Q,P,N},
+    load::LoadNode{VectorField,Q,P,N,M},
     value,
     context::PointContext,
-) where {Q,P,N}
-    entries = load_entries(value, Val(N))
-    return expand_components(entries, load.indices, context.position)
+) where {Q,P,N,M}
+    # The value is laid out over the components it was written for; we keep only those
+    # the load still acts on (all of them, unless a later phase has narrowed it).
+    entries = load_entries(value, Val(M))
+    written = expand_components(entries, load.value_indices, context.position)
+    return mask_components(written, load.indices)
 end
 
 
 """
     load_entries(value, Val(N))
 
-Return the `N` prescribed entries of a load on `N` components as a tuple of `Float64`.
+XXXX Return the `N` prescribed entries of a load on `N` components as a tuple of `Float64`.
 """
 load_entries(value::Number, ::Val{1}) = (Float64(value),)
 
@@ -647,7 +714,7 @@ end
 """
     expand_components(entries, indices, position)
 
-Return a vector of the dimension of `position` holding `entries` on the components
+XXXX Return a vector of the dimension of `position` holding `entries` on the components
 `indices` and zero on the others.
 """
 expand_components(
@@ -669,32 +736,33 @@ end
 """
     selected_trace(load, context)
 
-Return the trace a Robin load works against on its selected components (a number for a
-scalar field or one component, a tuple otherwise), or `nothing` for any other load.
+XXXX Return the trace a Robin load works against on the components its value is written for (a
+number for a scalar field or one component, a tuple otherwise), so that it lines up with
+the value's reference and offset, or `nothing` for any other load.
 """
-selected_trace(::LoadNode{S,Q,P,N,Nothing}, ::PointContext) where {S,Q,P,N} = nothing
+selected_trace(::LoadNode{S,Q,P,N,M,Nothing}, ::PointContext) where {S,Q,P,N,M} = nothing
 
 selected_trace(
-    load::LoadNode{ScalarField,Q,P,N,<:FieldNode},
+    load::LoadNode{ScalarField,Q,P,N,M,<:FieldNode},
     context::PointContext,
-) where {Q,P,N} = node_value(load.trace, context)
+) where {Q,P,N,M} = node_value(load.trace, context)
 
 function selected_trace(
-    load::LoadNode{VectorField,Q,P,N,<:FieldNode},
+    load::LoadNode{VectorField,Q,P,N,M,<:FieldNode},
     context::PointContext,
-) where {Q,P,N}
+) where {Q,P,N,M}
     trace = node_value(load.trace, context)
-    if N == 1
-        return trace[load.indices[1]]
+    if M == 1
+        return trace[load.value_indices[1]]
     end
-    return ntuple(k -> trace[load.indices[k]], Val(N))
+    return ntuple(k -> trace[load.value_indices[k]], Val(M))
 end
 
 
 """
     mask_components(δ, indices)
 
-Return `δ` with the components not in `indices` set to zero.
+XXXX Return `δ` with the components not in `indices` set to zero.
 """
 mask_components(::Zero, ::Tuple) = Zero()
 mask_components(δ::Number, ::Tuple) = δ
@@ -709,7 +777,7 @@ mask_components(δ::Vec{dim}, indices::Tuple) where {dim} =
 """
     evaluation_issues(problem, member)
 
-Return a description of everything in the term of `member` that cannot yet be evaluated,
+XXXX Return a description of everything in the term of `member` that cannot yet be evaluated,
 so that a kernel is refused when it is built rather than part-way through an assembly.
 """
 function evaluation_issues(problem::Problem, member::GroupTerm)
@@ -743,7 +811,7 @@ end
 """
     vertex_issue(vertex, assumption)
 
-Return why `vertex` cannot yet be evaluated under `assumption`, or `nothing` when it can.
+XXXX Return why `vertex` cannot yet be evaluated under `assumption`, or `nothing` when it can.
 """
 vertex_issue(vertex::AbstractVertex, ::AbstractKinematicAssumption) =
     "a $(nameof(typeof(vertex))) vertex"
@@ -779,6 +847,10 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
         return "a pressure on some components, or with a Robin value"
     elseif !(load.components isa Union{AllComponents,SomeComponents,AllComponentsExcept})
         return "a load on $(nameof(typeof(load.components))) components"
+    elseif !(
+        load.value_components isa Union{AllComponents,SomeComponents,AllComponentsExcept}
+    )
+        return "a load written on $(nameof(typeof(load.value_components))) components"
     elseif load.value isa Robin && !(load.trace isa ValueTrace)
         return "a Robin value on the $(load.trace) trace"
     end

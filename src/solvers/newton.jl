@@ -1,4 +1,5 @@
 #=
+YYYY
 Newton's method, and the choice of solver strategy.
 
 There is one residual-and-tangent path for every problem. A linear problem is not a
@@ -28,7 +29,7 @@ abstract type AbstractNonlocalTangent end
 """
     NonlocalTangent()
 
-Keep the blocks that a nonlocal average adds to the tangent, coupling every pair of cells
+XXXX Keep the blocks that a nonlocal average adds to the tangent, coupling every pair of cells
 within its interaction radius: the exact tangent, with quadratic convergence but a denser
 matrix (see [`interacting_cells`](@ref)). A cached factorisation of an affine nonlocal
 problem must use it, since its single back-substitution is only exact with the exact
@@ -40,7 +41,7 @@ struct NonlocalTangent <: AbstractNonlocalTangent end
 """
     LocalTangent()
 
-Drop the blocks that nonlocal averages add, keeping each cell's own: a cheaper, sparser
+XXXX Drop the blocks that nonlocal averages add, keeping each cell's own: a cheaper, sparser
 tangent, at the cost of linear convergence.
 """
 struct LocalTangent <: AbstractNonlocalTangent end
@@ -106,7 +107,7 @@ end
 """
     solve_step!(state, strategy, compiled, step)
 
-Advance the [`StepState`](@ref) `state` over the [`TimeStep`](@ref) `step` with
+XXXX Advance the [`StepState`](@ref) `state` over the [`TimeStep`](@ref) `step` with
 `strategy`: begin the step, iterate until convergence (rolling back and reporting failure
 otherwise), and commit.
 """
@@ -126,7 +127,7 @@ end
     default_strategy(problem, phase; relative_tolerance, absolute_tolerance,
                      maximum_iterations)
 
-Return the default solver strategy for `problem` (in every phase, or in the one phase
+XXXX Return the default solver strategy for `problem` (in every phase, or in the one phase
 `phase`, a name or a position): a cached factorisation if its residual is affine, and full
 Newton otherwise, or whenever the problem is declared `linear = false`. Choosing per phase
 lets a phase without follower loads keep a cached factorisation; a change of phase

@@ -1,4 +1,5 @@
 #=
+YYYY
 Time steps.
 
 A law integrates its own internal variables over a step, and needs to know which step: its
@@ -13,7 +14,7 @@ every law.
     TimeStep(; t_n, dt)
     TimeStep(t_n, Δt)
 
-A step of an analysis, from ``t_n`` to ``t_{n+1} = t_n + Δt``. The length is positive even
+XXXX A step of an analysis, from ``t_n`` to ``t_{n+1} = t_n + Δt``. The length is positive even
 in a quasi-static analysis, where time is a loading parameter.
 
 # Fields
@@ -50,7 +51,7 @@ TimeStep(; t_n::Real, dt::Real) = TimeStep(t_n, dt)
 """
     start_time(step)
 
-Return the time ``t_n`` at the start of `step`.
+XXXX Return the time ``t_n`` at the start of `step`.
 """
 start_time(step::TimeStep) = step.t_n
 
@@ -58,7 +59,7 @@ start_time(step::TimeStep) = step.t_n
 """
     end_time(step)
 
-Return the time ``t_{n+1} = t_n + Δt`` at the end of `step`.
+XXXX Return the time ``t_{n+1} = t_n + Δt`` at the end of `step`.
 """
 end_time(step::TimeStep) = step.t_n + step.Δt
 
@@ -66,6 +67,6 @@ end_time(step::TimeStep) = step.t_n + step.Δt
 """
     step_length(step)
 
-Return the length ``Δt`` of `step`.
+XXXX Return the length ``Δt`` of `step`.
 """
 step_length(step::TimeStep) = step.Δt

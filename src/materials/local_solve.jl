@@ -1,4 +1,5 @@
 #=
+YYYY
 Local (material-point) nonlinear solves.
 
 Return-mapping algorithms solve a small nonlinear system at every quadrature point, many
@@ -25,7 +26,7 @@ abstract type AbstractLocalSolveStatus end
 """
     LocalSolveConverged()
 
-The local solve met its tolerances.
+XXXX The local solve met its tolerances.
 """
 struct LocalSolveConverged <: AbstractLocalSolveStatus end
 
@@ -33,7 +34,7 @@ struct LocalSolveConverged <: AbstractLocalSolveStatus end
 """
     LocalSolveFailed()
 
-The local solve did not converge; the global step should be cut back.
+XXXX The local solve did not converge; the global step should be cut back.
 """
 struct LocalSolveFailed <: AbstractLocalSolveStatus end
 
@@ -41,7 +42,7 @@ struct LocalSolveFailed <: AbstractLocalSolveStatus end
 """
     solve_local(residual, x_nought, parameters; relative_tolerance, absolute_tolerance)
 
-Solve the local system ``R(x; \\text{parameters}) = 0`` starting from `x_nought`.
+XXXX Solve the local system ``R(x; \\text{parameters}) = 0`` starting from `x_nought`.
 
 # Returns
 A tuple `(x, status, ∂R_∂x)` with the converged solution, an

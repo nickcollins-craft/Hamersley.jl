@@ -1,4 +1,5 @@
 #=
+YYYY
 Field coupling.
 
 Which blocks of the global tangent can be non-zero follows from the graph: the equation
@@ -14,7 +15,7 @@ problem declares them.
 """
     coupling_matrix(problem)
 
-Return a `Matrix{Bool}` whose entry `(i, j)` is `true` when the equation tested by field
+XXXX Return a `Matrix{Bool}` whose entry `(i, j)` is `true` when the equation tested by field
 `i` depends on field `j`.
 """
 function coupling_matrix(problem::Problem)
@@ -43,7 +44,7 @@ end
 """
     mark_dependencies!(coupling, row, dependencies, names)
 
-Set `coupling[row, j]` to `true` for every field in `dependencies`, where `j` is that
+XXXX Set `coupling[row, j]` to `true` for every field in `dependencies`, where `j` is that
 field's position in `names`. Undeclared fields are skipped (the formulation verification reports them).
 """
 function mark_dependencies!(

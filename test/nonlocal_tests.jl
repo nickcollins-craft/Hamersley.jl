@@ -1,4 +1,5 @@
 #=
+YYYY
 Tests of integral-type nonlocal averages: kernels, the vertex and its verification,
 neighbour lists and averaging, the cells that interact, the grid check, the pass structure
 and the choice of tangent.
@@ -8,7 +9,7 @@ and the choice of tangent.
 """
     nonlocal_damage(; kernel = BellKernel(0.5))
 
-Nonlocal damage: the equivalent strain of a stateless law is averaged, and the averaged
+XXXX Nonlocal damage: the equivalent strain of a stateless law is averaged, and the averaged
 value drives the damage of the stress law.
 """
 function nonlocal_damage(; kernel=BellKernel(0.5))
@@ -207,7 +208,7 @@ end
         verification(nonlocal_plasticity(;
             state=StateOf(:elsewhere, :κ; quantity=EquivalentStrain()),
         )),
-        "names a law that no binding of the problem uses",
+        "names a binding that the problem does not use",
     )
     @test has_issue(
         verification(nonlocal_plasticity(;
@@ -229,6 +230,43 @@ end
         verification(nonlocal_plasticity(; averaged=false)),
         "is not beneath a nonlocal average",
     )
+
+    # Two regions of the same plastic law (with different initial hardening) are told
+    # apart by their bindings' names: left under the law's name, a lagged state cannot say
+    # which it reads.
+    function two_region_plasticity(; names=nothing)
+        ε = InfinitesimalStrain(:u)
+        region_term(region, name) = begin
+            law = PlaceholderLaw(
+                :plasticity;
+                inputs=(ε=InfinitesimalStrainTensor(), κ̃=EquivalentStrain()),
+                outputs=(σ=CauchyStress(),),
+                initial_state=(κ=region === :clay ? 0.0 : 0.1,),
+                state_quantities=(κ=EquivalentStrain(),),
+            )
+            state = StateOf(something(name, :plasticity), :κ; quantity=EquivalentStrain())
+            averaged = NonlocalAverage(state; kernel=BellKernel(0.5))
+            binding = name === nothing ?
+                Constitutive(law, (ε=ε, κ̃=averaged)) :
+                Constitutive(law, (ε=ε, κ̃=averaged); name=name)
+            Term(Variation(ε), output(binding, :σ), ReferenceVolume(); on=region)
+        end
+        clay, sand = names === nothing ? (nothing, nothing) : names
+        return Problem(;
+            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            equations=(
+                Equation(:momentum, :u, region_term(:clay, clay), region_term(:sand, sand)),
+            ),
+            boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
+            kinematics=SmallStrain(),
+        )
+    end
+    @test has_issue(
+        verification(two_region_plasticity()),
+        "several bindings are called plasticity; give them distinct names",
+    )
+    named = two_region_plasticity(; names=(:clay, :sand))
+    @test isempty(Hamersley.verification_lagged_state(named))
 
     # The lag converges with its own tolerance, by default the relative one.
     newton = NewtonStrategy(;

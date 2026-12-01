@@ -1,4 +1,5 @@
 #=
+YYYY
 Configurations and integration measures.
 
 Every quantity in a Hamersley formulation is "per unit something" of a particular
@@ -25,7 +26,7 @@ abstract type AbstractConfiguration end
 """
     ReferenceConfiguration()
 
-The reference (undeformed) configuration ``Ω_0``, with material coordinates ``X``.
+XXXX The reference (undeformed) configuration ``Ω_0``, with material coordinates ``X``.
 """
 struct ReferenceConfiguration <: AbstractConfiguration end
 
@@ -33,7 +34,7 @@ struct ReferenceConfiguration <: AbstractConfiguration end
 """
     CurrentConfiguration()
 
-The current (deformed) configuration ``Ω``, with spatial coordinates ``x = φ(X, t)``.
+XXXX The current (deformed) configuration ``Ω``, with spatial coordinates ``x = φ(X, t)``.
 """
 struct CurrentConfiguration <: AbstractConfiguration end
 
@@ -41,7 +42,7 @@ struct CurrentConfiguration <: AbstractConfiguration end
 """
     IntermediateConfiguration()
 
-An intermediate (stress-free) configuration, such as the one produced by the plastic part
+XXXX An intermediate (stress-free) configuration, such as the one produced by the plastic part
 ``F_p`` of a multiplicative split ``F = F_e F_p``.
 """
 struct IntermediateConfiguration <: AbstractConfiguration end
@@ -50,7 +51,7 @@ struct IntermediateConfiguration <: AbstractConfiguration end
 """
     ConfigurationIndependent()
 
-Marker for quantities that do not belong to any configuration, such as the temperature
+XXXX Marker for quantities that do not belong to any configuration, such as the temperature
 ``T`` or the volume ratio ``J``. A configuration-independent quantity is compatible with
 every configuration.
 """
@@ -97,7 +98,7 @@ abstract type AbstractInterfaceMeasure <: AbstractMeasure end
 """
     ReferenceVolume()
 
-The reference volume element ``\\mathrm{d}v_0``.
+XXXX The reference volume element ``\\mathrm{d}v_0``.
 """
 struct ReferenceVolume <: AbstractVolumeMeasure end
 
@@ -105,7 +106,7 @@ struct ReferenceVolume <: AbstractVolumeMeasure end
 """
     CurrentVolume()
 
-The current volume element ``\\mathrm{d}v = J \\, \\mathrm{d}v_0``.
+XXXX The current volume element ``\\mathrm{d}v = J \\, \\mathrm{d}v_0``.
 """
 struct CurrentVolume <: AbstractVolumeMeasure end
 
@@ -113,7 +114,7 @@ struct CurrentVolume <: AbstractVolumeMeasure end
 """
     ReferenceBoundary()
 
-The reference area element ``\\mathrm{d}a_0``.
+XXXX The reference area element ``\\mathrm{d}a_0``.
 """
 struct ReferenceBoundary <: AbstractBoundaryMeasure end
 
@@ -121,7 +122,7 @@ struct ReferenceBoundary <: AbstractBoundaryMeasure end
 """
     CurrentBoundary()
 
-The current area element ``\\mathrm{d}a``, related to the reference one by Nanson's formula
+XXXX The current area element ``\\mathrm{d}a``, related to the reference one by Nanson's formula
 ``n \\, \\mathrm{d}a = J F^{-T} n_0 \\, \\mathrm{d}a_0``.
 """
 struct CurrentBoundary <: AbstractBoundaryMeasure end
@@ -130,7 +131,7 @@ struct CurrentBoundary <: AbstractBoundaryMeasure end
 """
     ReferenceInterface()
 
-The reference area element on interior facets. This is a placeholder: interface terms are
+XXXX The reference area element on interior facets. This is a placeholder: interface terms are
 part of the structure so that discontinuous methods can be added later, but they cannot
 yet be assembled.
 """
@@ -144,7 +145,7 @@ struct ReferenceInterface <: AbstractInterfaceMeasure end
 """
     configuration(x)
 
-Return the configuration that `x` belongs to. For a configuration this is `x` itself; for a
+XXXX Return the configuration that `x` belongs to. For a configuration this is `x` itself; for a
 measure it is the configuration whose volume or area the measure counts.
 """
 configuration(configuration_value::AbstractConfiguration) = configuration_value
@@ -158,7 +159,7 @@ configuration(::ReferenceInterface) = ReferenceConfiguration()
 """
     same_configuration(a::AbstractConfiguration, b::AbstractConfiguration)
 
-Return `true` when `a` and `b` are the same configuration, or when either of them is
+XXXX Return `true` when `a` and `b` are the same configuration, or when either of them is
 [`ConfigurationIndependent`](@ref).
 
 This comparison knows nothing about the kinematic assumption of a problem; the

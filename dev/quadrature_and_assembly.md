@@ -1,23 +1,10 @@
 # Quadrature and assembly: design
 
-!!! note "Status"
-    This page is a design. Steps 1 to 5 of the implementation order are implemented: the
-    `quadrature` keyword of `Term` and `NaturalBC`, the automatic degree, the translation of
-    a degree into a Ferrite order (`ferrite_quadrature_order`, tested for exactness on
-    every shape) and a rule (`quadrature_rule`), the raising of automatic degrees so that
-    data stored at quadrature points lives at one set of points, the verification of what
-    explicit degrees leave in disagreement (rule 13), the report in `explain`, and the
-    subdomains and integration groups of a problem on a grid, with per-task cell and facet
-    values, law states stored per group in the `StepState`, and the first element kernels,
-    lowered into typed nodes so that they are inferred and allocation-free (see the sections
-    on kernels and scratch, and on kernel generation). Global assembly is implemented too,
-    with the block selection, the cached pieces of the tangent (see "Global assembly, as
-    implemented") and coloured threaded assembly (see "Threaded assembly"). `compile` is
-    still a stub; the rest of the page records what it, and the parts of threaded assembly
-    that wait for global unknowns and nonlocal evaluation, must allow.
+This page describes the design as a whole. What of it is not yet built is listed in
+`TODO.md`.
 
-The earlier `finite_element_system` code could do two things the present structure cannot
-yet express:
+The earlier `finite_element_system` code could do two things that the structure before
+this design could not express:
 
 - **A quadrature rule per contribution, not per cell.** The mass matrix of a mesh of
   linear triangles was built once with three points (its integrand ``N_a N_b`` is
@@ -27,21 +14,21 @@ yet express:
 - **Safe threaded assembly.** Each worker owned its own mutable cell values, and a mesh
   colouring kept workers from writing to the same entries of the global system.
 
-What stands in the way today:
+What stood in the way:
 
-1. `quadrature_order(interpolations, problem)` chooses **one order per cell**, from the
+1. `quadrature_order(interpolations, problem)` chose **one order per cell**, from the
    interpolations it carries. A mass term and a stiffness term on the same cell would
-   share a rule.
-2. `Term` has a domain but no quadrature, and neither has a `NaturalBC`, whose boundary
+   have shared a rule.
+2. `Term` had a domain but no quadrature, and neither had a `NaturalBC`, whose boundary
    term is built by `condition_terms`.
-3. Assembly is **all or nothing**: `assemble!` and its modes act on the whole problem, and
-   the only cache is `CachedFactorisationStrategy`, which needs the whole problem to be
-   affine. Nothing lets a mass matrix be built once and reused while the stiffness is
+3. Assembly was **all or nothing**: `assemble!` and its modes acted on the whole problem,
+   and the only cache was `CachedFactorisationStrategy`, which needs the whole problem to
+   be affine. Nothing let a mass matrix be built once and reused while the stiffness was
    rebuilt.
-4. The compile step is described as building kernels as "closures over Ferrite cell
+4. The compile step was described as building kernels as "closures over Ferrite cell
    values". Cell values are mutated by every `reinit!`, so tasks sharing a kernel would
-   race; `element_kernel!` has no argument for per-task scratch, and nothing mentions
-   colouring.
+   have raced; `element_kernel!` had no argument for per-task scratch, and nothing
+   mentioned colouring.
 
 ## Design principles
 
@@ -100,7 +87,7 @@ propagated through its vertices:
 | Green–Lagrange strain, ``J`` (finite strains)       | ``2(p - 1)``, ``d(p - 1)`` | ``2p``, ``dp``             |
 | a transform (finite strains)                        | its vertex's, plus that of ``J`` | the same              |
 | an affine law, affine kinematic map, or average     | the largest degree of its inputs | the same              |
-| a nonlinear law                                     | the largest degree of its inputs (see the open questions) | the same |
+| a nonlinear law                                     | the largest degree of its inputs, by convention | the same |
 | a nonlinear kinematic map                           | the sum of the degrees of its inputs | the same          |
 | a rate, a previous value, a transform under small strains | the degree of its vertex | the same               |
 | lagged state                                        | 0                   | 0                                  |
@@ -131,7 +118,7 @@ A grid is split into **subdomains**, one per concrete cell type (`subdomains(gri
 since a Ferrite sub-handler, a set of values and a rule each belong to one reference shape
 and one geometric interpolation. Within a subdomain, terms are grouped by where and how
 they are integrated: on cells or on facets, and with which Ferrite rule
-(`integration_groups(problem, grid)`, implemented). Each **integration group** holds its
+(`integration_groups(problem, grid)`). Each **integration group** holds its
 rule, the interpolation of every field on the subdomain, the fields whose hessians its
 terms need, and its terms, each with the cells or facets it covers. It does not hold
 values: `group_values(group)` builds fresh `CellValues` or `FacetValues`, one per field, on
@@ -179,13 +166,13 @@ Elastoplasticity with inertia is fine: the plastic law is in the degree-0 stiffn
 and the inertial law, which has no state, in the degree-2 mass group.
 
 When the inertia does read the state (a density set by a porosity that the plastic law
-stores, say), the two terms share the rule: on linear triangles both use three points,
-and the stiffness pays for it, without anything being written. Point data is never transferred from one rule's points to
-another's (by a cell average or a projection), because a transfer is an approximation
-that the user did not write, and the solve would no longer be the discretisation of the
-formulation as written. A density that follows from the fields alone (a porosity
-``n = 1 - (1 - n_0)/J`` for incompressible grains, a saturation from the pore pressure)
-needs no state, and the inertia keeps its own rule.
+stores, say), the two terms share the rule: on linear triangles both use three points, and
+the stiffness pays for it, without anything being written. Point data is never transferred
+from one rule's points to another's (by a cell average or a projection), because a transfer
+is an approximation that the user did not write, and the solve would no longer be the
+discretisation of the formulation as written. A density that follows from the fields alone
+(a porosity ``n = 1 - (1 - n_0)/J`` for incompressible grains, a saturation from the pore
+pressure) needs no state, and the inertia keeps its own rule.
 
 ## Caching parts of the tangent
 
@@ -213,7 +200,7 @@ What decides when a cached piece goes stale:
 
 - the material parameters, as for `FactorisationKey`;
 - the step length, but only for a law whose slope depends on it (the Maxwell model's
-  ``τ C/(τ + Δt)``). A new optional law trait, `tangent_depends_on_step(law)`, says so;
+  ``τ C/(τ + Δt)``). An optional law trait, `tangent_depends_on_step(law)`, says so;
   it defaults to `true` for affine laws, so that forgetting it costs a reassembly and
   never a wrong tangent. A density or a linear elastic law declares `false`.
 - not the constrained set: cached pieces are stored unconstrained, and constraints are
@@ -235,12 +222,13 @@ no "explicit" mass, built once per step from the density at the start of the ste
 held while the density itself changes: the tangent and the residual would then disagree
 with the formulation, and a converged step would not be a solution of it.
 
-### Global assembly, as implemented
+### Global assembly
 
-`GlobalAssembly(problem, state, dofhandler; block_selection, cache_affine_terms = true)`
-keeps what assembly reuses: the ordinary class kernels, a `CachedPiece` per field and order
-of derivative that the cached terms vary along, a scratch per kernel, and the sparsity
-pattern. `assemble!(residual, tangent, mode, assembly, state, step)` adds each piece, scaled
+`GlobalAssembly(problem, state, dofhandler; phase = 1, block_selection,
+cache_affine_terms = true)` keeps what assembly in one phase of the schedule reuses: the
+ordinary class kernels, a `CachedPiece` per field and order of derivative that the cached
+terms vary along, a scratch per kernel, and the sparsity pattern.
+`assemble!(residual, tangent, mode, assembly, state, step)` adds each piece, scaled
 by its factor over the step, to the tangent's stored values (rebuilding it first if it is
 stale), and then runs the ordinary kernels, which integrate every term's residual and the
 tangent of the terms that are not cached. Three choices are worth recording:
@@ -258,8 +246,7 @@ tangent of the terms that are not cached. Three choices are worth recording:
 - **The residual is not split.** Every term's residual is integrated cell by cell, so the
   laws are evaluated (and their state written) whenever the residual is assembled. Taking
   the residual of a cached term as a product with its piece is possible, but would need its
-  constant part (a load, a law's state at ``t_n``) separately, and is left for when it is
-  timed.
+  constant part (a load, a law's state at ``t_n``) separately.
 
 The block selection is a type parameter of the kernels: under `BlockDiagonalTangent` a
 block between an equation and another field is removed when the kernel is compiled, and the
@@ -267,6 +254,16 @@ sparsity pattern holds only the diagonal blocks. Under `FullTangent` the pattern
 blocks that `coupling_matrix(problem)` reads from the graph, so a block that no term can
 fill (the heat equation against the displacement, in uncoupled conduction) is not stored.
 `assemble!` refuses a tangent with another pattern, since pieces are added entry by entry.
+
+**An assembly belongs to one phase.** The integration groups hold the terms of every phase
+of the schedule, each marked with the phases in which it is active, so that the points and
+the state stored at them are laid out once for the whole analysis. The kernels of a phase
+integrate only its active terms: the equations' terms, which are active in every phase,
+and the boundary terms of the natural conditions that the phase resolves to. A condition
+that a later phase restricts to some of its components is a different condition there,
+with a term of its own, so a load is never counted twice and a released load stops acting.
+The sparsity pattern is that of every phase together, so one set of global arrays serves
+the whole analysis, and a change of phase builds (or reuses) the assembly of the new phase.
 
 ## Kernels and scratch
 
@@ -282,7 +279,7 @@ freedom are addressed. Everything that does change is **scratch**, owned by one 
 - a task-local assembler, `start_assemble(K, f; fillzero = false)`;
 - task-local buffers for the rows of global unknowns (below).
 
-The kernel contract is (implemented)
+The kernel contract is
 
 ```julia
 element_kernel!(scratch, mode, kernel, entity, state, step)
@@ -291,9 +288,9 @@ element_kernel!(scratch, mode, kernel, entity, state, step)
 with the local arrays and the cell's degrees of freedom inside `scratch`, the iterate and
 the history read from the `StepState`, and `entity` a cell or a facet. `group_kernels`
 builds one `ClassKernel` per class of cells of each integration group, and
-`create_scratch(kernel)` one `ClassScratch` per task, kept for the whole analysis. The same contract adds one rule for
-laws: `constitutive_update` must not mutate the law, which holds parameters only; a law
-that needs a workspace takes it from the scratch.
+`create_scratch(kernel)` one `ClassScratch` per task, kept for the whole analysis. The same
+contract adds one rule for laws: `constitutive_update` must not mutate the law, which holds
+parameters only; a law that needs a workspace takes it from the scratch.
 
 **What the first kernels evaluate** (`assembly/evaluation.jl`). Each vertex has a value at
 a point and a variation along each shape function, built by the chain rule; a variation
@@ -310,10 +307,8 @@ integrate:
   components, uniform, tabulated, functions of position, or Robin values;
 - reference measures, and current measures under small strains.
 
-Everything else (a Green–Lagrange test side, transforms under finite strains, kinematic
-maps, averages, lagged state, rates of derived quantities, follower loads under finite
-strains, second gradients) is refused when the kernel is built, with every such vertex
-and the term it is in named, rather than part-way through an assembly.
+A vertex that the evaluation does not know is refused when the kernel is built, with every
+such vertex and the term it is in named, rather than part-way through an assembly.
 
 The library laws evaluate: `IsotropicLinearElasticity` (plane strain in 2D), `NeoHookean`
 (stress and tangent from the stored energy by automatic differentiation) and a new
@@ -327,7 +322,7 @@ per point; it has been replaced by the typed kernels below, against the same tes
 compare with Ferrite and with finite differences, not with the implementation). The tests
 also check that every kernel is inferred and allocates nothing per cell.
 
-## Kernel generation (decided, implemented)
+## Kernel generation
 
 The formulation graph is concretely typed already (a `Term` of a `Variation` of an
 `InfinitesimalStrain`, paired with the output of a `Constitutive` binding of an
@@ -401,7 +396,7 @@ scratch, one `Val` per field in the tangent's columns).
   with very many terms may need splitting. None of the formulations in the tests comes
   near it.
 - A law whose own `constitutive_update` is not type-stable makes its kernel unstable. The
-  library laws are, and the tests will check that each one's update is inferred.
+  library laws are, and the tests check that the kernels built from them are inferred.
 
 **Alternatives set aside.** Keeping the run-time evaluator and wrapping it in function
 wrappers removes the dynamic calls at the boundary but not the run-time dispatch inside,
@@ -424,7 +419,7 @@ reproducible, which matters when diagnosing a Newton iteration.
 
 Ferrite's atomic assemblers (`start_assemble(…; atomic = true)`) are the alternative: no
 colouring, but the order of additions depends on scheduling, so results vary in the last
-bits. An option of the strategy chooses between them; colouring is the default.
+bits, so Hamersley does not use them.
 
 **As implemented** (`assembly/schedule.jl`): every class kernel, ordinary or of a cached
 piece, is a `ClassRun` holding the kernel, one scratch per task, and its entities grouped
@@ -435,16 +430,14 @@ scatters through a Ferrite assembler of its own (an assembler holds the buffers 
 degrees of freedom in). `GlobalAssembly(…; tasks = Threads.nthreads())` sets the number of
 tasks. The tests check that no two units of a colour share a degree of freedom, that a
 corner cell's two facets form one unit, and that the residual and tangent with 1, 2 and 5
-tasks are equal to the last bit (and they pass on four threads as on one). The atomic
-alternative is not implemented: colouring gives the same arrays at every run, which is
-what a Newton iteration being diagnosed needs.
+tasks are equal to the last bit (and they pass on four threads as on one).
 
 What colouring alone does not settle:
 
 - **Boundary terms.** Two facets of the same cell must not be assembled at once. The
   cells that own the facets of a set are coloured, and a task assembles all of a cell's
   facets in that set together.
-- **Interface terms** (when they exist) couple two cells, and are coloured as pairs.
+- **Interface terms** couple two cells, and are coloured as pairs.
 - **Global unknowns** (the rigid platens and ties of the boundary-condition design). In a
   compressed-column matrix, an entry ``(g, j)`` with ``j`` a cell degree of freedom is
   written only by the cell that owns ``j``, so colouring protects it; but the
@@ -463,22 +456,6 @@ What colouring alone does not settle:
 Distributed assembly (partitions across processes, with neighbour lists across their
 boundaries) is a separate question, and not part of this design.
 
-## What changes elsewhere
-
-- `Term` and `NaturalBC` gain `quadrature`; `condition_term` passes it on.
-- `quadrature_order(interpolations, problem)` is replaced by the automatic degree of a term
-  (formulation layer) and the translation of a degree to a rule per shape
-  (discretisation layer).
-- `QuadratureState` (and the `StepState` of the time-integration design) gains the group
-  in its indexing; a `PointHistory` is placed in the group that evaluates its vertex.
-- Neighbour lists are built per group.
-- `element_kernel!` takes scratch, and the note on kernels in `compile/compile.jl` changes
-  from "closures over Ferrite cell values" to closures over laws and parameters.
-- The law contract gains "does not mutate the law" and the optional
-  `tangent_depends_on_step`.
-- Solver strategies assemble the tangent from cached and variable pieces (`GlobalAssembly`,
-  done; the solvers that call it are not written yet).
-
 ## Settled decisions
 
 These were agreed in discussion and are recorded here so that they are not reopened by
@@ -493,48 +470,8 @@ accident.
   disagree are reported, not overridden.
 - **No explicit mass.** A mass matrix is cached only when it is exactly constant; it is
   never frozen at the start of a step while the density changes.
-
-## Implementation order
-
-1. The `quadrature` keyword on `Term` and `NaturalBC`; the automatic degree, raised to
-   share the points of stored data; the verification that point data is evaluated in one
-   group; `explain`. **Done**, with the translation of a degree to a Ferrite order that
-   the verification needs to compare rules (degrees 2 and 3 give the same rule on a
-   quadrilateral), and `quadrature_rule(term, problem, shape)`, which builds the rule.
-2. Building the cell and facet values per shape and integration group. **Done**: the
-   subdomains of a grid, the integration groups of a problem on it (tested on a grid
-   mixing triangles and quadrilaterals), and per-task values with hessians only where a
-   second gradient is taken. A boundary term must name its facet set, and interface terms
-   are not yet integrated.
-3. Point data indexed by group, with the `StepState` of the time-integration design.
-   **Done** for law states and lagged snapshots; the stored history of derived quantities
-   and the stored values of nonlocal averages wait for the kernels that give their types.
-4. The split of kernels from scratch, with the first real kernels. **Done**, for the
-   vertices listed in the section on kernels and scratch, lowered into typed nodes (see
-   kernel generation): inferred and allocation-free per cell.
-5. Serial assembly over groups, with cached tangent pieces. **Done**: `GlobalAssembly` and
-   `assemble!`, the block selection in the kernels' types and in the sparsity pattern, and
-   the cached pieces ``K_{G,k}`` with `tangent_depends_on_step`; checked against the
-   kernels assembled by hand, a full tangent at several step lengths, and finite
-   differences.
-6. Threaded assembly: colouring per subdomain and facet set, scratch per task, the
-   reduction for global unknowns, and barriers between nonlocal passes. **Done** for
-   colouring, units of facets by cell, a scratch and an assembler per task, and results
-   that do not depend on the number of tasks. The reduction for global unknowns, the
-   barriers between nonlocal passes and the flag of a failed local solve wait for the
-   global unknowns, the nonlocal evaluation and the local solves themselves.
-
-## Unresolved questions
-
-1. **The degree of a nonlinear law.** Its output is not a polynomial of its inputs, so
-   "the largest degree of its inputs" is a convention, not a bound. It is exact on linear
-   simplices (where the inputs are constant), and usual elsewhere; a user who wants more
-   gives the degree explicitly. Whether a law may declare a degree of its own is open.
-2. **Hourglass modes.** Reduced integration of bilinear quadrilaterals admits
-   zero-energy modes. Hamersley honours an explicit degree; whether it should warn, or
-   offer stabilisation, is undecided.
-3. **A costly stateless law in several groups** is evaluated once per group. Sharing its
-   values between groups would need a common set of points, which defeats the purpose of
-   separate rules; this is accepted.
-4. **Chunking and the number of tasks** are left to the strategy's options, with defaults
-   chosen when the first threaded assembly can be timed.
+- **Colouring, not atomic assembly.** Colouring gives the same arrays at every run, which
+  is what a Newton iteration being diagnosed needs.
+- **A costly stateless law in several groups** is evaluated once per group. Sharing its
+  values between groups would need a common set of points, which defeats the purpose of
+  separate rules.

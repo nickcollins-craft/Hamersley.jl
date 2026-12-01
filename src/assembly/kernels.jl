@@ -1,4 +1,5 @@
 #=
+YYYY
 Assembly modes and the element kernel contract.
 
 Every element kernel can be asked for the residual only, the tangent only, or both. The
@@ -56,7 +57,7 @@ abstract type AbstractAssemblyMode end
 """
     ResidualOnly()
 
-Assemble the residual, but not the tangent.
+XXXX Assemble the residual, but not the tangent.
 """
 struct ResidualOnly <: AbstractAssemblyMode end
 
@@ -64,7 +65,7 @@ struct ResidualOnly <: AbstractAssemblyMode end
 """
     TangentOnly()
 
-Assemble the tangent, but not the residual.
+XXXX Assemble the tangent, but not the residual.
 """
 struct TangentOnly <: AbstractAssemblyMode end
 
@@ -72,7 +73,7 @@ struct TangentOnly <: AbstractAssemblyMode end
 """
     ResidualAndTangent()
 
-Assemble both the residual and the tangent.
+XXXX Assemble both the residual and the tangent.
 """
 struct ResidualAndTangent <: AbstractAssemblyMode end
 
@@ -89,7 +90,7 @@ abstract type AbstractBlockSelection end
 """
     FullTangent()
 
-Use every block of the tangent: full Newton.
+XXXX Use every block of the tangent: full Newton.
 """
 struct FullTangent <: AbstractBlockSelection end
 
@@ -97,7 +98,7 @@ struct FullTangent <: AbstractBlockSelection end
 """
     BlockDiagonalTangent()
 
-Use only the diagonal blocks (each equation differentiated with respect to its own test
+XXXX Use only the diagonal blocks (each equation differentiated with respect to its own test
 field), as a staggered multiphysics scheme does.
 """
 struct BlockDiagonalTangent <: AbstractBlockSelection end
@@ -118,7 +119,7 @@ abstract type AbstractAssemblyPass end
 """
     AverageInputsPass()
 
-Evaluate and store the input of every nonlocal average at every quadrature point.
+XXXX Evaluate and store the input of every nonlocal average at every quadrature point.
 """
 struct AverageInputsPass <: AbstractAssemblyPass end
 
@@ -126,7 +127,7 @@ struct AverageInputsPass <: AbstractAssemblyPass end
 """
     AveragingPass()
 
-Average the stored inputs over each point's neighbourhood, and store the averages.
+XXXX Average the stored inputs over each point's neighbourhood, and store the averages.
 """
 struct AveragingPass <: AbstractAssemblyPass end
 
@@ -134,7 +135,7 @@ struct AveragingPass <: AbstractAssemblyPass end
 """
     AssemblyPass()
 
-Assemble the residual and tangent cell by cell, reading any stored averages.
+XXXX Assemble the residual and tangent cell by cell, reading any stored averages.
 """
 struct AssemblyPass <: AbstractAssemblyPass end
 
@@ -142,7 +143,7 @@ struct AssemblyPass <: AbstractAssemblyPass end
 """
     evaluation_passes(problem)
 
-Return the passes that assembling `problem` takes, in order: a single
+XXXX Return the passes that assembling `problem` takes, in order: a single
 [`AssemblyPass`](@ref) for a local problem, and [`AverageInputsPass`](@ref),
 [`AveragingPass`](@ref) and [`AssemblyPass`](@ref) for one with nonlocal averages.
 """
@@ -158,7 +159,7 @@ end
 """
     needs_residual(mode)
 
-Return `true` when the assembly mode `mode` asks for the residual.
+XXXX Return `true` when the assembly mode `mode` asks for the residual.
 """
 needs_residual(::ResidualOnly) = true
 needs_residual(::TangentOnly) = false
@@ -168,7 +169,7 @@ needs_residual(::ResidualAndTangent) = true
 """
     needs_tangent(mode)
 
-Return `true` when the assembly mode `mode` asks for the tangent.
+XXXX Return `true` when the assembly mode `mode` asks for the tangent.
 """
 needs_tangent(::ResidualOnly) = false
 needs_tangent(::TangentOnly) = true
@@ -252,11 +253,12 @@ end
 """
     KernelRole
 
-What the kernels built by [`group_kernels`](@ref) integrate.
+What the kernels built by [`group_kernels`](@ref) integrate, in one phase of the schedule.
 
 # Fields
-- `residual::Function`: whether a term (a [`GroupTerm`](@ref)) has its residual
-  integrated.
+- `phase::Int`: the position of the phase; a term not active in it is not integrated.
+- `residual::Function`: whether a term (a [`GroupTerm`](@ref)) active in the phase has its
+  residual integrated.
 - `tangent::Function`: whether it has its tangent integrated.
 - `columns::Union{Nothing,OrderOf}`: the one direction of a cached piece, or `nothing` for
   a `Val` of every field.
@@ -264,6 +266,7 @@ What the kernels built by [`group_kernels`](@ref) integrate.
 - `stores::Bool`: whether the laws write their new state.
 """
 struct KernelRole
+    phase::Int
     residual::Function
     tangent::Function
     columns::Union{Nothing,OrderOf}
@@ -273,35 +276,54 @@ end
 
 
 """
-    ordinary_role(blocks = FullTangent(); cached = member -> false)
+    ordinary_role(blocks = FullTangent(); phase = 1, cached = member -> false)
 
-The role of an ordinary kernel: the residual of every term, the tangent of every term that
-is not `cached`, and the laws' new state written.
+XXXX The role of an ordinary kernel in the phase at position `phase`: the residual of every term
+active in it, the tangent of every such term that is not `cached`, and the laws' new state
+written.
 """
 ordinary_role(
     blocks::AbstractBlockSelection=FullTangent();
+    phase::Int=1,
     cached::Function=member -> false,
-) = KernelRole(member -> true, member -> !cached(member), nothing, blocks, true)
+) = KernelRole(phase, member -> true, member -> !cached(member), nothing, blocks, true)
 
 
 """
-    piece_role(direction, blocks; cached)
+    piece_role(direction, blocks; phase = 1, cached)
 
-The role of the kernel of a cached piece: no residual, the tangent of the `cached` terms
-along `direction` alone, and no state written.
+XXXX The role of the kernel of a cached piece in the phase at position `phase`: no residual, the
+tangent of the `cached` terms active in it along `direction` alone, and no state written.
 """
-piece_role(direction::OrderOf, blocks::AbstractBlockSelection; cached::Function) =
-    KernelRole(member -> false, cached, direction, blocks, false)
+piece_role(
+    direction::OrderOf,
+    blocks::AbstractBlockSelection;
+    phase::Int=1,
+    cached::Function,
+) = KernelRole(phase, member -> false, cached, direction, blocks, false)
+
+
+"""
+    integrates(role, member)
+
+XXXX Return `true` when a kernel in `role` integrates anything of the term of `member` (a
+[`GroupTerm`](@ref)): the term is active in the role's phase, and the role asks for its
+residual or its tangent.
+"""
+integrates(role::KernelRole, member::GroupTerm) =
+    is_active(member, role.phase) && (role.residual(member) || role.tangent(member))
 
 
 """
     group_kernels(problem, state, dofhandler, role = ordinary_role())
 
-Return the kernels of every integration group of `state`, in `role`: one per class of the
-group's cells (or facets) on which the same terms are active, which is usually the whole
-group. A class on which the role integrates nothing has no kernel. A term that reads a
-vertex the evaluation does not yet know is refused here, with every such vertex named,
-rather than part-way through an assembly.
+XXXX Return the kernels of every integration group of `state`, in `role`: one per class of the
+group's cells (or facets) on which the role integrates the same terms, which is usually the
+whole group. Only the terms active in the role's phase are integrated (the groups hold the
+terms of every phase), so a load that a later phase applies, restricts or releases is
+integrated only where it acts. A class on which the role integrates nothing has no kernel.
+A term that reads a vertex the evaluation does not yet know is refused here, with every
+such vertex named, rather than part-way through an assembly.
 """
 function group_kernels(
     problem::Problem,
@@ -312,7 +334,9 @@ function group_kernels(
     kernels = ClassKernel[]
     dimension = Ferrite.getspatialdim(Ferrite.get_grid(dofhandler))
     for (group_index, group) in enumerate(state.groups)
-        for member in group.terms
+        # Only the terms this role integrates need to be evaluable.
+        integrated = member -> integrates(role, member)
+        for member in filter(integrated, group.terms)
             issues = evaluation_issues(problem, member)
             if !isempty(issues)
                 not_yet_implemented(
@@ -320,9 +344,9 @@ function group_kernels(
                 )
             end
         end
-        for (active, entities) in entity_classes(group, state.points[group_index])
-            members = group.terms[active]
-            if !any(member -> role.residual(member) || role.tangent(member), members)
+        classes = entity_classes(group, state.points[group_index], integrated)
+        for (active, entities) in classes
+            if isempty(active)
                 continue
             end
             kernel = class_kernel(
@@ -342,14 +366,26 @@ function group_kernels(
 end
 
 """
-    entity_classes(group, points)
+    entity_classes(group, points, integrated = member -> true)
 
-Return the classes of the cells (or facets) stored for `group`, as `(active, entities)`
-pairs: the positions of the terms active on them, and the entities themselves, in order.
+XXXX Return the classes of the cells (or facets) stored for `group`, as `(active, entities)`
+pairs: the positions of the terms that are `integrated` and cover them, and the entities
+themselves, in order. Entities that no integrated term covers form a class with no terms.
 """
-function entity_classes(group::IntegrationGroup, points::GroupPoints{E}) where {E}
+function entity_classes(
+    group::IntegrationGroup,
+    points::GroupPoints{E},
+    integrated::Function=member -> true,
+) where {E}
+    # A term that is not integrated covers nothing, so that it does not split the classes.
     covers = [
-        group.on_facets ? Set(member.facets) : Set(member.cells) for member in group.terms
+        if !integrated(member)
+            Set{E}()
+        elseif group.on_facets
+            Set(member.facets)
+        else
+            Set(member.cells)
+        end for member in group.terms
     ]
     classes = Tuple{Vector{Int},Vector{E}}[]
     for entity in points.entities
@@ -368,7 +404,7 @@ end
 """
     class_kernel(problem, state, group_index, dofhandler, active, entities, dimension, role)
 
-Lower the terms `active` of the group `group_index` that `role` integrates into the kernel
+XXXX Lower the terms `active` of the group `group_index` that `role` integrates into the kernel
 of the class `entities`.
 """
 function class_kernel(
@@ -382,10 +418,7 @@ function class_kernel(
     role::KernelRole,
 )
     group = state.groups[group_index]
-    members = filter(
-        member -> role.residual(member) || role.tangent(member),
-        group.terms[active],
-    )
+    members = filter(member -> integrates(role, member), group.terms[active])
 
     # Each term's sides are lowered, the laws they read collected in order.
     lowering = Lowering(problem, state, group_index, dimension)
@@ -468,7 +501,7 @@ end
 """
     create_scratch(kernel)
 
-Return a new [`ClassScratch`](@ref) for `kernel`.
+XXXX Return a new [`ClassScratch`](@ref) for `kernel`.
 """
 function create_scratch(kernel::ClassKernel)
     grid = Ferrite.get_grid(kernel.dofhandler)
@@ -497,7 +530,7 @@ end
 """
     element_kernel!(scratch, mode, kernel, entity, state, step)
 
-Integrate every term of `kernel` on the cell (or facet) `entity`, in the current iterate of
+XXXX Integrate every term of `kernel` on the cell (or facet) `entity`, in the current iterate of
 `state` at the end of `step`, into `scratch.residual` and/or `scratch.tangent` (whichever
 `mode` asks for), indexed by the cell's degrees of freedom `scratch.dofs`. The laws that
 store state write their new state into the iterate.
@@ -524,8 +557,6 @@ function element_kernel!(
     fill!(scratch.tangent, 0.0)
     gather!(scratch, kernel, state)
 
-    points = kernel.points
-    base = (points.position[entity] - 1) * points.points
     reference = first(scratch.values)
     for point in 1:Ferrite.getnquadpoints(reference)
         context = PointContext(
@@ -536,7 +567,7 @@ function element_kernel!(
             kernel.laws,
             (),
             step,
-            base + point,
+            entity,
             Ferrite.spatial_coordinate(reference, point, scratch.coordinates),
             point_normal(reference, point, entity),
         )
@@ -548,9 +579,6 @@ function element_kernel!(
 end
 
 
-entity_cell(cell::Int) = cell
-entity_cell(facet::Ferrite.FacetIndex) = first(facet.idx)
-
 point_normal(values, point, ::Int) = nothing
 point_normal(values, point, ::Ferrite.FacetIndex) = Ferrite.getnormal(values, point)
 
@@ -558,7 +586,7 @@ point_normal(values, point, ::Ferrite.FacetIndex) = Ferrite.getnormal(values, po
 """
     reinit_values!(scratch, cell, entity)
 
-Reinitialise every field's values on `cell` (and on the facet, for a facet `entity`).
+XXXX Reinitialise every field's values on `cell` (and on the facet, for a facet `entity`).
 Values are reinitialised with the cell itself, not only its coordinates, because some
 families need its orientation.
 """
@@ -584,7 +612,7 @@ end
 """
     gather!(scratch, kernel, state)
 
-Copy each field's coefficients on the current cell from the iterate into the scratch, and,
+XXXX Copy each field's coefficients on the current cell from the iterate into the scratch, and,
 when the kernel reads them, the coefficients of each level of its history.
 """
 function gather!(scratch::ClassScratch, kernel::ClassKernel, state::StepState)
@@ -612,7 +640,7 @@ end
 """
     integrate_terms!(scratch, mode, context, dΩ, kernel)
 
-Add the contribution of the kernel's terms at the point of `context`, with weight `dΩ`: the
+XXXX Add the contribution of the kernel's terms at the point of `context`, with weight `dΩ`: the
 residual of its `terms` and the tangent of its `tangent_terms`, whichever `mode` asks for.
 """
 function integrate_terms!(scratch, mode, context, dΩ, kernel::ClassKernel)
@@ -659,7 +687,7 @@ end
 """
     tangent_blocks!(scratch, term, context, dΩ, kernel, columns)
 
-Add the blocks of the tangent of `term` along each direction of `columns`: the term's test
+XXXX Add the blocks of the tangent of `term` along each direction of `columns`: the term's test
 field's rows, the direction's field's columns. A block whose flux does not vary along the
 direction is `Zero` by type, and a block the kernel's block selection drops is known from
 the types as well; both are skipped when the kernel is compiled.
@@ -699,7 +727,7 @@ end
 """
     keeps_block(blocks, term, direction)
 
-Return `true` when the block selection `blocks` keeps the block of the tangent of `term`
+XXXX Return `true` when the block selection `blocks` keeps the block of the tangent of `term`
 along `direction`: every block for [`FullTangent`](@ref), and only those of the term's own
 test field for [`BlockDiagonalTangent`](@ref).
 """
@@ -711,7 +739,7 @@ keeps_block(::BlockDiagonalTangent, ::CompiledTerm{F}, direction::Direction) whe
 """
     term_sign(term)
 
-Return the sign with which `term` enters the residual: that of its load's quantity for the
+XXXX Return the sign with which `term` enters the residual: that of its load's quantity for the
 boundary term of a natural condition (see [`residual_sign`](@ref)), and ``+1`` otherwise.
 """
 term_sign(term::Term) = term_flux(term) isa BoundaryLoad ?

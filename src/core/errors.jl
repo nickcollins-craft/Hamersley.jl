@@ -1,4 +1,5 @@
 #=
+YYYY
 Errors shared across the package.
 
 Hamersley is being built structure-first: many functions exist so that the shape of the
@@ -11,7 +12,7 @@ placeholder" apart from a genuine bug.
 """
     NotYetImplemented(feature)
 
-Exception thrown by functions whose interface is fixed but whose implementation has not
+XXXX Exception thrown by functions whose interface is fixed but whose implementation has not
 been written yet.
 
 # Fields
@@ -38,7 +39,7 @@ end
 """
     not_yet_implemented(feature)
 
-Throw a [`NotYetImplemented`](@ref) error describing `feature`.
+XXXX Throw a [`NotYetImplemented`](@ref) error describing `feature`.
 
 This is the single entry point that placeholder functions use, so that every placeholder
 fails in the same, recognisable way.

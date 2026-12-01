@@ -1,4 +1,5 @@
 #=
+YYYY
 The cached-factorisation strategy for linear problems.
 
 For a problem whose residual is affine, one Newton step from the predictor is exact:
@@ -30,7 +31,7 @@ loop is run.
 """
     CachedFactorisationStrategy()
 
-Solve an affine problem with a single back-substitution per step, refactorising the
+XXXX Solve an affine problem with a single back-substitution per step, refactorising the
 tangent only when its [`FactorisationKey`](@ref) changes.
 """
 struct CachedFactorisationStrategy <: AbstractSolverStrategy end
