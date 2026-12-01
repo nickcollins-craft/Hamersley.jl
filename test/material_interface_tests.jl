@@ -49,10 +49,16 @@ Tests of the constitutive law interface and the library declarations.
         )
         @test Hamersley.declared_dependencies(constant, :P) == ()
         step = TimeStep(t_n=0.0, dt=1.0)
-        @test_throws NotYetImplemented Hamersley.constitutive_update(law, (;), nothing, step)
+        @test_throws NotYetImplemented Hamersley.constitutive_update(
+            law,
+            (;),
+            nothing,
+            step,
+        )
 
-        # A bare step length is no longer a step.
-        @test_throws MethodError Hamersley.constitutive_update(law, (;), nothing, 1.0)
+        # A law whose own method is untyped in the step is not ambiguous with the fallback.
+        signature = (typeof(law), Any, Any, Any)
+        @test length(methods(Hamersley.constitutive_update, signature)) == 1
     end
 
     @testset "Bindings" begin

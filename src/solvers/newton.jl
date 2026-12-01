@@ -18,32 +18,6 @@ abstract type AbstractSolverStrategy end
 
 
 """
-    AbstractBlockSelection
-
-Supertype of choices of which tangent blocks a strategy assembles and uses. What the graph
-can differentiate is kept separate from which blocks a solver actually uses.
-"""
-abstract type AbstractBlockSelection end
-
-
-"""
-    FullTangent()
-
-Use every block of the tangent: full Newton.
-"""
-struct FullTangent <: AbstractBlockSelection end
-
-
-"""
-    BlockDiagonalTangent()
-
-Use only the diagonal blocks (each equation differentiated with respect to its own test
-field), as a staggered multiphysics scheme does.
-"""
-struct BlockDiagonalTangent <: AbstractBlockSelection end
-
-
-"""
     AbstractNonlocalTangent
 
 Supertype of the choices of how the tangent of a nonlocal average is treated.

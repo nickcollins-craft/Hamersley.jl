@@ -1,16 +1,20 @@
 # Quadrature and assembly: design
 
 !!! note "Status"
-    This page is a design. Steps 1 to 3 of the implementation order are implemented: the
+    This page is a design. Steps 1 to 5 of the implementation order are implemented: the
     `quadrature` keyword of `Term` and `NaturalBC`, the automatic degree, the translation of
     a degree into a Ferrite order (`ferrite_quadrature_order`, tested for exactness on
     every shape) and a rule (`quadrature_rule`), the raising of automatic degrees so that
     data stored at quadrature points lives at one set of points, the verification of what
     explicit degrees leave in disagreement (rule 13), the report in `explain`, and the
     subdomains and integration groups of a problem on a grid, with per-task cell and facet
-    values, and law states stored per group in the `StepState`. `compile`,
-    `element_kernel!` and `assemble!` are still stubs; the rest of the page records what
-    they must allow.
+    values, law states stored per group in the `StepState`, and the first element kernels,
+    lowered into typed nodes so that they are inferred and allocation-free (see the sections
+    on kernels and scratch, and on kernel generation). Global assembly is implemented too,
+    with the block selection, the cached pieces of the tangent (see "Global assembly, as
+    implemented") and coloured threaded assembly (see "Threaded assembly"). `compile` is
+    still a stub; the rest of the page records what it, and the parts of threaded assembly
+    that wait for global unknowns and nonlocal evaluation, must allow.
 
 The earlier `finite_element_system` code could do two things the present structure cannot
 yet express:
@@ -231,6 +235,39 @@ no "explicit" mass, built once per step from the density at the start of the ste
 held while the density itself changes: the tangent and the residual would then disagree
 with the formulation, and a converged step would not be a solution of it.
 
+### Global assembly, as implemented
+
+`GlobalAssembly(problem, state, dofhandler; block_selection, cache_affine_terms = true)`
+keeps what assembly reuses: the ordinary class kernels, a `CachedPiece` per field and order
+of derivative that the cached terms vary along, a scratch per kernel, and the sparsity
+pattern. `assemble!(residual, tangent, mode, assembly, state, step)` adds each piece, scaled
+by its factor over the step, to the tangent's stored values (rebuilding it first if it is
+stale), and then runs the ordinary kernels, which integrate every term's residual and the
+tangent of the terms that are not cached. Three choices are worth recording:
+
+- **A piece is a direction of variation, not a term.** The kernel of ``K_{G,k}`` is an
+  ordinary class kernel whose one column direction is `OrderOf{G,k}`: a field operator of
+  ``G`` varies along it only for ``k = 0``, a rate of ``G`` only for its own order, with the
+  integrator's factor left out, and everything else is `Zero` by type. The pieces are
+  therefore exactly the terms of ``∂r/∂x_G = \sum_k a_k ∂r/∂x_G^{(k)}``, built by the same
+  code that builds the full tangent, and the tests compare their sum with a tangent
+  assembled in full, at several step lengths.
+- **Building a piece writes no state.** Its kernel evaluates its laws for their tangents
+  only, so that building or rebuilding a piece in the middle of a step leaves the iterate's
+  law states as the last residual left them.
+- **The residual is not split.** Every term's residual is integrated cell by cell, so the
+  laws are evaluated (and their state written) whenever the residual is assembled. Taking
+  the residual of a cached term as a product with its piece is possible, but would need its
+  constant part (a load, a law's state at ``t_n``) separately, and is left for when it is
+  timed.
+
+The block selection is a type parameter of the kernels: under `BlockDiagonalTangent` a
+block between an equation and another field is removed when the kernel is compiled, and the
+sparsity pattern holds only the diagonal blocks. Under `FullTangent` the pattern holds the
+blocks that `coupling_matrix(problem)` reads from the graph, so a block that no term can
+fill (the heat equation against the displacement, in uncoupled conduction) is not stored.
+`assemble!` refuses a tangent with another pattern, since pieces are added entry by entry.
+
 ## Kernels and scratch
 
 The compile step produces, per integration group, a **kernel** that holds only what does
@@ -245,16 +282,134 @@ freedom are addressed. Everything that does change is **scratch**, owned by one 
 - a task-local assembler, `start_assemble(K, f; fillzero = false)`;
 - task-local buffers for the rows of global unknowns (below).
 
-The kernel contract becomes
+The kernel contract is (implemented)
 
 ```julia
-element_kernel!(scratch, mode, kernel, cell, local_solution, state)
+element_kernel!(scratch, mode, kernel, entity, state, step)
 ```
 
-with the local arrays inside `scratch`. Scratch is created once per task
-(`create_scratch(compiled)`) and kept for the whole analysis. The same contract adds one
-rule for laws: `constitutive_update` must not mutate the law, which holds parameters only;
-a law that needs a workspace takes it from the scratch.
+with the local arrays and the cell's degrees of freedom inside `scratch`, the iterate and
+the history read from the `StepState`, and `entity` a cell or a facet. `group_kernels`
+builds one `ClassKernel` per class of cells of each integration group, and
+`create_scratch(kernel)` one `ClassScratch` per task, kept for the whole analysis. The same contract adds one rule for
+laws: `constitutive_update` must not mutate the law, which holds parameters only; a law
+that needs a workspace takes it from the scratch.
+
+**What the first kernels evaluate** (`assembly/evaluation.jl`). Each vertex has a value at
+a point and a variation along each shape function, built by the chain rule; a variation
+that is structurally zero is skipped, so a block of the tangent that the graph says is
+empty is never computed. Laws are evaluated once per point, whatever number of terms read
+them, from their state at ``t_n``, and write their new state into the iterate. The kernels
+integrate:
+
+- test sides that are field operators (a value, a gradient, a divergence, ``ε``, ``F``),
+  whose variations do not depend on the solution;
+- fluxes built from field operators, the outputs of laws, rates and previous values of
+  field operators (through the fields' history and the integrator's `rate`), and the loads
+  of natural conditions: tractions, pressures (``-p n_0``), normal fluxes, on all or some
+  components, uniform, tabulated, functions of position, or Robin values;
+- reference measures, and current measures under small strains.
+
+Everything else (a Green–Lagrange test side, transforms under finite strains, kinematic
+maps, averages, lagged state, rates of derived quantities, follower loads under finite
+strains, second gradients) is refused when the kernel is built, with every such vertex
+and the term it is in named, rather than part-way through an assembly.
+
+The library laws evaluate: `IsotropicLinearElasticity` (plane strain in 2D), `NeoHookean`
+(stress and tangent from the stored energy by automatic differentiation) and a new
+`LinearInertia(; density)`. They are checked against hand-written Ferrite assembly (the
+stiffness and traction of linear elasticity, ``K + M/(β Δt^2)`` under Newmark with the mass
+at three points and the stiffness at one) and against finite differences of the residual
+(Newmark inertia with a moving history, neo-Hookean finite strains, a Robin support).
+
+The first version of this evaluation dispatched on the vertices at run time and allocated
+per point; it has been replaced by the typed kernels below, against the same tests (which
+compare with Ferrite and with finite differences, not with the implementation). The tests
+also check that every kernel is inferred and allocates nothing per cell.
+
+## Kernel generation (decided, implemented)
+
+The formulation graph is concretely typed already (a `Term` of a `Variation` of an
+`InfinitesimalStrain`, paired with the output of a `Constitutive` binding of an
+`IsotropicLinearElasticity`, is one concrete type), but two things keep a kernel that walks
+it from being type-stable: the terms are reached through abstract fields, and a field's
+name is a value (`Value(:u).field`), so whether a vertex varies along a field can only be
+known at run time. The compile step removes both by **lowering**, not by generating code:
+
+1. **Typed nodes.** Each term's test side and flux are lowered into compiled nodes whose
+   type parameters carry what the graph holds as values: the field and the operator of a
+   field operator (`FieldNode{:u,SymmetricGradientOp}`), the position of a law among the
+   laws evaluated at a point and the output read (`LawOutputNode{1,:σ}`), the field,
+   operator and order of a rate, with its integrator. Evaluation is then ordinary multiple
+   dispatch on those types; Julia specialises it for the problem at hand. No `@generated`
+   function, `eval` or generated source is involved.
+2. **Structural zeros by type.** The variation of a node along a field it does not depend
+   on is a singleton `Zero()`, chosen by dispatch on the field (`Val{:u}`) and the node's
+   type parameters, with the arithmetic that absorbs it. A block of the tangent whose
+   variation is `Zero` is removed when the kernel is compiled, not tested at run time.
+3. **Laws once per point, in order.** Lowering pushes a law after the laws its inputs
+   read, so the laws of a kernel are topologically sorted. At each point they are
+   evaluated in that order into a tuple of `(outputs, tangents)`, each reading the results
+   of the ones before it, and a law output node reads its law's result by position. A law
+   that feeds another law, or several terms, is evaluated once.
+4. **One kernel per class of cells.** Terms of one integration group may cover different
+   cells (a term restricted to a cell set). The cells of a group are split into classes
+   that have the same active terms, and each class has its own kernel, holding only the
+   terms and laws active on it. A law is therefore never evaluated on a cell that none of
+   its terms covers (where, say, a neo-Hookean law of another region could meet
+   ``\det F \le 0``). Usually a group is one class.
+5. **Typed storage.** A kernel holds its laws' state vectors (history and iterate) with
+   their concrete element types, taken from the `StepState`; the scratch holds each
+   field's cell coefficients, and each level of its history, as named tuples of vectors.
+
+The contract of the kernels is unchanged: values and variations, laws from ``t_n`` writing
+the iterate, `element_kernel!(scratch, mode, kernel, entity, state, step)` with one
+scratch per task (now per class kernel).
+
+**As implemented** (`assembly/evaluation.jl` and `assembly/kernels.jl`), the lowering covers
+everything the first evaluation did: field operators, law outputs (including laws that read
+laws), rates and previous values of field operators, and the loads of natural conditions
+(a `LoadNode` with its quantity and value types as parameters, and its components as a
+tuple). Facets choose their normal and their reinitialisation by the type of the entity, so
+a facet kernel is as typed as a cell kernel. Every kernel in the tests is inferred and
+allocates nothing per cell, including those with Robin values, pressures, normal fluxes and
+laws with state.
+
+**Evidence.** A prototype of the lowering (field operators, law outputs including a law
+that reads another, rates through the history and the integrator, a law with state) was
+checked cell by cell against the present evaluator on a ``20 × 20`` grid of triangles:
+
+| Case                          | Difference | Bytes per cell | Inferred | µs per cell, typed (present) |
+| ----------------------------- | ---------- | -------------- | -------- | ---------------------------- |
+| linear elasticity             | 0          | 0              | yes      | 0.82 (10.3)                  |
+| elasticity, Newmark inertia   | 0          | 0              | yes      | 1.99 (52.3)                  |
+| neo-Hookean, finite strains   | 0          | 0              | yes      | 0.80 (31.0)                  |
+| a law reading another law     | 0          | 0              | yes      | 1.00 (15.4)                  |
+| a law with state              | 0          | 0              | yes      | 0.84 (10.5)                  |
+
+The results agree to the last bit, and the kernels are inferred and allocation-free per
+cell. Loads, facets and several fields were not prototyped; they follow the same pattern
+(a load node with its prescription and quantity as type parameters, facet values in the
+scratch, one `Val` per field in the tangent's columns).
+
+**Costs and risks.**
+
+- Each class kernel is a new specialisation, compiled on first use: the latency of the
+  first assembly grows with the size of the formulation. That is the price of a kernel
+  specialised to the problem, and is paid once per problem.
+- Recursion over long tuples of terms or laws can exceed what inference unrolls; a class
+  with very many terms may need splitting. None of the formulations in the tests comes
+  near it.
+- A law whose own `constitutive_update` is not type-stable makes its kernel unstable. The
+  library laws are, and the tests will check that each one's update is inferred.
+
+**Alternatives set aside.** Keeping the run-time evaluator and wrapping it in function
+wrappers removes the dynamic calls at the boundary but not the run-time dispatch inside,
+nor the allocations. Generating source code per term (generated functions, or functions
+built at run time) gives the same specialisation as lowering, with code that is harder to
+read, check and debug. Parametrising the formulation's vertices by field name
+(`Value{:u}`) would make the user-facing graph carry type parameters it does not need,
+against the rule that the formulation layer stays loose and readable.
 
 ## Threaded assembly
 
@@ -270,6 +425,19 @@ reproducible, which matters when diagnosing a Newton iteration.
 Ferrite's atomic assemblers (`start_assemble(…; atomic = true)`) are the alternative: no
 colouring, but the order of additions depends on scheduling, so results vary in the last
 bits. An option of the strategy chooses between them; colouring is the default.
+
+**As implemented** (`assembly/schedule.jl`): every class kernel, ordinary or of a cached
+piece, is a `ClassRun` holding the kernel, one scratch per task, and its entities grouped
+into units, one per cell (the cell, or its facets in the class), coloured with
+`create_coloring` over the cells of the class. Classes and colours run one after another;
+within a colour, the units are split into contiguous chunks, one task each, and each task
+scatters through a Ferrite assembler of its own (an assembler holds the buffers it sorts
+degrees of freedom in). `GlobalAssembly(…; tasks = Threads.nthreads())` sets the number of
+tasks. The tests check that no two units of a colour share a degree of freedom, that a
+corner cell's two facets form one unit, and that the residual and tangent with 1, 2 and 5
+tasks are equal to the last bit (and they pass on four threads as on one). The atomic
+alternative is not implemented: colouring gives the same arrays at every run, which is
+what a Newton iteration being diagnosed needs.
 
 What colouring alone does not settle:
 
@@ -308,7 +476,8 @@ boundaries) is a separate question, and not part of this design.
   from "closures over Ferrite cell values" to closures over laws and parameters.
 - The law contract gains "does not mutate the law" and the optional
   `tangent_depends_on_step`.
-- Solver strategies assemble the tangent from cached and variable pieces.
+- Solver strategies assemble the tangent from cached and variable pieces (`GlobalAssembly`,
+  done; the solvers that call it are not written yet).
 
 ## Settled decisions
 
@@ -340,10 +509,20 @@ accident.
 3. Point data indexed by group, with the `StepState` of the time-integration design.
    **Done** for law states and lagged snapshots; the stored history of derived quantities
    and the stored values of nonlocal averages wait for the kernels that give their types.
-4. The split of kernels from scratch, with the first real kernels.
-5. Serial assembly over groups, with cached tangent pieces.
+4. The split of kernels from scratch, with the first real kernels. **Done**, for the
+   vertices listed in the section on kernels and scratch, lowered into typed nodes (see
+   kernel generation): inferred and allocation-free per cell.
+5. Serial assembly over groups, with cached tangent pieces. **Done**: `GlobalAssembly` and
+   `assemble!`, the block selection in the kernels' types and in the sparsity pattern, and
+   the cached pieces ``K_{G,k}`` with `tangent_depends_on_step`; checked against the
+   kernels assembled by hand, a full tangent at several step lengths, and finite
+   differences.
 6. Threaded assembly: colouring per subdomain and facet set, scratch per task, the
-   reduction for global unknowns, and barriers between nonlocal passes.
+   reduction for global unknowns, and barriers between nonlocal passes. **Done** for
+   colouring, units of facets by cell, a scratch and an assembler per task, and results
+   that do not depend on the number of tasks. The reduction for global unknowns, the
+   barriers between nonlocal passes and the flag of a failed local solve wait for the
+   global unknowns, the nonlocal evaluation and the local solves themselves.
 
 ## Unresolved questions
 

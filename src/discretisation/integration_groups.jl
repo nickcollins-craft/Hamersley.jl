@@ -63,13 +63,15 @@ end
 
 
 """
-    GroupTerm(label, term, cells, facets)
+    GroupTerm(label, test_field, term, cells, facets)
 
 A term as integrated by one integration group: the cells (for a volume term) or facets
 (for a term on facets) of the group's subdomain that it covers.
 
 # Fields
 - `label::String`: the term's label, as in [`labelled_terms`](@ref).
+- `test_field::Symbol`: the test field of the equation the term belongs to, with respect
+  to which its test side is varied.
 - `term::Term`: the term.
 - `cells::Vector{Int}`: the cells it is integrated over (empty for a term on facets).
 - `facets::Vector{Ferrite.FacetIndex}`: the facets it is integrated over (empty for a
@@ -77,6 +79,7 @@ A term as integrated by one integration group: the cells (for a volume term) or 
 """
 struct GroupTerm
     label::String
+    test_field::Symbol
     term::Term
     cells::Vector{Int}
     facets::Vector{Ferrite.FacetIndex}
@@ -132,8 +135,8 @@ function integration_groups(problem::Problem, grid::Ferrite.AbstractGrid)
         # Each term joins the group of its rule, if it covers any of the subdomain.
         keyed = Dict{Tuple{Bool,Int},Vector{GroupTerm}}()
         keys_in_order = Tuple{Bool,Int}[]
-        for (label, term) in labelled_terms(problem)
-            member = group_term(label, term, subdomain, grid)
+        for (label, field, term) in tested_terms(problem)
+            member = group_term(label, field, term, subdomain, grid)
             if member === nothing
                 continue
             end
@@ -186,13 +189,14 @@ end
 
 
 """
-    group_term(label, term, subdomain, grid)
+    group_term(label, test_field, term, subdomain, grid)
 
 Return the [`GroupTerm`](@ref) of `term` on `subdomain`, or `nothing` when the term covers
 none of it.
 """
 function group_term(
     label::String,
+    test_field::Symbol,
     term::Term,
     subdomain::Subdomain,
     grid::Ferrite.AbstractGrid,
@@ -208,7 +212,7 @@ function group_term(
         if isempty(cells)
             return nothing
         end
-        return GroupTerm(label, term, cells, Ferrite.FacetIndex[])
+        return GroupTerm(label, test_field, term, cells, Ferrite.FacetIndex[])
     elseif is_boundary_term(term)
         if domain === nothing
             not_yet_implemented("boundary terms over the whole boundary; name a facet set")
@@ -221,7 +225,7 @@ function group_term(
         if isempty(facets)
             return nothing
         end
-        return GroupTerm(label, term, Int[], facets)
+        return GroupTerm(label, test_field, term, Int[], facets)
     else
         not_yet_implemented("integration of interface terms")
         return nothing

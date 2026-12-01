@@ -654,3 +654,9 @@ accident.
   Dirichlet, Neumann and Robin name forms of value. A Robin condition is a `Robin` value
   of a natural condition, so at most one natural condition loads each component, with no
   exception.
+- **The residual is the internal virtual work less the loads that act on the body, plus
+  the fluxes that leave it.** Each boundary quantity declares which (`residual_sign`):
+  tractions, pressures, double forces and edge forces act on the body and enter with a
+  minus sign; normal fluxes, positive outwards, enter with a plus sign. So
+  `Robin(-k; reference = u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a
+  convective face, as written above.

@@ -77,6 +77,32 @@ Assemble both the residual and the tangent.
 struct ResidualAndTangent <: AbstractAssemblyMode end
 
 
+"""
+    AbstractBlockSelection
+
+Supertype of choices of which tangent blocks a strategy assembles and uses. What the graph
+can differentiate is kept separate from which blocks a solver actually uses.
+"""
+abstract type AbstractBlockSelection end
+
+
+"""
+    FullTangent()
+
+Use every block of the tangent: full Newton.
+"""
+struct FullTangent <: AbstractBlockSelection end
+
+
+"""
+    BlockDiagonalTangent()
+
+Use only the diagonal blocks (each equation differentiated with respect to its own test
+field), as a staggered multiphysics scheme does.
+"""
+struct BlockDiagonalTangent <: AbstractBlockSelection end
+
+
 # ---------------------------------------------------------------------------------------- #
 # ------------------------------------ Assembly passes ----------------------------------- #
 # ---------------------------------------------------------------------------------------- #
@@ -149,23 +175,544 @@ needs_tangent(::TangentOnly) = true
 needs_tangent(::ResidualAndTangent) = true
 
 
-"""
-    element_kernel!(local_residual, local_tangent, mode, kernel, cell, local_solution,
-                    state)
+# ---------------------------------------------------------------------------------------- #
+# ---------------------------------- Kernels and scratch --------------------------------- #
+# ---------------------------------------------------------------------------------------- #
 
-Evaluate the element contributions of `kernel` on `cell` in the given `mode`, overwriting
-`local_residual` and/or `local_tangent` (whichever `mode` asks for) and updating the
-internal state of the cell's quadrature points in `state`.
+"""
+    ClassKernel
+
+The kernel of one class of cells (or facets) of an integration group: those on which the
+same terms are active. It holds what does not change while assembling, concretely typed:
+the terms and the laws they read, lowered into typed nodes (see `evaluation.jl`), each
+field's local degrees of freedom, the fields' histories, where the group's points are
+stored, and the cells or facets of the class. It holds nothing that assembly writes to,
+except through the law states it points to, one slot per point; so any number of tasks may
+use it at once, each with its own [`ClassScratch`](@ref), on different cells.
+
+A kernel has a role, given by what it integrates. An ordinary kernel integrates the
+residual of every active term and the tangent of those not cached, along every field, and
+writes the laws' new state. The kernel of a cached piece of the tangent (see
+[`CachedPiece`](@ref)) integrates no residual, and the tangent of the cached terms along
+one field and one order of derivative alone, and writes no state.
+
+# Fields
+- `terms::T`: the terms whose residual it integrates, as a tuple of
+  [`CompiledTerm`](@ref)s.
+- `tangent_terms::Tt`: the terms whose tangent it integrates.
+- `laws::L`: the laws they read, in the order they are evaluated, as a tuple of
+  [`LawNode`](@ref)s.
+- `ranges::R`: each field's local degrees of freedom on a cell of the subdomain.
+- `columns::Cs`: the [`Direction`](@ref)s of the tangent's columns: a `Val` of each field,
+  or the one [`OrderOf`](@ref) of a cached piece.
+- `blocks::B`: which blocks of the tangent are kept ([`FullTangent`](@ref) or
+  [`BlockDiagonalTangent`](@ref)).
+- `stores::W`: `Val(true)` when the laws write their new state into the iterate.
+- `histories::H`: each field's [`FieldLevels`](@ref).
+- `reads_history::Bool`: whether some term reads a rate or a previous value.
+- `points::P`: where the group's points are stored ([`GroupPoints`](@ref)).
+- `entities::Vector{E}`: the cells (or facets) of the class.
+- `group::G`: the integration group.
+- `group_index::Int`: its position among the groups of the [`StepState`](@ref).
+- `labels::Vector{String}`: the labels of the class's terms, for messages.
+- `dofhandler::D`: the degree-of-freedom handler.
+"""
+struct ClassKernel{
+    T<:Tuple,
+    Tt<:Tuple,
+    L<:Tuple,
+    R<:NamedTuple,
+    Cs<:Tuple,
+    B<:AbstractBlockSelection,
+    W<:Val,
+    H<:NamedTuple,
+    P,
+    E,
+    G,
+    D,
+}
+    terms::T
+    tangent_terms::Tt
+    laws::L
+    ranges::R
+    columns::Cs
+    blocks::B
+    stores::W
+    histories::H
+    reads_history::Bool
+    points::P
+    entities::Vector{E}
+    group::G
+    group_index::Int
+    labels::Vector{String}
+    dofhandler::D
+end
+
+
+"""
+    KernelRole
+
+What the kernels built by [`group_kernels`](@ref) integrate.
+
+# Fields
+- `residual::Function`: whether a term (a [`GroupTerm`](@ref)) has its residual
+  integrated.
+- `tangent::Function`: whether it has its tangent integrated.
+- `columns::Union{Nothing,OrderOf}`: the one direction of a cached piece, or `nothing` for
+  a `Val` of every field.
+- `blocks::AbstractBlockSelection`: which blocks of the tangent are kept.
+- `stores::Bool`: whether the laws write their new state.
+"""
+struct KernelRole
+    residual::Function
+    tangent::Function
+    columns::Union{Nothing,OrderOf}
+    blocks::AbstractBlockSelection
+    stores::Bool
+end
+
+
+"""
+    ordinary_role(blocks = FullTangent(); cached = member -> false)
+
+The role of an ordinary kernel: the residual of every term, the tangent of every term that
+is not `cached`, and the laws' new state written.
+"""
+ordinary_role(
+    blocks::AbstractBlockSelection=FullTangent();
+    cached::Function=member -> false,
+) = KernelRole(member -> true, member -> !cached(member), nothing, blocks, true)
+
+
+"""
+    piece_role(direction, blocks; cached)
+
+The role of the kernel of a cached piece: no residual, the tangent of the `cached` terms
+along `direction` alone, and no state written.
+"""
+piece_role(direction::OrderOf, blocks::AbstractBlockSelection; cached::Function) =
+    KernelRole(member -> false, cached, direction, blocks, false)
+
+
+"""
+    group_kernels(problem, state, dofhandler, role = ordinary_role())
+
+Return the kernels of every integration group of `state`, in `role`: one per class of the
+group's cells (or facets) on which the same terms are active, which is usually the whole
+group. A class on which the role integrates nothing has no kernel. A term that reads a
+vertex the evaluation does not yet know is refused here, with every such vertex named,
+rather than part-way through an assembly.
+"""
+function group_kernels(
+    problem::Problem,
+    state::StepState,
+    dofhandler::Ferrite.DofHandler,
+    role::KernelRole=ordinary_role(),
+)
+    kernels = ClassKernel[]
+    dimension = Ferrite.getspatialdim(Ferrite.get_grid(dofhandler))
+    for (group_index, group) in enumerate(state.groups)
+        for member in group.terms
+            issues = evaluation_issues(problem, member)
+            if !isempty(issues)
+                not_yet_implemented(
+                    "the evaluation of $(join(issues, ", ")) (in $(member.label))",
+                )
+            end
+        end
+        for (active, entities) in entity_classes(group, state.points[group_index])
+            members = group.terms[active]
+            if !any(member -> role.residual(member) || role.tangent(member), members)
+                continue
+            end
+            kernel = class_kernel(
+                problem,
+                state,
+                group_index,
+                dofhandler,
+                active,
+                entities,
+                dimension,
+                role,
+            )
+            push!(kernels, kernel)
+        end
+    end
+    return kernels
+end
+
+"""
+    entity_classes(group, points)
+
+Return the classes of the cells (or facets) stored for `group`, as `(active, entities)`
+pairs: the positions of the terms active on them, and the entities themselves, in order.
+"""
+function entity_classes(group::IntegrationGroup, points::GroupPoints{E}) where {E}
+    covers = [
+        group.on_facets ? Set(member.facets) : Set(member.cells) for member in group.terms
+    ]
+    classes = Tuple{Vector{Int},Vector{E}}[]
+    for entity in points.entities
+        active = [index for (index, covered) in enumerate(covers) if entity in covered]
+        position = findfirst(class -> first(class) == active, classes)
+        if position === nothing
+            push!(classes, (active, E[entity]))
+        else
+            push!(last(classes[position]), entity)
+        end
+    end
+    return classes
+end
+
+
+"""
+    class_kernel(problem, state, group_index, dofhandler, active, entities, dimension, role)
+
+Lower the terms `active` of the group `group_index` that `role` integrates into the kernel
+of the class `entities`.
+"""
+function class_kernel(
+    problem::Problem,
+    state::StepState,
+    group_index::Int,
+    dofhandler::Ferrite.DofHandler,
+    active::Vector{Int},
+    entities::Vector,
+    dimension::Int,
+    role::KernelRole,
+)
+    group = state.groups[group_index]
+    members = filter(
+        member -> role.residual(member) || role.tangent(member),
+        group.terms[active],
+    )
+
+    # Each term's sides are lowered, the laws they read collected in order.
+    lowering = Lowering(problem, state, group_index, dimension)
+    compiled = [
+        CompiledTerm{member.test_field}(
+            lower(term_test(member.term).vertex, lowering),
+            lower(term_flux(member.term), lowering),
+            term_sign(member.term),
+        ) for member in members
+    ]
+    terms =
+        Tuple(term for (term, member) in zip(compiled, members) if role.residual(member))
+    tangent_terms =
+        Tuple(term for (term, member) in zip(compiled, members) if role.tangent(member))
+
+    # The subdomain's sub-handler addresses each field's local degrees of freedom.
+    first_cell = first(group.subdomain.cells)
+    subhandler = only(
+        filter(handler -> first_cell in handler.cellset, dofhandler.subdofhandlers),
+    )
+    names = Tuple(field_names(problem))
+    ranges = NamedTuple{names}(Tuple(Ferrite.dof_range(subhandler, name) for name in names))
+    histories = NamedTuple{names}(Tuple(field_entry(state, name) for name in names))
+    reads_history = any(
+        member -> any(
+            vertex -> vertex isa Union{Rate,Previous},
+            collect_vertices(term_flux(member.term)),
+        ),
+        members,
+    )
+    columns = role.columns === nothing ? map(Val, names) : (role.columns,)
+    return ClassKernel(
+        terms,
+        tangent_terms,
+        Tuple(lowering.nodes),
+        ranges,
+        columns,
+        role.blocks,
+        Val(role.stores),
+        histories,
+        reads_history,
+        state.points[group_index],
+        entities,
+        group,
+        group_index,
+        String[member.label for member in members],
+        dofhandler,
+    )
+end
+
+
+"""
+    ClassScratch
+
+Everything one task writes while it assembles a class: its own Ferrite values (mutated by
+every `reinit!`), the degrees of freedom and coordinates of the current cell, each field's
+coefficients on it (and in each level of its history), and the local residual and
+tangent. A task builds its scratch once with [`create_scratch`](@ref) and keeps it.
+
+# Fields
+- `values::V`: the group's values, one per field (see [`group_values`](@ref)).
+- `dofs::Vector{Int}`: the global degrees of freedom of the current cell.
+- `coordinates::Vector{X}`: the coordinates of its nodes.
+- `coefficients::C`: each field's coefficients on the cell, in the iterate.
+- `history::H`: each field's coefficients on the cell in each level of its history.
+- `residual::Vector{Float64}`: the local residual.
+- `tangent::Matrix{Float64}`: the local tangent.
+"""
+struct ClassScratch{V<:NamedTuple,X,C<:NamedTuple,H<:NamedTuple}
+    values::V
+    dofs::Vector{Int}
+    coordinates::Vector{X}
+    coefficients::C
+    history::H
+    residual::Vector{Float64}
+    tangent::Matrix{Float64}
+end
+
+
+"""
+    create_scratch(kernel)
+
+Return a new [`ClassScratch`](@ref) for `kernel`.
+"""
+function create_scratch(kernel::ClassKernel)
+    grid = Ferrite.get_grid(kernel.dofhandler)
+    cell = first(kernel.group.subdomain.cells)
+    count = Ferrite.ndofs_per_cell(kernel.dofhandler, cell)
+    names = keys(kernel.ranges)
+    coefficients = map(range -> zeros(length(range)), kernel.ranges)
+    history = NamedTuple{names}(
+        Tuple(
+            Tuple(zeros(length(kernel.ranges[name])) for _ in kernel.histories[name].levels)
+            for name in names
+        ),
+    )
+    return ClassScratch(
+        group_values(kernel.group),
+        zeros(Int, count),
+        similar(Ferrite.getcoordinates(grid, cell)),
+        coefficients,
+        history,
+        zeros(count),
+        zeros(count, count),
+    )
+end
+
+
+"""
+    element_kernel!(scratch, mode, kernel, entity, state, step)
+
+Integrate every term of `kernel` on the cell (or facet) `entity`, in the current iterate of
+`state` at the end of `step`, into `scratch.residual` and/or `scratch.tangent` (whichever
+`mode` asks for), indexed by the cell's degrees of freedom `scratch.dofs`. The laws that
+store state write their new state into the iterate.
+
+Each term ``∫ δ(\\text{test}) : \\text{flux}`` enters with sign ``+1``, except the load of a
+natural condition, which enters with the sign of its quantity (see [`residual_sign`](@ref)):
+the residual is the internal virtual work less the loads that act on the body, plus the
+fluxes that leave it.
 """
 function element_kernel!(
-    local_residual,
-    local_tangent,
+    scratch::ClassScratch,
     mode::AbstractAssemblyMode,
-    kernel,
-    cell,
-    local_solution,
-    state,
+    kernel::ClassKernel,
+    entity,
+    state::StepState,
+    step::TimeStep,
 )
-    not_yet_implemented("element kernels")
-    return nothing
+    cell = entity_cell(entity)
+    grid = Ferrite.get_grid(kernel.dofhandler)
+    Ferrite.celldofs!(scratch.dofs, kernel.dofhandler, cell)
+    Ferrite.getcoordinates!(scratch.coordinates, grid, cell)
+    reinit_values!(scratch, Ferrite.getcells(grid, cell), entity)
+    fill!(scratch.residual, 0.0)
+    fill!(scratch.tangent, 0.0)
+    gather!(scratch, kernel, state)
+
+    points = kernel.points
+    base = (points.position[entity] - 1) * points.points
+    reference = first(scratch.values)
+    for point in 1:Ferrite.getnquadpoints(reference)
+        context = PointContext(
+            scratch.values,
+            point,
+            scratch.coefficients,
+            scratch.history,
+            kernel.laws,
+            (),
+            step,
+            base + point,
+            Ferrite.spatial_coordinate(reference, point, scratch.coordinates),
+            point_normal(reference, point, entity),
+        )
+        context = evaluate_laws(kernel.laws, context, kernel.stores)
+        dΩ = Ferrite.getdetJdV(reference, point)
+        integrate_terms!(scratch, mode, context, dΩ, kernel)
+    end
+    return scratch
 end
+
+
+entity_cell(cell::Int) = cell
+entity_cell(facet::Ferrite.FacetIndex) = first(facet.idx)
+
+point_normal(values, point, ::Int) = nothing
+point_normal(values, point, ::Ferrite.FacetIndex) = Ferrite.getnormal(values, point)
+
+
+"""
+    reinit_values!(scratch, cell, entity)
+
+Reinitialise every field's values on `cell` (and on the facet, for a facet `entity`).
+Values are reinitialised with the cell itself, not only its coordinates, because some
+families need its orientation.
+"""
+function reinit_values!(scratch::ClassScratch, cell, ::Int)
+    foreach(
+        field_values -> Ferrite.reinit!(field_values, cell, scratch.coordinates),
+        values(scratch.values),
+    )
+    return scratch
+end
+
+function reinit_values!(scratch::ClassScratch, cell, facet::Ferrite.FacetIndex)
+    local_facet = last(facet.idx)
+    coordinates = scratch.coordinates
+    foreach(
+        field_values -> Ferrite.reinit!(field_values, cell, coordinates, local_facet),
+        values(scratch.values),
+    )
+    return scratch
+end
+
+
+"""
+    gather!(scratch, kernel, state)
+
+Copy each field's coefficients on the current cell from the iterate into the scratch, and,
+when the kernel reads them, the coefficients of each level of its history.
+"""
+function gather!(scratch::ClassScratch, kernel::ClassKernel, state::StepState)
+    solution = state.iterate.solution
+    foreach(keys(kernel.ranges)) do name
+        range = kernel.ranges[name]
+        coefficients = scratch.coefficients[name]
+        for (k, local_dof) in enumerate(range)
+            coefficients[k] = solution[scratch.dofs[local_dof]]
+        end
+        if kernel.reads_history
+            entry = kernel.histories[name]
+            for (k, local_dof) in enumerate(range)
+                position = searchsortedfirst(entry.dofs, scratch.dofs[local_dof])
+                for (level, buffer) in zip(entry.levels, scratch.history[name])
+                    buffer[k] = level[position]
+                end
+            end
+        end
+    end
+    return scratch
+end
+
+
+"""
+    integrate_terms!(scratch, mode, context, dΩ, kernel)
+
+Add the contribution of the kernel's terms at the point of `context`, with weight `dΩ`: the
+residual of its `terms` and the tangent of its `tangent_terms`, whichever `mode` asks for.
+"""
+function integrate_terms!(scratch, mode, context, dΩ, kernel::ClassKernel)
+    if needs_residual(mode)
+        residual_terms!(scratch, kernel.terms, context, dΩ, kernel)
+    end
+    if needs_tangent(mode)
+        tangent_terms!(scratch, kernel.tangent_terms, context, dΩ, kernel)
+    end
+    return scratch
+end
+
+residual_terms!(scratch, ::Tuple{}, context, dΩ, kernel) = scratch
+
+function residual_terms!(scratch, terms::Tuple, context, dΩ, kernel)
+    residual_term!(scratch, first(terms), context, dΩ, kernel)
+    return residual_terms!(scratch, Base.tail(terms), context, dΩ, kernel)
+end
+
+function residual_term!(
+    scratch::ClassScratch,
+    term::CompiledTerm{F},
+    context::PointContext,
+    dΩ::Real,
+    kernel::ClassKernel,
+) where {F}
+    rows = kernel.ranges[F]
+    flux = node_value(term.flux, context)
+    for j in eachindex(rows)
+        δ = node_variation(term.test, context, Val(F), j)
+        scratch.residual[rows[j]] += term.sign * pair(δ, flux) * dΩ
+    end
+    return scratch
+end
+
+tangent_terms!(scratch, ::Tuple{}, context, dΩ, kernel) = scratch
+
+function tangent_terms!(scratch, terms::Tuple, context, dΩ, kernel)
+    tangent_blocks!(scratch, first(terms), context, dΩ, kernel, kernel.columns)
+    return tangent_terms!(scratch, Base.tail(terms), context, dΩ, kernel)
+end
+
+
+"""
+    tangent_blocks!(scratch, term, context, dΩ, kernel, columns)
+
+Add the blocks of the tangent of `term` along each direction of `columns`: the term's test
+field's rows, the direction's field's columns. A block whose flux does not vary along the
+direction is `Zero` by type, and a block the kernel's block selection drops is known from
+the types as well; both are skipped when the kernel is compiled.
+"""
+tangent_blocks!(scratch, term::CompiledTerm, context, dΩ, kernel, ::Tuple{}) = scratch
+
+function tangent_blocks!(scratch, term::CompiledTerm, context, dΩ, kernel, columns::Tuple)
+    if keeps_block(kernel.blocks, term, first(columns))
+        tangent_block!(scratch, term, context, dΩ, kernel, first(columns))
+    end
+    return tangent_blocks!(scratch, term, context, dΩ, kernel, Base.tail(columns))
+end
+
+function tangent_block!(
+    scratch::ClassScratch,
+    term::CompiledTerm{F},
+    context::PointContext,
+    dΩ::Real,
+    kernel::ClassKernel,
+    direction::Direction,
+) where {F}
+    if node_variation(term.flux, context, direction, 1) isa Zero
+        return scratch
+    end
+    rows, columns = kernel.ranges[F], kernel.ranges[column_field(direction)]
+    for i in eachindex(columns)
+        dflux = node_variation(term.flux, context, direction, i)
+        for j in eachindex(rows)
+            δ = node_variation(term.test, context, Val(F), j)
+            scratch.tangent[rows[j], columns[i]] += term.sign * pair(δ, dflux) * dΩ
+        end
+    end
+    return scratch
+end
+
+
+"""
+    keeps_block(blocks, term, direction)
+
+Return `true` when the block selection `blocks` keeps the block of the tangent of `term`
+along `direction`: every block for [`FullTangent`](@ref), and only those of the term's own
+test field for [`BlockDiagonalTangent`](@ref).
+"""
+keeps_block(::FullTangent, ::CompiledTerm, ::Direction) = true
+keeps_block(::BlockDiagonalTangent, ::CompiledTerm{F}, direction::Direction) where {F} =
+    column_field(direction) === F
+
+
+"""
+    term_sign(term)
+
+Return the sign with which `term` enters the residual: that of its load's quantity for the
+boundary term of a natural condition (see [`residual_sign`](@ref)), and ``+1`` otherwise.
+"""
+term_sign(term::Term) = term_flux(term) isa BoundaryLoad ?
+    residual_sign(term_flux(term).quantity) : 1

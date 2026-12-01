@@ -3,8 +3,8 @@ The constitutive law interface.
 
 A constitutive law in Hamersley is a map from a named tuple of tagged inputs (kinematic
 quantities, field values, their rates), the internal state at the start of the step and
-the step itself to a named tuple of tagged outputs and a new internal state. The law declares *what* it consumes and
-produces through quantity tags; a `Constitutive` vertex in the formulation (see
+the step itself to a named tuple of tagged outputs and a new internal state. The law
+declares *what* it consumes and produces through quantity tags; a `Constitutive` vertex in the formulation (see
 `expressions/constitutive.jl`) says *which* vertices feed each input.
 
 Three design decisions are fixed here, ahead of the numerics:
@@ -137,6 +137,19 @@ is_affine(::AbstractLaw) = false
 
 
 """
+    tangent_depends_on_step(law)
+
+Return `true` when the tangent of the affine law `law` may change with the step length (the
+slope ``τ C/(τ + Δt)`` of a Maxwell model under backward Euler, say). A cached piece of
+the tangent holding such a law is rebuilt whenever the step length changes. The default is
+`true`, so that a law that does not say costs a reassembly and never a stale tangent. The
+factors of rates are taken out of cached pieces, so a law whose slope does not depend on
+the step returns `false` even when its inputs are rates (a density, a viscosity).
+"""
+tangent_depends_on_step(::AbstractLaw) = true
+
+
+"""
     tangent_is_symmetric(law)
 
 Return `true` when the tangent that `law` returns is symmetric, in the sense that each
@@ -191,7 +204,9 @@ on, and `state_new` is the updated internal state. The tangents are typically th
 algorithmic (consistent) tangent of the update, but a law may return a different one; the
 framework uses them as given.
 """
-function constitutive_update(law::AbstractLaw, inputs, state_n, step::TimeStep)
-    not_yet_implemented("constitutive_update for $(law_name(law))")
+function constitutive_update(law::AbstractLaw, inputs, state_n, step)
+    # The fallback leaves `step` untyped, so that a law's own method, typed or not, is never
+    # ambiguous with it; the framework always passes a TimeStep.
+    not_yet_implemented("constitutive_update for $(law_name(law)) with a TimeStep")
     return nothing
 end

@@ -238,8 +238,9 @@ constitutive_update(law, inputs, state_n, step)
   parameters depend on time (ageing, curing) and later multistage schemes need no further
   change of signature. A law that only uses `Δt` reads `step.Δt`. A step must start at a
   finite time and have a finite positive length, even in a quasi-static analysis, where
-  time is a loading parameter. The fallback method is typed on `TimeStep`, so a law still
-  called with a bare number fails with a `MethodError` rather than misreading it.
+  time is a loading parameter. The fallback method leaves the step untyped, so that a law's
+  own method is never ambiguous with it whether it types the step or not; a law written
+  only for a bare `Δt` is reported as not implemented for a `TimeStep`.
 
 `TimeStep` lives in `time/`, which now comes before `materials/` in the layers, since the
 law interface names it. The `solve_step!` stub takes a `TimeStep` too.

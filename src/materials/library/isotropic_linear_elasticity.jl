@@ -1,9 +1,9 @@
 #=
 Isotropic linear elasticity under small strains.
 
-This is the declaration of the simplest law in the library: its interface (an
-infinitesimal strain in, a Cauchy stress out), its linearity and its symmetric tangent. The
-evaluation itself is not yet written.
+The simplest law in the library: an infinitesimal strain in, a Cauchy stress out, affine
+and with a symmetric (and constant) tangent. In two dimensions it is the plane-strain law,
+since the out-of-plane strain is zero.
 =#
 
 
@@ -42,4 +42,34 @@ end
 law_inputs(::IsotropicLinearElasticity) = (ε = InfinitesimalStrainTensor(),)
 law_outputs(::IsotropicLinearElasticity) = (σ = CauchyStress(),)
 is_affine(::IsotropicLinearElasticity) = true
+tangent_depends_on_step(::IsotropicLinearElasticity) = false
 tangent_is_symmetric(::IsotropicLinearElasticity) = true
+
+
+function constitutive_update(
+    law::IsotropicLinearElasticity,
+    inputs,
+    state_n,
+    step::TimeStep,
+)
+    ε = inputs.ε
+    C = elasticity_tensor(law, ε)
+    σ = C ⊡ ε
+    return ((σ=σ,), (σ=(ε=C,),), nothing)
+end
+
+
+"""
+    elasticity_tensor(law, ε)
+
+Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of `law`, of the
+dimension and number type of the strain `ε`.
+"""
+function elasticity_tensor(
+    law::IsotropicLinearElasticity,
+    ::SymmetricTensor{2,dim,T},
+) where {dim,T}
+    I = one(SymmetricTensor{2,dim,T})
+    C = law.λ * (I ⊗ I) + 2 * law.μ * one(SymmetricTensor{4,dim,T})
+    return C
+end

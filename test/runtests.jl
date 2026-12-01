@@ -39,4 +39,6 @@ include("test_problems.jl")
     include("quadrature_tests.jl")
     include("integration_group_tests.jl")
     include("step_state_tests.jl")
+    include("kernel_tests.jl")
+    include("assembly_tests.jl")
 end

@@ -496,12 +496,25 @@ Return every term of `problem` (in every phase) with a label for messages and re
 a vector of `(label, term)` tuples: the terms written in the equations, by position, then
 the boundary terms of natural conditions, by region.
 """
-function labelled_terms(problem::Problem)
-    labelled = Tuple{String,Term}[]
+labelled_terms(problem::Problem) =
+    Tuple{String,Term}[(label, term) for (label, _, term) in tested_terms(problem)]
+
+
+"""
+    tested_terms(problem)
+
+Return every term of `problem` (in every phase) as [`labelled_terms`](@ref) does, with the
+test field of the equation it belongs to, as a vector of `(label, test_field, term)`
+tuples. A term written once for several equations (see [`split_by_test_field`](@ref))
+appears once per equation, and is varied with respect to that equation's field in each.
+"""
+function tested_terms(problem::Problem)
+    labelled = Tuple{String,Symbol,Term}[]
     for equation in problem.equations
         for (index, term) in enumerate(equation_terms(equation))
             if term isa Term
-                push!(labelled, ("$(equation_name(equation)), term $index", term))
+                label = "$(equation_name(equation)), term $index"
+                push!(labelled, (label, test_field(equation), term))
             end
         end
     end
@@ -516,7 +529,8 @@ function labelled_terms(problem::Problem)
         position = findfirst(equation -> test_field(equation) === field, problem.equations)
         if position !== nothing
             name = equation_name(problem.equations[position])
-            push!(labelled, ("$name, natural condition on $(regions_label(bc))", term))
+            label = "$name, natural condition on $(regions_label(bc))"
+            push!(labelled, (label, field, term))
         end
     end
     return labelled

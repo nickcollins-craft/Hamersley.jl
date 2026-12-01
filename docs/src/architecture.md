@@ -120,6 +120,11 @@ is what distinguishes it from a constitutive law, and why it may appear on the t
 - **What can be differentiated is separate from what a solver actually uses.** A staggered
   scheme may use only the diagonal blocks whereas a classical Newton--Raphson solve will use
   them all.
+- **Affine laws say whether their slope follows the step.** The tangent of an affine term is
+  assembled once and reused, scaled by its integrator's factors; a law whose slope depends
+  on the step length (a Maxwell model) keeps the default `tangent_depends_on_step = true`,
+  so its piece is rebuilt when the step length changes. Reuse is always exact (see the
+  quadrature and assembly design page).
 - **Tangent symmetry is declared.** A constitutive law says whether the tangent it returns
   is symmetric (`tangent_is_symmetric`). This is useful as it potentially allows the
   exploitation of symmetry in the global solver. However, a symmetric constitutive tangent

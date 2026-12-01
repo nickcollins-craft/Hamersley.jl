@@ -40,7 +40,7 @@ export FacetSet, EdgeSet, VertexSet, Normal, Tangential
 export Constant, Prescribed, Tabulated, Robin
 
 # Constitutive laws.
-export PlaceholderLaw, IsotropicLinearElasticity, NeoHookean
+export PlaceholderLaw, IsotropicLinearElasticity, NeoHookean, LinearInertia
 
 # Fields and the graph. `Lagrange` is Ferrite's own family, re-exported for convenience.
 export Field, Lagrange
