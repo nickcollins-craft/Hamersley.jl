@@ -1,0 +1,465 @@
+#=
+YYYY
+Value prescriptions.
+
+A boundary condition says *what* is prescribed (a trace, or the quantity conjugate to it),
+*where* (a region and a selection of components), and *how much*: the value, as a
+function of the reference position ``X`` and the time ``t``. This file defines the last of
+these. The same prescriptions give the material parameters of a law that vary through the
+body (see [`Constitutive`](@ref)).
+
+A prescribed value only ever enters the right-hand side (the constrained values of an
+essential condition, or the load of a natural one) unless it declares a dependence on the
+solution, which the linearity and coupling analyses then see. There are exactly two such
+declared dependences: a follower load whose value depends on the current position
+``x = X + u`` (a hydrostatic pressure on a deforming body), and a [`Robin`](@ref) value,
+which is affine in the trace its natural condition works against (a convective face, an
+elastic support).
+
+Any prescription could be written as a function of ``(X, t)``; the other kinds exist
+because the system can see inside them. A tabulated history declares its breakpoints
+(where the step controller should land, since a kink smeared across a step loses accuracy
+for rate-dependent materials) and that it is uniform in space (so that its shape can be
+checked before anything is discretised). A [`SpatiallyVarying`](@ref) value declares that
+it does not change in time, so that a tangent built from it can be kept from one step to
+the next.
+=#
+
+
+"""
+    AbstractPrescription
+
+Supertype of the ways a boundary value can be prescribed.
+"""
+abstract type AbstractPrescription end
+
+
+"""
+    Constant(value)
+
+XXXX The value `value`, everywhere on the region and at all times. Plain numbers, tuples and
+vectors given as a value are constants.
+
+# Fields
+- `value::V`: the value: a number for a scalar, a tuple or vector for several components.
+"""
+struct Constant{V} <: AbstractPrescription
+    value::V
+end
+
+
+"""
+    Prescribed(f; breakpoints = (), current_position = false)
+
+XXXX The value ``f(X, t)``, a function of the reference position and the time. A
+function given
+as a value is a `Prescribed` value without breakpoints.
+
+With `current_position = true` the function is called as ``f(X, x, t)``, with ``x = X + u``
+the current position. This is only allowed for follower loads (see
+[`is_follower_quantity`](@ref)), whose dependence on the deformation is linearised with
+them.
+
+# Fields
+- `f::F`: the function.
+- `breakpoints::Tuple{Vararg{Float64}}`: the times at which ``f`` has a kink, where the step
+  controller should land.
+- `current_position::Bool`: whether ``f`` also depends on the current position.
+"""
+struct Prescribed{F} <: AbstractPrescription
+    f::F
+    breakpoints::Tuple{Vararg{Float64}}
+    current_position::Bool
+end
+
+function Prescribed(f; breakpoints=(), current_position::Bool=false)
+    # Breakpoints are kept sorted, so that the step controller can walk through them.
+    sorted_breakpoints = Tuple(sort!(Float64[time for time in breakpoints]))
+    prescription = Prescribed(f, sorted_breakpoints, current_position)
+    return prescription
+end
+
+
+"""
+    SpatiallyVarying(f)
+
+XXXX The value ``f(X)``, a function of the reference position alone, constant in time. It is
+what a function of ``(X, t)`` that ignores ``t`` would give, but it declares that it does
+not change in time (see [`depends_on_time`](@ref)): a material parameter given this way
+leaves an affine term's tangent the same at every step, so that it can be cached, whereas a
+[`Prescribed`](@ref) parameter must be assumed to change it.
+
+# Fields
+- `f::F`: the function of the reference position ``X``.
+"""
+struct SpatiallyVarying{F} <: AbstractPrescription
+    f::F
+end
+
+
+"""
+    Tabulated(times, values)
+
+XXXX A history that is piecewise linear in time and uniform in space: `values[i]` at
+`times[i]`, interpolated linearly in between, and held at the first and last values
+outside the table. A ramp is a table of two rows.
+
+# Fields
+- `times::Vector{Float64}`: the times of the rows, strictly increasing.
+- `values::Vector{V}`: the value at each time.
+"""
+struct Tabulated{V} <: AbstractPrescription
+    times::Vector{Float64}
+    values::Vector{V}
+end
+
+function Tabulated(times, values)
+    # We store the rows as vectors, whatever collections they were given in; the
+    # verification checks that they are consistent.
+    table = Tabulated(Float64[time for time in times], collect(values))
+    return table
+end
+
+
+"""
+    Robin(coefficient; reference = 0.0, offset = 0.0)
+
+XXXX A value affine in the trace it works against: the quantity of a natural condition is
+
+```math
+Q = h \\, (v - v_\\text{ref}) + Q_0,
+```
+
+with ``v`` the trace, ``h`` the coefficient, ``v_\\text{ref}`` the reference value and
+``Q_0`` the offset. This is a Robin condition, as a *value* of a natural condition rather
+than a category of its own. The coefficient is a constant, since it multiplies the
+unknown and so enters the tangent; the reference and the offset are prescriptions of
+``(X, t)``, since they only enter the right-hand side.
+
+The sign follows the convention of the quantity. A normal flux leaves the body, so a
+convective face is `Robin(h; reference = T_∞)`, giving ``q_n = h (T - T_∞)``. A traction
+acts on the body, so an elastic support of stiffness ``k`` is
+`Robin(-k; reference = u_∞)`, giving ``t = -k (u - u_∞)``. An imposed flux on a convective
+face is the offset.
+
+# Fields
+- `coefficient::Float64`: the coefficient ``h``.
+- `reference::R`: the reference value, an [`AbstractPrescription`](@ref).
+- `offset::O`: the offset, an [`AbstractPrescription`](@ref).
+"""
+struct Robin{R<:AbstractPrescription,O<:AbstractPrescription} <: AbstractPrescription
+    coefficient::Float64
+    reference::R
+    offset::O
+end
+
+Robin(coefficient::Real; reference=0.0, offset=0.0) =
+    Robin(Float64(coefficient), prescription(reference), prescription(offset))
+
+
+"""
+    prescription(value)
+
+XXXX Return the prescription that `value` names: a prescription is returned as it is, a
+function is [`Prescribed`](@ref), and anything else is [`Constant`](@ref).
+"""
+prescription(value::AbstractPrescription) = value
+prescription(f::Function) = Prescribed(f)
+prescription(value) = Constant(value)
+
+
+"""
+    breakpoints(prescription)
+
+XXXX Return the times at which `prescription` has a kink, sorted: the rows of a table, the
+declared breakpoints of a function, and none for a constant.
+"""
+breakpoints(::Constant) = ()
+breakpoints(::SpatiallyVarying) = ()
+breakpoints(prescription::Prescribed) = prescription.breakpoints
+breakpoints(table::Tabulated) = Tuple(table.times)
+breakpoints(robin::Robin) =
+    Tuple(sort!(union(collect(breakpoints(robin.reference)), breakpoints(robin.offset))))
+
+
+"""
+    depends_on_current_position(prescription)
+
+XXXX Return `true` when `prescription` depends on the current position ``x = X + u``.
+"""
+depends_on_current_position(::AbstractPrescription) = false
+depends_on_current_position(prescription::Prescribed) = prescription.current_position
+
+
+"""
+    depends_on_time(prescription)
+
+XXXX Return `true` when `prescription` may change in time: a table does, and a function of
+``(X, t)`` is assumed to (the system cannot see inside it), while a constant and a
+[`SpatiallyVarying`](@ref) value do not.
+"""
+depends_on_time(::Constant) = false
+depends_on_time(::SpatiallyVarying) = false
+depends_on_time(::Prescribed) = true
+depends_on_time(::Tabulated) = true
+depends_on_time(robin::Robin) =
+    depends_on_time(robin.reference) || depends_on_time(robin.offset)
+
+
+"""
+    depends_on_trace(prescription)
+
+XXXX Return `true` when `prescription` depends on the trace its condition works
+against, as a
+[`Robin`](@ref) value does.
+"""
+depends_on_trace(::AbstractPrescription) = false
+depends_on_trace(::Robin) = true
+
+
+"""
+    prescribed_value(prescription, X, t; x = X, trace = nothing)
+
+XXXX Evaluate `prescription` at the reference position `X` and the time `t` (and, for a
+value
+that depends on them, the current position `x` and the value of the trace `trace`).
+"""
+prescribed_value(constant::Constant, X, t; x=X, trace=nothing) = constant.value
+prescribed_value(varying::SpatiallyVarying, X, t; x=X, trace=nothing) = varying.f(X)
+
+function prescribed_value(robin::Robin, X, t; x=X, trace=nothing)
+    # Q = h (v - v_ref) + Q_0, componentwise for tuples and vectors.
+    reference = prescribed_value(robin.reference, X, t)
+    offset = prescribed_value(robin.offset, X, t)
+    h = robin.coefficient
+    value = map_entries((v, v_ref, Q_0) -> h*(v - v_ref) + Q_0, trace, reference, offset)
+    return value
+end
+
+
+"""
+    map_entries(f, a, b, c)
+
+XXXX Apply `f` entry by entry to `a`, `b` and `c`, which are all numbers, or all tuples or
+vectors of the same length (a number given for `b` or `c` applies to every entry).
+"""
+map_entries(f, a::Number, b::Number, c::Number) = f(a, b, c)
+map_entries(f, a::Tuple, b, c) = ntuple(i -> f(a[i], entry(b, i), entry(c, i)), length(a))
+map_entries(f, a::AbstractVector, b, c) =
+    [f(a[i], entry(b, i), entry(c, i)) for i in eachindex(a)]
+
+
+"""
+    entry(value, i)
+
+XXXX Return entry `i` of `value`, or `value` itself when it is a number.
+"""
+entry(value::Number, i) = value
+entry(value, i) = value[i]
+
+function prescribed_value(prescription::Prescribed, X, t; x=X, trace=nothing)
+    # A value that depends on the current position is given it as a second argument.
+    if prescription.current_position
+        return prescription.f(X, x, t)
+    else
+        return prescription.f(X, t)
+    end
+end
+
+function prescribed_value(table::Tabulated, X, t; x=X, trace=nothing)
+    times = table.times
+    values = table.values
+
+    # Outside the table the history is held at its first or last value.
+    if t <= first(times)
+        return first(values)
+    elseif t >= last(times)
+        return last(values)
+    end
+
+    # Inside, we interpolate linearly between the two rows that bracket t.
+    upper = searchsortedfirst(times, t)
+    lower = upper - 1
+    θ = (t - times[lower])/(times[upper] - times[lower])
+    value = interpolate_rows(values[lower], values[upper], θ)
+    return value
+end
+
+
+"""
+    interpolate_rows(a, b, θ)
+
+XXXX Return ``(1 - θ) a + θ b`` for two rows of a table, componentwise for tuples.
+"""
+interpolate_rows(a::Number, b::Number, θ) = (1 - θ)*a + θ*b
+interpolate_rows(a::Tuple, b::Tuple, θ) = map((ai, bi) -> (1 - θ)*ai + θ*bi, a, b)
+interpolate_rows(a::AbstractVector, b::AbstractVector, θ) = @. (1 - θ)*a + θ*b
+
+
+"""
+    table_issues(table)
+
+XXXX Return a message for every way in which `table` is malformed: no rows, a different
+number
+of times and values, or times that do not strictly increase.
+"""
+function table_issues(table::Tabulated)
+    messages = String[]
+
+    # A table needs at least one row, and as many values as times.
+    if isempty(table.times)
+        push!(messages, "has no rows")
+    end
+    if length(table.times) != length(table.values)
+        push!(
+            messages,
+            "has $(length(table.times)) times but $(length(table.values)) values",
+        )
+    end
+
+    # Interpolation needs the times in strictly increasing order.
+    if !all(i -> table.times[i] < table.times[i+1], 1:(length(table.times)-1))
+        push!(messages, "has times that do not strictly increase")
+    end
+    return messages
+end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------------ Value shapes -------------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    AbstractValueShape
+
+Supertype of the shapes a prescribed value can be required to have.
+"""
+abstract type AbstractValueShape end
+
+
+"""
+    ScalarValue()
+
+XXXX A single number.
+"""
+struct ScalarValue <: AbstractValueShape end
+
+
+"""
+    VectorValue(length)
+
+XXXX A tuple or vector of numbers, of length `length` when that is known without the spatial
+dimension, and of any length otherwise.
+
+# Fields
+- `length::Union{Int,Nothing}`: the required length, or `nothing`.
+"""
+struct VectorValue <: AbstractValueShape
+    length::Union{Int,Nothing}
+end
+
+
+"""
+    TensorValue()
+
+XXXX A second-order tensor, given as a matrix or as a tuple or vector of its
+components, of a
+size that depends on the spatial dimension.
+"""
+struct TensorValue <: AbstractValueShape end
+
+
+"""
+    UnknownShape()
+
+XXXX A shape that cannot be checked before the mesh is known (for example the value of a
+tensor field).
+"""
+struct UnknownShape <: AbstractValueShape end
+
+
+"""
+    fits_shape(value, shape)
+
+XXXX Return `true` when the constant `value` has the shape `shape`. A single number fits a
+vector of length one, since one selected component is often written as a number.
+"""
+fits_shape(value, ::UnknownShape) = true
+fits_shape(value, ::ScalarValue) = value isa Real
+fits_shape(value, ::VectorValue) = false
+
+function fits_shape(value::Union{Tuple,AbstractVector}, shape::VectorValue)
+    # Every entry must be a number, and the length must match when it is known.
+    entries_are_numbers = all(entry -> entry isa Real, value)
+    length_matches = shape.length === nothing || length(value) == shape.length
+    return entries_are_numbers && length_matches
+end
+
+fits_shape(value::Real, shape::VectorValue) = shape.length == 1
+fits_shape(value, ::TensorValue) = false
+fits_shape(value::AbstractMatrix, ::TensorValue) = all(entry -> entry isa Real, value)
+fits_shape(value::Union{Tuple,AbstractVector}, ::TensorValue) =
+    all(entry -> entry isa Real, value)
+
+
+"""
+    shape_label(shape)
+
+XXXX Return a description of `shape` for messages.
+"""
+shape_label(::ScalarValue) = "a number"
+shape_label(shape::VectorValue) =
+    shape.length === nothing ? "a tuple of numbers" : "a tuple of $(shape.length) numbers"
+shape_label(::TensorValue) = "a tensor (a matrix, or a tuple of its components)"
+shape_label(::UnknownShape) = "a value"
+
+
+"""
+    prescription_shape_issues(prescription, shape)
+
+XXXX Return a message for every value of `prescription` that does not have the shape
+`shape`,
+and for every way a table is malformed. A function is checked at compile time, when it can
+be evaluated on the region.
+"""
+prescription_shape_issues(::Prescribed, ::AbstractValueShape) = String[]
+
+function prescription_shape_issues(constant::Constant, shape::AbstractValueShape)
+    messages = String[]
+    if !fits_shape(constant.value, shape)
+        push!(messages, "has value $(constant.value), but needs $(shape_label(shape))")
+    end
+    return messages
+end
+
+function prescription_shape_issues(robin::Robin, shape::AbstractValueShape)
+    messages = String[]
+
+    # The coefficient multiplies the unknown, so it must be a finite number.
+    if !isfinite(robin.coefficient)
+        push!(messages, "has a Robin coefficient that is not finite")
+    end
+
+    # The reference has the shape of the trace and the offset that of the quantity, which
+    # agree for a conjugate pair; neither may itself depend on the solution.
+    for (name, part) in (("reference", robin.reference), ("offset", robin.offset))
+        for issue in prescription_shape_issues(part, shape)
+            push!(messages, "has a Robin $name that " * issue)
+        end
+        if depends_on_trace(part) || depends_on_current_position(part)
+            push!(messages, "has a Robin $name that depends on the solution")
+        end
+    end
+    return messages
+end
+
+function prescription_shape_issues(table::Tabulated, shape::AbstractValueShape)
+    # A table must be well formed, and every row must have the shape.
+    messages = table_issues(table)
+    for value in table.values
+        if !fits_shape(value, shape)
+            push!(messages, "has row $value, but needs $(shape_label(shape))")
+        end
+    end
+    return messages
+end

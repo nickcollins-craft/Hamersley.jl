@@ -1,4 +1,4 @@
-# https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
+# Dependency update configuration: see the GitHub documentation for options.
 version: 2
 updates:
   - package-ecosystem: "github-actions"

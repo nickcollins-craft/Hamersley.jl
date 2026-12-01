@@ -1,0 +1,289 @@
+#=
+YYYY
+Shared test problems.
+
+Small formulations used across several test files: small-strain linear elasticity;
+finite-strain thermo-mechanics with a spatial (Fourier) heat flux that is pulled back; and
+thermo-viscoelasticity whose law reads rates and previous values, for the time
+integration and history tests; elastoplasticity with inertia, for the quadrature and
+integration group tests; and integral-type nonlocal plasticity, which averages its own
+lagged state.
+=#
+
+
+"""
+    small_strain_elasticity(; linear = nothing)
+
+XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamped on `left` and
+loaded by a traction on `right`.
+"""
+function small_strain_elasticity(; linear=nothing)
+    u = Field(:u, VectorField(), Lagrange, 1)
+    elasticity = Constitutive(
+        IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        (ε=InfinitesimalStrain(:u),),
+    )
+    momentum = Equation(
+        :momentum,
+        :u,
+        Term(Variation(InfinitesimalStrain(:u)), output(elasticity, :σ), ReferenceVolume()),
+    )
+    problem = Problem(;
+        fields=(u,),
+        equations=(momentum,),
+        boundary_conditions=(
+            EssentialBC(:u; on=:left, value=(0.0, 0.0)),
+            NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0)),
+        ),
+        kinematics=SmallStrain(),
+        linear=linear,
+    )
+    return problem
+end
+
+
+"""
+    finite_strain_thermomechanics(; traction = ReferenceTraction())
+
+XXXX Finite-strain thermo-mechanics: ``∫ P(F, T) : δF \\, \\mathrm{d}v_0`` for momentum, and
+``∫ (J F^{-1} q) \\cdot ∇_0 δT \\, \\mathrm{d}v_0`` for heat, with ``q`` given by a spatial
+Fourier law in ``∇_x T = F^{-T} ∇_0 T``.
+"""
+function finite_strain_thermomechanics(; traction=ReferenceTraction())
+    u = Field(:u, VectorField(), Lagrange, 2)
+    T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+    F = DeformationGradient(:u)
+
+    # The mechanical law depends on both F and T, so momentum couples to temperature.
+    mechanics = Constitutive(
+        PlaceholderLaw(
+            :thermo_hyperelastic;
+            inputs=(F=DeformationGradientTensor(), T=Temperature()),
+            outputs=(P=FirstPiolaStress(),),
+        ),
+        (F=F, T=Value(:T)),
+    )
+
+    # The Fourier law is spatial, so its input is pushed forward and its output pulled back.
+    fourier = Constitutive(
+        PlaceholderLaw(
+            :fourier;
+            inputs=(g=SpatialGradient(ScalarField()),),
+            outputs=(q=SpatialFlux(),),
+        ),
+        (g=PushForward(ReferenceGradient(:T)),),
+    )
+
+    problem = Problem(;
+        fields=(u, T),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(
+                    Variation(F),
+                    output(mechanics, :P),
+                    ReferenceVolume(),
+                ),
+            ),
+            Equation(
+                :heat,
+                :T,
+                Term(
+                    Variation(ReferenceGradient(:T)),
+                    PullBack(output(fourier, :q)),
+                    ReferenceVolume(),
+                ),
+            ),
+        ),
+        boundary_conditions=(
+            NaturalBC(:u; on=:right, quantity=traction, value=(1.0, 0.0)),
+            EssentialBC(:T; on=:left, value=293.15),
+        ),
+        kinematics=FiniteStrain(motion=:u),
+    )
+    return problem
+end
+
+
+"""
+    thermoviscous_problem(inputs; time_integration = (;), kinematics = SmallStrain())
+
+XXXX Thermo-viscoelasticity whose mechanical law reads the strain and the further inputs
+`inputs` (a named tuple of vertices: rates and previous values of
+`InfinitesimalStrain(:u)`, `Value(:T)` or `THERMAL_STRAIN`, a strain that depends on both
+fields), each tagged as its vertex is. Heat is conducted by a Fourier law. Under
+`FiniteStrain` the pairing of the momentum term is wrong, so such a problem is only used
+for what does not depend on it.
+"""
+function thermoviscous_problem(
+    inputs::NamedTuple;
+    time_integration::NamedTuple=(;),
+    kinematics::Hamersley.AbstractKinematicAssumption=SmallStrain(),
+)
+    u = Field(:u, VectorField(), Lagrange, 1)
+    T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+    ε = InfinitesimalStrain(:u)
+
+    # Each further input enters the mechanical law carrying its own tag.
+    input_tags = map(vertex -> Hamersley.quantity(vertex, (u, T)), inputs)
+    mechanics = Constitutive(
+        PlaceholderLaw(
+            :thermo_viscous;
+            inputs=merge((ε=InfinitesimalStrainTensor(),), input_tags),
+            outputs=(σ=CauchyStress(),),
+        ),
+        merge((ε=ε,), inputs),
+    )
+    fourier = Constitutive(
+        PlaceholderLaw(
+            :fourier;
+            inputs=(g=SpatialGradient(ScalarField()),),
+            outputs=(q=SpatialFlux(),),
+        ),
+        (g=PushForward(ReferenceGradient(:T)),),
+    )
+
+    problem = Problem(;
+        fields=(u, T),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(Variation(ε), output(mechanics, :σ), ReferenceVolume()),
+            ),
+            Equation(
+                :heat,
+                :T,
+                Term(
+                    Variation(ReferenceGradient(:T)),
+                    PullBack(output(fourier, :q)),
+                    ReferenceVolume(),
+                ),
+            ),
+        ),
+        boundary_conditions=(
+            EssentialBC(:u; on=:left, value=(0.0, 0.0)),
+            EssentialBC(:T; on=:left, value=293.15),
+        ),
+        kinematics=kinematics,
+        time_integration=time_integration,
+    )
+    return problem
+end
+
+
+# A strain that depends on both the displacement and the temperature.
+const THERMAL_STRAIN = output(
+    Constitutive(
+        PlaceholderLaw(
+            :thermal_strain;
+            inputs=(ε=InfinitesimalStrainTensor(), T=Temperature()),
+            outputs=(ε_th=InfinitesimalStrainTensor(),),
+        ),
+        (ε=InfinitesimalStrain(:u), T=Value(:T)),
+    ),
+    :ε_th,
+)
+
+
+"""
+    inertial_plasticity(; stiffness_quadrature = AutomaticQuadrature(), stateful = true)
+
+XXXX Small-strain elastoplasticity with inertia, on linear elements: a plastic law with
+state
+(when `stateful`) giving the stress and a porosity, and an inertial force whose density
+reads that porosity and the acceleration. The stiffness is integrated with
+`stiffness_quadrature`, the inertia automatically.
+"""
+function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), stateful=true)
+    u = Field(:u, VectorField(), Lagrange, 1)
+    ε = InfinitesimalStrain(:u)
+    acceleration = Rate(Value(:u); order=2)
+    plastic = Constitutive(
+        PlaceholderLaw(
+            :plastic;
+            inputs=(ε=InfinitesimalStrainTensor(),),
+            outputs=(σ=CauchyStress(), n=FieldValue(ScalarField())),
+            initial_state=stateful ? (ε_p=zeros(6), n=0.3) : nothing,
+        ),
+        (ε=ε,),
+    )
+    inertia = Constitutive(
+        PlaceholderLaw(
+            :inertia;
+            inputs=(n=FieldValue(ScalarField()), a=Hamersley.quantity(acceleration, (u,))),
+            outputs=(f=ReferenceVolumeDensity(VectorField()),),
+        ),
+        (n=output(plastic, :n), a=acceleration),
+    )
+    problem = Problem(;
+        fields=(u,),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(
+                    Variation(ε),
+                    output(plastic, :σ),
+                    ReferenceVolume();
+                    quadrature=stiffness_quadrature,
+                ),
+                Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume()),
+            ),
+        ),
+        boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
+        kinematics=SmallStrain(),
+        time_integration=(u=Newmark(beta = 1/4, gamma = 1/2),),
+    )
+    return problem
+end
+
+
+# A scalar equivalent strain, the usual averaged quantity of nonlocal damage.
+struct EquivalentStrain <: Hamersley.AbstractKinematicQuantity end
+Hamersley.quantity_configuration(::EquivalentStrain) = ReferenceConfiguration()
+
+
+"""
+    nonlocal_plasticity(; state = StateOf(:plasticity, :κ; quantity = EquivalentStrain()),
+                         state_quantities = (κ = EquivalentStrain(),),
+                         initial_state = (κ = 0.0,), name = :plasticity, averaged = true)
+
+XXXX Integral-type nonlocal plasticity: the yield function reads the average of the plastic
+strain κ, which the same law's return mapping produces, through the lagged state.
+"""
+function nonlocal_plasticity(;
+    state=StateOf(:plasticity, :κ; quantity=EquivalentStrain()),
+    state_quantities=(κ=EquivalentStrain(),),
+    initial_state=(κ=0.0,),
+    name=:plasticity,
+    averaged=true,
+)
+    u = Field(:u, VectorField(), Lagrange, 1)
+    ε = InfinitesimalStrain(:u)
+    κ̃ = averaged ? NonlocalAverage(state; kernel=BellKernel(0.5)) : state
+    plasticity = Constitutive(
+        PlaceholderLaw(
+            name;
+            inputs=(ε=InfinitesimalStrainTensor(), κ̃=EquivalentStrain()),
+            outputs=(σ=CauchyStress(),),
+            initial_state=initial_state,
+            state_quantities=state_quantities,
+        ),
+        (ε=ε, κ̃=κ̃),
+    )
+    problem = Problem(;
+        fields=(u,),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(Variation(ε), output(plasticity, :σ), ReferenceVolume()),
+            ),
+        ),
+        boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
+        kinematics=SmallStrain(),
+    )
+    return problem
+end

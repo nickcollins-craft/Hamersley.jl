@@ -10,7 +10,7 @@ on:
 jobs:
   build:
     # These permissions are needed to:
-    # - Deploy the documentation: https://documenter.juliadocs.org/stable/man/hosting/#Permissions
+    # - Deploy the documentation (see Documenter hosting permissions).
     # - Delete old caches: https://github.com/julia-actions/cache#usage
     permissions:
       actions: write
