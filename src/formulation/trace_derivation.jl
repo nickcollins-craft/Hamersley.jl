@@ -44,7 +44,8 @@ operator_traces(::SecondGradient) = (ValueTrace(), NormalGradientTrace(), EdgeVa
 """
     boundary_traces(vertex, field)
 
-XXXX Return the boundary traces of `field` left by integrating by parts a volume term whose test
+XXXX Return the boundary traces of `field` left by integrating by parts a volume term
+whose test
 side is the partial variation of `vertex` with respect to `field`: the traces of the
 operators acting on `field` inside `vertex`.
 """
@@ -132,7 +133,8 @@ struct TermLoadedTrace <: AbstractTraceStatus end
 """
     DefaultedToZero()
 
-XXXX Nothing is prescribed, so the homogeneous natural condition applies (zero traction, zero
+XXXX Nothing is prescribed, so the homogeneous natural condition applies (zero
+traction, zero
 double force, …).
 """
 struct DefaultedToZero <: AbstractTraceStatus end
@@ -179,7 +181,8 @@ end
 """
     condition_status(bc)
 
-XXXX Return the status that `bc` gives the trace it acts on, which follows from its category:
+XXXX Return the status that `bc` gives the trace it acts on, which follows from its
+category:
 an essential condition prescribes it, a natural condition loads it.
 """
 condition_status(::AbstractEssentialCondition) = PrescribedTrace()
@@ -254,7 +257,8 @@ end
 """
     condition_claims(problem, bc)
 
-XXXX Return the claims that `bc` makes, one per region it acts on (a periodic pair will claim
+XXXX Return the claims that `bc` makes, one per region it acts on (a periodic pair will
+claim
 its mirror and its image), on its translated trace and components.
 """
 function condition_claims(problem::Problem, bc::AbstractBoundaryCondition)
@@ -270,7 +274,8 @@ end
 """
     whole_boundary_term_fields(problem)
 
-XXXX Return the fields whose value trace is loaded on every boundary by a boundary term that is
+XXXX Return the fields whose value trace is loaded on every boundary by a boundary term
+that is
 not restricted to a facet set.
 """
 function whole_boundary_term_fields(problem::Problem)
@@ -326,7 +331,8 @@ end
 """
     trace_statuses(claims, everywhere, region, field, trace)
 
-XXXX Return the statuses of `trace` of `field` on `region`: one per claim on it, and one for the
+XXXX Return the statuses of `trace` of `field` on `region`: one per claim on it, and
+one for the
 components that no claim covers, which default to zero (unless a boundary term on the
 whole boundary loads the value trace of `field`).
 """

@@ -32,7 +32,8 @@ abstract type AbstractTrigger end
 """
     AtTime(time)
 
-XXXX End the phase at the time `time`. The step controller shortens the last step of the phase
+XXXX End the phase at the time `time`. The step controller shortens the last step of
+the phase
 so that it lands exactly on it.
 
 # Fields
@@ -58,7 +59,8 @@ struct Never <: AbstractTrigger end
 """
     Release(field; on, trace = ValueTrace(), components = nothing)
 
-XXXX Return the trace `trace` of `field` on the region `on` (or some of its components) to the
+XXXX Return the trace `trace` of `field` on the region `on` (or some of its components)
+to the
 homogeneous natural default, removing whatever condition a phase inherited there.
 
 # Fields
@@ -95,7 +97,8 @@ bc_components(release::Release) = release.components
 """
     Phase(name; conditions = (), until = Never())
 
-XXXX A phase of an analysis: the boundary conditions that change at its start (new conditions
+XXXX A phase of an analysis: the boundary conditions that change at its start (new
+conditions
 and [`Release`](@ref)s) and the trigger that ends it.
 
 # Fields
@@ -148,7 +151,8 @@ single_phase_schedule(conditions::Tuple) = Schedule(Phase(:default; conditions=c
 """
     shares_key(a, b)
 
-XXXX Return `true` when the conditions (or releases) `a` and `b` act on the same field and trace
+XXXX Return `true` when the conditions (or releases) `a` and `b` act on the same field
+and trace
 on a common region, so that they compete for the same components. A condition on several
 regions (a periodic pair) shares a key with anything on any of them, and is restricted on
 all of them together, since it cannot hold on one alone.
@@ -164,7 +168,8 @@ end
 """
     restrict_inherited(inherited, entry)
 
-XXXX Return the conditions of `inherited` with the components of `entry` (a new condition or a
+XXXX Return the conditions of `inherited` with the components of `entry` (a new
+condition or a
 release on the same key) taken away; a condition left with no components is dropped. The
 second return value says whether `entry` replaced or released anything.
 """
@@ -192,7 +197,8 @@ end
 """
     resolved_phases(schedule)
 
-XXXX Return, for every phase of `schedule`, the vector of boundary conditions that apply in it
+XXXX Return, for every phase of `schedule`, the vector of boundary conditions that
+apply in it
 once inheritance, replacement and releases are taken into account.
 """
 function resolved_phases(schedule::Schedule)

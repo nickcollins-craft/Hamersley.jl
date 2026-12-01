@@ -65,7 +65,8 @@ end
 """
     GroupPoints(entities, position, points)
 
-XXXX Where the quadrature points of one integration group are stored: every cell (or facet) that
+XXXX Where the quadrature points of one integration group are stored: every cell (or
+facet) that
 some term of the group covers, and the number of points on each.
 
 # Fields
@@ -116,7 +117,8 @@ point_count(points::GroupPoints) = length(points.entities) * points.points
 """
     FieldLevels(field, integrator, dofs, levels)
 
-XXXX The history of one field: its value at ``t_n`` and the rates its integrator keeps, over its
+XXXX The history of one field: its value at ``t_n`` and the rates its integrator keeps,
+over its
 own degrees of freedom.
 
 # Fields
@@ -293,7 +295,8 @@ end
 """
     initial_states(binding, group, points, grid, t_0)
 
-XXXX Return the initial state of the law of `binding` at every point of `points` (in the order
+XXXX Return the initial state of the law of `binding` at every point of `points` (in
+the order
 of [`point_slot`](@ref)), in the integration group `group` of `grid`, at the time `t_0`:
 the law's [`initial_state`](@ref) everywhere, with the variables the binding gives initial
 values for evaluated at each point's reference position.
@@ -327,7 +330,8 @@ end
 """
     point_positions(group, points, grid)
 
-XXXX Return the reference position of every point of `points` in the integration group `group`
+XXXX Return the reference position of every point of `points` in the integration group
+`group`
 of `grid`, in the order of [`point_slot`](@ref).
 """
 function point_positions(
@@ -357,7 +361,8 @@ reinit_at!(values, cell, coordinates, facet::Ferrite.FacetIndex) =
 """
     field_levels(problem, dofhandler, entry)
 
-XXXX Return the [`FieldLevels`](@ref) of the field of the [`FieldHistory`](@ref) `entry`, with
+XXXX Return the [`FieldLevels`](@ref) of the field of the [`FieldHistory`](@ref)
+`entry`, with
 every level kept at zero.
 """
 function field_levels(
@@ -446,7 +451,8 @@ iterate_law_state(state::StepState, key::StateKey) = state.iterate.law_states[ke
 """
     lagged_law_state(state, key)
 
-XXXX Return, read-only, the states of the law and group of `key` as they stood when the current
+XXXX Return, read-only, the states of the law and group of `key` as they stood when the
+current
 iteration began, as a [`StateOf`](@ref) reads them.
 """
 lagged_law_state(state::StepState, key::StateKey) =
@@ -505,7 +511,8 @@ end
 """
     begin_iteration!(state)
 
-XXXX Start a Newton iteration: refresh the lagged snapshots from the current iterate, so that a
+XXXX Start a Newton iteration: refresh the lagged snapshots from the current iterate,
+so that a
 [`StateOf`](@ref) reads the states of the previous iteration (and, at the first, those of
 ``t_n``), however the passes of the assembly are ordered.
 """
@@ -537,7 +544,8 @@ end
 """
     rollback!(state)
 
-XXXX Discard the iterate and the lagged values after a failed step: each field returns to its
+XXXX Discard the iterate and the lagged values after a failed step: each field returns
+to its
 value at ``t_n``, and every law to its state there. The history is untouched, since nothing
 writes to it during a step.
 """

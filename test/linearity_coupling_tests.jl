@@ -12,7 +12,8 @@ solver strategy, and the field coupling matrix.
         @test Hamersley.default_strategy(small_strain_elasticity()) isa
             CachedFactorisationStrategy
 
-        # Finite strains are not linear, so a claim that they are fails the formulation verification.
+        # Finite strains are not linear, so a claim that they are fails the
+        # formulation verification.
         thermomechanics = finite_strain_thermomechanics()
         @test !Hamersley.is_affine(thermomechanics)
         @test Hamersley.default_strategy(thermomechanics) isa NewtonStrategy

@@ -43,7 +43,8 @@ translate_trace(::AbstractFormulationTemplate, field::Symbol, trace::AbstractTra
 """
     translate_condition(template, field, trace, selection)
 
-XXXX Map a boundary condition on the components `selection` of `trace` of `field`, written in
+XXXX Map a boundary condition on the components `selection` of `trace` of `field`,
+written in
 terms of the continuum theory, onto the discretised formulation, returning a tuple
 `(field, trace, selection)`. The default translates the field and trace with
 [`translate_trace`](@ref) and keeps the selection.

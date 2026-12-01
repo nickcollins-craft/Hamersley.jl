@@ -87,7 +87,8 @@ is_interface_term(term::Term) = term.measure isa AbstractInterfaceMeasure
 """
     is_affine(term, assumption)
 
-XXXX Return `true` when `term` contributes an affine function of the unknowns to the residual
+XXXX Return `true` when `term` contributes an affine function of the unknowns to the
+residual
 under `assumption`: its test side must be affine (so that its variation is constant), its
 flux must be affine, and its measure must not depend on the unknowns.
 """
@@ -103,7 +104,8 @@ end
 """
     term_dependencies(term, assumption)
 
-XXXX Return a vector of the names of the fields that the contribution of `term` to the residual
+XXXX Return a vector of the names of the fields that the contribution of `term` to the
+residual
 depends on under `assumption`: those of its flux, those of its measure, and those of its
 test side when its variation depends on the solution
 (``δE = \\operatorname{sym}(F^T ∇_0 δu)`` does; ``δp`` and ``δF = ∇_0 δu`` do not).

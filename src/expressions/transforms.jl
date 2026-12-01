@@ -4,7 +4,8 @@ Pull-backs and push-forwards.
 
 Under finite strains a quantity measured per unit current volume or area must be pulled
 back before it can be integrated over the reference configuration, and a law written in
-spatial terms (for example isotropic Fourier conduction, ``q = -k ∇_x T``) needs its inputs pushed
+spatial terms (for example isotropic Fourier conduction, ``q = -k ∇_x T``) needs its inputs
+pushed
 forward. Both are vertices in the graph, because both carry a derivative with respect to the
 deformation gradient: the pull-back ``q_0 = J F^{-1} q`` couples a heat flux to the
 displacement.
@@ -144,7 +145,8 @@ measure_transformation_rule(::CurrentBoundary) = NansonRule()
 """
     measure_fields(measure, assumption)
 
-XXXX Return a vector of the names of the fields that `measure` depends on under `assumption`.
+XXXX Return a vector of the names of the fields that `measure` depends on under
+`assumption`.
 
 A reference measure is fixed, so it depends on nothing. Under [`FiniteStrain`](@ref) a
 current measure is pulled back with a factor that depends on the motion (``J`` for a volume,

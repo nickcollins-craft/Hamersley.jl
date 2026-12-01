@@ -3,7 +3,8 @@ YYYY
 Placeholder constitutive laws.
 
 While the numerics are not yet written, formulations still need laws with declared inputs,
-outputs and dependencies, so that the formulation verification, the trace derivation and the coupling
+outputs and dependencies, so that the formulation verification, the trace derivation and the
+coupling
 analysis can be exercised. `PlaceholderLaw` provides exactly that declaration and nothing
 more.
 =#

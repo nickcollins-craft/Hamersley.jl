@@ -215,7 +215,8 @@ condition_label(::NaturalBC) = "a natural condition"
 """
     with_components(bc, components)
 
-XXXX Return a copy of `bc` acting on the component selection `components` instead. This is how
+XXXX Return a copy of `bc` acting on the component selection `components` instead. This
+is how
 a condition inherited from an earlier phase is restricted when a later phase replaces
 some of its components. The value is not changed: it keeps the layout it was written with
 (`bc.value_components`), and only the components in `components` are applied.
@@ -453,7 +454,8 @@ imposition(bc::EssentialBC, field::Field) =
 """
     essential_imposition(field, trace, selection)
 
-XXXX Return how an essential condition on the components `selection` of `trace` of `field` is
+XXXX Return how an essential condition on the components `selection` of `trace` of
+`field` is
 imposed. Under a formulation template, these are the *translated* field, trace and
 selection, since the condition is imposed on the discretised fields.
 """

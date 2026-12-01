@@ -4,7 +4,8 @@ The vertices of a formulation's dataflow graph.
 
 A Hamersley formulation is a small directed graph:
 
-    fields → operators → tagged quantities → constitutive laws → tagged quantities → weak terms
+    fields → operators → tagged quantities → constitutive laws → tagged quantities →
+    weak terms
 
 This file defines the abstract vertex (vertex is to be understood in the graph-theoretic
 sense) type, the operators that act directly on a field (e.g. value, gradient, divergence,
@@ -28,7 +29,8 @@ that the tangent is constant and only needs to be factorised once
 
 
 # ---------------------------------------------------------------------------------------- #
-# ------------------------------------ Abstract vertices ------------------------------------ #
+# ------------------------------------ Abstract vertices
+# ------------------------------------ #
 # ---------------------------------------------------------------------------------------- #
 
 """
@@ -77,7 +79,8 @@ function subvertices end
 """
     operand_field(vertex)
 
-XXXX Return the name of the field that the field operator or kinematic vertex `vertex` acts on.
+XXXX Return the name of the field that the field operator or kinematic vertex `vertex`
+acts on.
 """
 function operand_field end
 
@@ -89,7 +92,8 @@ function operand_field end
 """
     Value(field)
 
-XXXX The point value of `field`. Its quantity tag is whatever the field declares it represents,
+XXXX The point value of `field`. Its quantity tag is whatever the field declares it
+represents,
 which is how interpolated stresses and pressures enter mixed formulations.
 
 # Fields
@@ -203,7 +207,8 @@ subvertices(::AbstractFieldOperator) = ()
 """
     Variation(vertex)
 
-XXXX The variation ``δ(\\cdot)`` of `vertex` in the direction of the test function: the test side
+XXXX The variation ``δ(\\cdot)`` of `vertex` in the direction of the test function: the
+test side
 of a weak term. `Variation(DeformationGradient(:u))` is ``δF = ∇_0 δu``, and
 `Variation(GreenLagrangeStrain(:u))` is ``δE = \\operatorname{sym}(F^T ∇_0 δu)``, which
 depends on the solution and therefore contributes to the tangent.
@@ -388,7 +393,8 @@ subvertices(previous::Previous) = (previous.vertex,)
 """
     evaluate(vertex, point_state)
 
-XXXX Evaluate `vertex` at a quadrature point, given the interpolated field values and gradients
+XXXX Evaluate `vertex` at a quadrature point, given the interpolated field values and
+gradients
 in `point_state`.
 """
 function evaluate(vertex::AbstractVertex, point_state)
@@ -400,7 +406,8 @@ end
 """
     derivative(vertex, field, point_state)
 
-XXXX Return the derivative of `vertex` with respect to the field called `field` at a quadrature
+XXXX Return the derivative of `vertex` with respect to the field called `field` at a
+quadrature
 point. The compile step chains these derivatives from each weak term back to the fields,
 which is how every block of a multiphysics tangent is formed.
 """

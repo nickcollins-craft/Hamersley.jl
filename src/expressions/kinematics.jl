@@ -61,7 +61,8 @@ end
 """
     VolumeRatio(field)
 
-XXXX The volume ratio ``J = \\det F`` of the displacement field `field`. Under small strains it
+XXXX The volume ratio ``J = \\det F`` of the displacement field `field`. Under small
+strains it
 is linearised to ``J ≈ 1 + \\operatorname{tr} ε``.
 
 # Fields
@@ -94,7 +95,8 @@ subvertices(::AbstractKinematicVertex) = ()
 """
     is_affine(vertex, assumption)
 
-XXXX Return `true` when the value of `vertex` is an affine function of the fields it depends on
+XXXX Return `true` when the value of `vertex` is an affine function of the fields it
+depends on
 under `assumption`.
 
 ``F = I + ∇_0 u`` and ``ε`` are affine in ``u``. ``E`` and ``J`` are not under finite

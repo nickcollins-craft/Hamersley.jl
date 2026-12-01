@@ -75,7 +75,8 @@ end
 """
     varied_orders(vertex)
 
-XXXX Return the `(field, order)` pairs along which `vertex` varies: order 0 for a field operator
+XXXX Return the `(field, order)` pairs along which `vertex` varies: order 0 for a field
+operator
 read directly, the order of a rate for a rate of one, and nothing beneath a previous value.
 """
 function varied_orders(vertex)
@@ -138,7 +139,8 @@ end
 """
     piece_factor(piece, step)
 
-XXXX Return the factor ``a_k`` that scales `piece` in the tangent over `step`: one for the value,
+XXXX Return the factor ``a_k`` that scales `piece` in the tangent over `step`: one for
+the value,
 and the integrator's [`rate_factor`](@ref) for a rate.
 """
 piece_factor(piece::CachedPiece{Nothing}, ::TimeStep) = 1.0
@@ -149,7 +151,8 @@ piece_factor(piece::CachedPiece, step::TimeStep) =
 """
     is_stale(piece, step)
 
-XXXX Return `true` when `piece` must be (re)built before it is used over `step`: it has never
+XXXX Return `true` when `piece` must be (re)built before it is used over `step`: it has
+never
 been built, or its slope depends on the step length and that has changed.
 """
 is_stale(piece::CachedPiece, step::TimeStep) =
@@ -306,7 +309,8 @@ end
 """
     allocate_pattern(problem, dofhandler, blocks)
 
-XXXX Return an empty tangent whose sparsity pattern holds the blocks that the graph of `problem`
+XXXX Return an empty tangent whose sparsity pattern holds the blocks that the graph of
+`problem`
 couples ([`coupling_matrix`](@ref)) and that the block selection `blocks` keeps.
 """
 function allocate_pattern(
@@ -337,7 +341,8 @@ allocate_residual(assembly::GlobalAssembly) = zeros(Ferrite.ndofs(assembly.dofha
 """
     allocate_tangent(assembly)
 
-XXXX Return a zero global tangent with the sparsity pattern of `assembly`. [`assemble!`](@ref)
+XXXX Return a zero global tangent with the sparsity pattern of `assembly`.
+[`assemble!`](@ref)
 accepts only a tangent with this pattern, since the cached pieces are added to it entry by
 entry.
 """
@@ -347,7 +352,8 @@ allocate_tangent(assembly::GlobalAssembly) = copy(assembly.prototype)
 """
     assemble!(residual, tangent, mode, assembly, state, step)
 
-XXXX Assemble the global `residual` and/or `tangent` (whichever `mode` asks for; the other may be
+XXXX Assemble the global `residual` and/or `tangent` (whichever `mode` asks for; the
+other may be
 `nothing`) of `assembly`, in the current iterate of `state` at the end of `step`. The arrays
 are overwritten. The tangent is the sum of the cached pieces, each scaled by its factor
 over `step` (and rebuilt first if it is stale), and of the variable part, assembled cell by
@@ -392,7 +398,8 @@ end
 """
     check_global_arrays(residual, tangent, mode, assembly)
 
-XXXX Throw an `ArgumentError` unless the arrays that `mode` asks for fit `assembly`: a residual
+XXXX Throw an `ArgumentError` unless the arrays that `mode` asks for fit `assembly`: a
+residual
 of the right length, and a tangent with its sparsity pattern.
 """
 function check_global_arrays(residual, tangent, mode::AbstractAssemblyMode, assembly)

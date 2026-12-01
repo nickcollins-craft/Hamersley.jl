@@ -14,7 +14,8 @@ every law.
     TimeStep(; t_n, dt)
     TimeStep(t_n, Δt)
 
-XXXX A step of an analysis, from ``t_n`` to ``t_{n+1} = t_n + Δt``. The length is positive even
+XXXX A step of an analysis, from ``t_n`` to ``t_{n+1} = t_n + Δt``. The length is
+positive even
 in a quasi-static analysis, where time is a loading parameter.
 
 # Fields
@@ -31,7 +32,9 @@ struct TimeStep{T<:Real}
             throw(ArgumentError("a time step must start at a finite time, got t_n = $t_n"))
         end
         if !(isfinite(Δt) && Δt > zero(Δt))
-            throw(ArgumentError("a time step must have a finite positive length, got Δt = $Δt"))
+            throw(ArgumentError(
+                "a time step must have a finite positive length, got Δt = $Δt",
+            ))
         end
         return new{T}(t_n, Δt)
     end

@@ -51,7 +51,8 @@ supported_family_names() = join(string.(nameof.(SUPPORTED_FAMILIES)), ", ")
     unsupported_family_message(field)
 
 XXXX Return the message reporting that the family of `field` is not supported, listing the
-families that are. The formulation verification and [`check_supported_family`](@ref) share it, so that the
+families that are. The formulation verification and [`check_supported_family`](@ref) share
+it, so that the
 two always say the same thing.
 """
 function unsupported_family_message(field::Field)
@@ -70,7 +71,8 @@ XXXX Throw an `ArgumentError` naming `field`, its family and the supported famil
 family of `field` is not supported.
 """
 function check_supported_family(field::Field)
-    # Unlike the formulation verification, which collects issues, we throw at once: nothing that follows can
+    # Unlike the formulation verification, which collects issues, we throw at once:
+    # nothing that follows can
     # proceed without a supported family.
     if !is_supported_family(field_interpolation(field))
         throw(ArgumentError(unsupported_family_message(field)))
@@ -133,7 +135,8 @@ end
 """
     supports_operator(conformity, vertex)
 
-XXXX Return `true` when an interpolation with Ferrite conformity `conformity` is regular enough
+XXXX Return `true` when an interpolation with Ferrite conformity `conformity` is
+regular enough
 for the operator or kinematic vertex `vertex` to be applied to it in a conforming
 discretisation.
 

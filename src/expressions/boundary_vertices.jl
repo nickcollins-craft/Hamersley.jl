@@ -110,7 +110,8 @@ subvertices(load::BoundaryLoad) =
 """
     trace_operator(field, trace)
 
-XXXX Return the vertex for `trace` of `field` on the boundary: the value itself for the value
+XXXX Return the vertex for `trace` of `field` on the boundary: the value itself for the
+value
 trace, and a [`BoundaryTrace`](@ref) otherwise. Its variation is the test side of a
 natural condition's boundary term, and a Robin value reads it.
 """

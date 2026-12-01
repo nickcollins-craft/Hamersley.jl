@@ -92,7 +92,8 @@ as_region(name::Symbol) = FacetSet(name)
 """
     region_label(region)
 
-XXXX Return a short description of `region` for messages and reports. A facet set is labelled
+XXXX Return a short description of `region` for messages and reports. A facet set is
+labelled
 by its name alone, as it always has been.
 """
 region_label(region::FacetSet) = string(region.name)
@@ -156,7 +157,8 @@ end
 """
     AllComponentsExcept(indices)
 
-XXXX Every component except `indices`. This is what remains of a condition on every component
+XXXX Every component except `indices`. This is what remains of a condition on every
+component
 once a later phase replaces some of them, which can be stated without knowing how many
 components there are.
 
@@ -171,7 +173,8 @@ end
 """
     Normal(components = nothing)
 
-XXXX The contraction of the trace's value with the reference normal ``n_0``: ``u \\cdot n_0`` for
+XXXX The contraction of the trace's value with the reference normal ``n_0``: ``u \\cdot
+n_0`` for
 a vector (a sliding condition), ``ψ \\, n_0`` for a tensor (the normal gradient carried by
 an auxiliary gradient field), optionally restricted to some components of the result. The
 reference normal is used because a rigid plane's normal does not change, so the condition
@@ -191,7 +194,8 @@ Normal(components=nothing) = Normal(component_selection(components))
 """
     Tangential()
 
-XXXX What is left of the trace's value once its contraction with the reference normal is taken
+XXXX What is left of the trace's value once its contraction with the reference normal
+is taken
 away (the tangential components of a vector, for example).
 """
 struct Tangential <: AbstractComponentSelection end
@@ -249,7 +253,8 @@ selects_all(::AllComponents) = true
 """
     selected_count(selection)
 
-XXXX Return the number of selected components when it is known without the spatial dimension,
+XXXX Return the number of selected components when it is known without the spatial
+dimension,
 or `nothing`.
 """
 selected_count(::AbstractComponentSelection) = nothing

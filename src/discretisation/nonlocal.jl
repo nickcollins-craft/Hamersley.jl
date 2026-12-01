@@ -24,7 +24,8 @@ point is only compared with the points of its own and the adjacent cubes.
 """
     NeighbourList(offsets, neighbours, weights)
 
-XXXX The neighbours and weights of every point, in compressed rows: the neighbours of point `i`
+XXXX The neighbours and weights of every point, in compressed rows: the neighbours of
+point `i`
 are `neighbours[offsets[i]:(offsets[i+1] - 1)]`, with the weights `weights` in the same
 positions.
 
@@ -116,7 +117,8 @@ bucket_key(X::Vec{d}, R::Real) where {d} = ntuple(k -> floor(Int, X[k]/R), d)
 """
     row_normalisation(boundary, kernel, row_weights, dimension)
 
-XXXX Return what the unnormalised weights `row_weights` of one point are divided by: their sum
+XXXX Return what the unnormalised weights `row_weights` of one point are divided by:
+their sum
 when the average is [`Renormalised`](@ref), so that constants are preserved up to the
 boundary, and the integral of the kernel over the whole space when it is
 [`Truncated`](@ref).
@@ -130,7 +132,8 @@ row_normalisation(::Truncated, kernel::AbstractNonlocalKernel, row_weights, dime
 """
     average!(averaged, list, values)
 
-XXXX Overwrite every entry of `averaged` with the weighted sum, over the neighbours in `list`, of
+XXXX Overwrite every entry of `averaged` with the weighted sum, over the neighbours in
+`list`, of
 `values`: ``\\tilde{e}_i = \\sum_j w_{ij} e_j``. The values may be numbers or tensors.
 """
 function average!(averaged::AbstractVector, list::NeighbourList, values::AbstractVector)

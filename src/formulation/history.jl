@@ -38,7 +38,8 @@ end
 """
     PointHistory(vertex, orders)
 
-XXXX The history of a vertex that cannot be rebuilt from the fields' histories: its value and
+XXXX The history of a vertex that cannot be rebuilt from the fields' histories: its
+value and
 its time derivatives of the orders `orders`, at the start of the step, at every quadrature
 point where it is evaluated.
 
@@ -124,7 +125,9 @@ function history_requirements(problem::Problem)
             rate = vertex.vertex
             integrator = rate_integrator(problem, rate)
             if integrator !== nothing && !(integrator isa QuasiStatic)
-                require_history!(fields, points, problem, rate.vertex, [rate.order], integrator)
+                require_history!(
+                    fields, points, problem, rate.vertex, [rate.order], integrator,
+                )
             end
         elseif vertex isa Previous
             require_history!(fields, points, problem, vertex.vertex, [0], nothing)
@@ -138,7 +141,8 @@ end
 """
     require_history!(fields, points, problem, vertex, orders, integrator)
 
-XXXX Record that `vertex` is needed at the orders `orders` at the start of the step, with its
+XXXX Record that `vertex` is needed at the orders `orders` at the start of the step,
+with its
 rates integrated by `integrator` (`nothing` when only its value is needed): in the
 histories of its fields when they can supply it (see [`history_requirements`](@ref)), and
 at the quadrature points otherwise.

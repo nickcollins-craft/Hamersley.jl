@@ -3,7 +3,8 @@ YYYY
 The public interface of Hamersley.
 
 Only names a user types to build and run a problem are exported. Internals (traversal
-helpers, formulation verification rules, transformation tables) stay reachable as `Hamersley.name`.
+helpers, formulation verification rules, transformation tables) stay reachable as
+`Hamersley.name`.
 =#
 
 

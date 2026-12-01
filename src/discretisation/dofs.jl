@@ -12,7 +12,8 @@ fields that only exist in part of the domain (a pore pressure in one layer, say)
 """
     build_dofhandler(problem, grid)
 
-XXXX Build and close the Ferrite `DofHandler` for `problem` on `grid`, with one `SubDofHandler`
+XXXX Build and close the Ferrite `DofHandler` for `problem` on `grid`, with one
+`SubDofHandler`
 per subdomain and the fields added in the order `problem` declares them, each with its
 interpolation resolved on the subdomain's reference shape.
 """

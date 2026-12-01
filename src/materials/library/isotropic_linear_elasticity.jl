@@ -65,7 +65,8 @@ end
 """
     elasticity_tensor(law, ε)
 
-XXXX Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of `law`, of the
+XXXX Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of
+`law`, of the
 dimension and number type of the strain `ε`.
 """
 function elasticity_tensor(

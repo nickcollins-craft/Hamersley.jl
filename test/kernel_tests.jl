@@ -51,7 +51,8 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
 """
     KernelSetup(problem, grid; step = TimeStep(t_n = 0.0, dt = 0.1))
 
-XXXX A problem on a grid with its degree-of-freedom handler, state and kernels, at the start of
+XXXX A problem on a grid with its degree-of-freedom handler, state and kernels, at the
+start of
 `step`.
 """
 struct KernelSetup
@@ -74,7 +75,8 @@ end
 """
     assemble_dense(setup, mode)
 
-XXXX Return the global residual and tangent (dense) of `setup` in its current iterate, assembled
+XXXX Return the global residual and tangent (dense) of `setup` in its current iterate,
+assembled
 serially from the element kernels.
 """
 function assemble_dense(setup::KernelSetup, mode)
@@ -155,7 +157,8 @@ end
 """
     tangent_is_consistent(setup)
 
-XXXX Return `true` when the assembled tangent of `setup` agrees with central differences of its
+XXXX Return `true` when the assembled tangent of `setup` agrees with central
+differences of its
 residual.
 """
 function tangent_is_consistent(setup::KernelSetup)

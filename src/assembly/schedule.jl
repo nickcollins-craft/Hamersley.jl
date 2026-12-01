@@ -62,7 +62,8 @@ end
 """
     coloured_units(kernel)
 
-XXXX Return the entities of `kernel` grouped into units, one per cell (in the order the cells
+XXXX Return the entities of `kernel` grouped into units, one per cell (in the order the
+cells
 first appear), and the units coloured so that no two units of a colour share a node.
 """
 function coloured_units(kernel::ClassKernel)
@@ -136,7 +137,8 @@ end
 """
     run_tasks(f, count)
 
-XXXX Call `f(task)` for `task` in `1:count`, each in a task of its own, and wait for them all.
+XXXX Call `f(task)` for `task` in `1:count`, each in a task of its own, and wait for
+them all.
 An exception in one of them is rethrown as it was, rather than wrapped.
 """
 function run_tasks(f, count::Integer)
@@ -160,7 +162,8 @@ end
 """
     run_units!(residual, tangent, mode, run, task, colour, chunk, state, step)
 
-XXXX Run the kernel of `run` on the units `colour[chunk]`, with the scratch of `task`, and add
+XXXX Run the kernel of `run` on the units `colour[chunk]`, with the scratch of `task`,
+and add
 what it produces to the global arrays.
 """
 function run_units!(

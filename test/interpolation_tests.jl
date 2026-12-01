@@ -13,7 +13,8 @@ grid checks.
         @test !Hamersley.is_supported_family(serendipity.interpolation)
         @test_throws ArgumentError Hamersley.check_supported_family(serendipity)
 
-        # The formulation verification reports unsupported families too, listing what is supported.
+        # The formulation verification reports unsupported families too, listing
+        # what is supported.
         report = verification(Problem(; fields=(serendipity,), kinematics=SmallStrain()))
         messages = Hamersley.issue_messages(report)
         @test any(contains("please choose from: Lagrange"), messages)

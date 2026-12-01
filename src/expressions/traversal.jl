@@ -2,7 +2,8 @@
 YYYY
 Traversal of the dataflow graph.
 
-These helpers walk a vertex and everything beneath it. They are what the formulation verification, the trace
+These helpers walk a vertex and everything beneath it. They are what the formulation
+verification, the trace
 derivation, the linearity inference and the coupling analysis are built on.
 =#
 
@@ -73,8 +74,10 @@ end
 """
     referenced_fields(vertex)
 
-XXXX Return every field name that `vertex` or any vertex beneath it refers to, whether or not the
-value depends on it (this is what the formulation verification checks for undeclared fields).
+XXXX Return every field name that `vertex` or any vertex beneath it refers to, whether
+or not the
+value depends on it (this is what the formulation verification checks for undeclared
+fields).
 """
 function referenced_fields(vertex::AbstractVertex)
     names = Symbol[]
@@ -93,7 +96,8 @@ end
 """
     push_unique!(collection, item)
 
-XXXX Append `item` to `collection` unless it is already there. Membership is tested with `in`
+XXXX Append `item` to `collection` unless it is already there. Membership is tested
+with `in`
 (that is, `isequal`), which for the immutable vertices, traces and bindings of the graph
 compares them by content.
 """

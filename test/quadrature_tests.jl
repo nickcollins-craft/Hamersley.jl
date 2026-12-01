@@ -10,7 +10,8 @@ and the report given by `explain`.
 """
     exact_monomial_integral(shape, powers)
 
-XXXX Return the exact integral of ``\\prod_i ξ_i^{a_i}`` over Ferrite's reference `shape`: the
+XXXX Return the exact integral of ``\\prod_i ξ_i^{a_i}`` over Ferrite's reference
+`shape`: the
 unit simplex for triangles and tetrahedra, ``[-1, 1]^d`` for quadrilaterals and
 hexahedra.
 """

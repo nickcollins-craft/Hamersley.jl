@@ -20,7 +20,8 @@ Tests of the dataflow graph: vertex tags, field dependencies, transforms, and af
             DeformationGradientTensor()
         @test Hamersley.quantity(Rate(Value(:p)), fields) === Hamersley.RateOf(Pressure())
 
-        # Undeclared fields give no tag (the formulation verification reports them separately).
+        # Undeclared fields give no tag (the formulation verification reports them
+        # separately).
         @test Hamersley.quantity(Value(:missing), fields) === nothing
     end
 

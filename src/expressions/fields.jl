@@ -6,7 +6,8 @@ A field is an unknown of the problem, interpolated by finite elements. It declar
 shape, its interpolation (a Ferrite family and an order, resolved against the mesh's
 reference shapes later), and optionally the physical quantity it represents. That last
 declaration is what makes mixed formulations ordinary: an interpolated pressure or stress
-field carries the same quantity tag as a constitutive output, and the formulation verification treats the two
+field carries the same quantity tag as a constitutive output, and the formulation
+verification treats the two
 alike.
 
 Fields do not carry a configuration. Under the total Lagrangian approach every field is

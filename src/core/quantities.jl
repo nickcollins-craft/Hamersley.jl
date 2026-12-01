@@ -6,7 +6,8 @@ A quantity tag records what a quantity *means*: which physical object it is, whi
 configuration it is measured per unit of, and how it transforms between configurations.
 It says nothing about where the value comes from. The same tag (say `CauchyStress()`) is
 carried by the output of a constitutive law, by an interpolated stress field in a mixed
-formulation, or by a pulled-back quantity, and the formulation verification checks conjugacy and
+formulation, or by a pulled-back quantity, and the formulation verification checks conjugacy
+and
 configurations on tags alone.
 
 This file defines the tags, their configurations, the pull-back and push-forward tables,
@@ -115,7 +116,8 @@ struct Pressure <: AbstractFieldValue{ScalarField} end
 """
     MaterialGradient{S}()
 
-XXXX The gradient ``∇_0(\\cdot)`` with respect to the material coordinates ``X`` of a field of
+XXXX The gradient ``∇_0(\\cdot)`` with respect to the material coordinates ``X`` of a
+field of
 shape `S`.
 """
 struct MaterialGradient{S} <: AbstractKinematicQuantity end
@@ -126,7 +128,8 @@ MaterialGradient(::S) where {S<:AbstractFieldShape} = MaterialGradient{S}()
 """
     SpatialGradient{S}()
 
-XXXX The gradient ``∇_x(\\cdot)`` with respect to the spatial coordinates ``x`` of a field of
+XXXX The gradient ``∇_x(\\cdot)`` with respect to the spatial coordinates ``x`` of a
+field of
 shape `S`.
 """
 struct SpatialGradient{S} <: AbstractKinematicQuantity end
@@ -171,7 +174,8 @@ struct GreenLagrangeStrainTensor <: AbstractKinematicQuantity end
 """
     CosseratStrainTensor()
 
-XXXX The (non-symmetric) strain of a Cosserat continuum, measuring the deformation relative to
+XXXX The (non-symmetric) strain of a Cosserat continuum, measuring the deformation
+relative to
 the micro-rotation: ``ε = ∇u - \\mathcal{E} \\cdot ω`` under small strains, and its
 finite-strain counterpart ``Γ = R(ω)^T F - I``. It is measured per unit reference volume.
 """
@@ -379,7 +383,8 @@ struct BoundaryPressure <: AbstractBoundaryQuantity end
 """
     ReferencePressure()
 
-XXXX A pressure ``p`` acting along the reference normal, ``t_0 = -p \\, n_0`` per unit reference
+XXXX A pressure ``p`` acting along the reference normal, ``t_0 = -p \\, n_0`` per unit
+reference
 area: a dead load, which neither turns with the boundary nor follows its area.
 """
 struct ReferencePressure <: AbstractBoundaryQuantity end
@@ -388,7 +393,8 @@ struct ReferencePressure <: AbstractBoundaryQuantity end
 """
     SpatialPressure()
 
-XXXX A pressure ``p`` acting along the current normal, ``t = -p \\, n`` per unit current area:
+XXXX A pressure ``p`` acting along the current normal, ``t = -p \\, n`` per unit
+current area:
 the most common follower load (a fluid or confining pressure on a deforming body). Under
 finite strains it is pulled back with Nanson's formula, ``-p \\, J F^{-T} n_0`` per unit
 reference area, so it depends on the deformation; under small strains it is a
@@ -432,7 +438,8 @@ end
 """
     RateOf{Q}(quantity)
 
-XXXX The time rate ``\\dot{q}`` of a quantity tagged `Q`. A rate has the same configuration and
+XXXX The time rate ``\\dot{q}`` of a quantity tagged `Q`. A rate has the same
+configuration and
 the same conjugates as the quantity itself; how it is computed from the unknowns is the
 business of the time integrator.
 
@@ -460,7 +467,8 @@ strip_rate(tag::RateOf) = strip_rate(tag.quantity)
 """
     quantity_configuration(tag)
 
-XXXX Return the configuration that the quantity tagged `tag` is measured per unit of. This is
+XXXX Return the configuration that the quantity tagged `tag` is measured per unit of.
+This is
 the configuration whose measure the quantity can be integrated against without a
 pull-back.
 
@@ -537,7 +545,8 @@ struct PiolaStressRule <: AbstractTransformationRule end
 """
     KirchhoffStressRule()
 
-XXXX The map from the Kirchhoff stress to the first Piola–Kirchhoff stress, ``P = τ F^{-T}``.
+XXXX The map from the Kirchhoff stress to the first Piola–Kirchhoff stress, ``P = τ
+F^{-T}``.
 """
 struct KirchhoffStressRule <: AbstractTransformationRule end
 
@@ -545,7 +554,8 @@ struct KirchhoffStressRule <: AbstractTransformationRule end
 """
     CovariantRule()
 
-XXXX The covariant map of a gradient: by the chain rule, ``F`` contracts the derivative index
+XXXX The covariant map of a gradient: by the chain rule, ``F`` contracts the derivative
+index
 only, and the field's own indices are unchanged. For a scalar field this is
 ``∇_0 T = F^T ∇_x T``; for a vector field, with ``(∇v)_{ij} = ∂v_i/∂x_j``, it is
 ``∇_0 v = (∇_x v) F``. The push-forward contracts the same index with ``F^{-1}``
@@ -615,7 +625,8 @@ pulled_back(tag::RateOf) = rate_of(pulled_back(tag.quantity))
 """
     pushed_forward(tag)
 
-XXXX Return the tag of the current-configuration counterpart of the quantity tagged `tag`, or
+XXXX Return the tag of the current-configuration counterpart of the quantity tagged
+`tag`, or
 `nothing` if it has none.
 """
 pushed_forward(::AbstractQuantity) = nothing
@@ -674,7 +685,8 @@ canonical_quantity(assumption::SmallStrain, tag::RateOf) =
 """
     requires_small_strain(tag)
 
-XXXX Return `true` for quantities that are only meaningful under [`SmallStrain`](@ref), such as
+XXXX Return `true` for quantities that are only meaningful under [`SmallStrain`](@ref),
+such as
 the infinitesimal strain.
 """
 requires_small_strain(::AbstractQuantity) = false
@@ -685,7 +697,8 @@ requires_small_strain(tag::RateOf) = requires_small_strain(tag.quantity)
 """
     is_follower_quantity(tag)
 
-XXXX Return `true` when the boundary quantity tagged `tag` is measured per unit current area,
+XXXX Return `true` when the boundary quantity tagged `tag` is measured per unit current
+area,
 so that under finite strains it follows the deformation: its pull-back (by Nanson's
 formula) depends on the motion.
 """
@@ -707,7 +720,8 @@ written one way round and symmetrised there.
 Pairs that hold under either assumption are listed in the two-argument table
 `is_conjugate_pair(a, b)`; pairs that hold only under one assumption add a method with
 that assumption as the first argument. The table is deliberately conservative: a pair
-that is not listed is reported by the formulation verification, and adding a new physical pairing means
+that is not listed is reported by the formulation verification, and adding a new physical
+pairing means
 adding a method here.
 """
 is_conjugate_pair(::AbstractKinematicAssumption, a, b) = is_conjugate_pair(a, b)
@@ -769,7 +783,8 @@ is_conjugate_pair(::AbstractFieldValue{ScalarField}, ::AbstractFieldValue{Scalar
 """
     are_conjugate(assumption, test_tag, flux_tag)
 
-XXXX Return `true` when the test-side quantity `test_tag` and the flux `flux_tag` of a weak term
+XXXX Return `true` when the test-side quantity `test_tag` and the flux `flux_tag` of a
+weak term
 form a work-conjugate pair under `assumption`.
 
 Both tags are first reduced to their canonical forms (so that, under small strains,

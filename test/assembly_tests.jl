@@ -15,7 +15,8 @@ using SparseArrays: SparseArrays, SparseMatrixCSC, nnz, nonzeros
 """
     RelaxingElasticity(elastic)
 
-XXXX Linear elasticity scaled by ``1/(1 + Δt)``: an affine law whose slope depends on the step
+XXXX Linear elasticity scaled by ``1/(1 + Δt)``: an affine law whose slope depends on
+the step
 length, as a Maxwell model's does. It keeps the default `tangent_depends_on_step = true`.
 """
 struct RelaxingElasticity{L} <: Hamersley.AbstractLaw
@@ -36,7 +37,8 @@ end
 """
     AffineCounting(elastic)
 
-XXXX Linear elasticity that counts its evaluations in its state, and declares itself affine (its
+XXXX Linear elasticity that counts its evaluations in its state, and declares itself
+affine (its
 slope does not depend on that state): a cached term whose law has state.
 """
 struct AffineCounting{L} <: Hamersley.AbstractLaw
@@ -115,7 +117,8 @@ Hamersley.constitutive_update(law::HeatCapacity, inputs, state_n, step) =
 """
     global_arrays(setup, mode; kwargs...)
 
-XXXX Return the global residual and tangent of `setup` assembled by a [`GlobalAssembly`](@ref)
+XXXX Return the global residual and tangent of `setup` assembled by a
+[`GlobalAssembly`](@ref)
 built with `kwargs`, with the assembly.
 """
 function global_arrays(setup::KernelSetup, mode; kwargs...)

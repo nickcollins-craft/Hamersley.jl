@@ -1,10 +1,10 @@
 # To do
 
-This page lists what remains to be built. Each section is one
-high-level item, with a short statement of what it is and what it waits on, followed by
-its parts. The formulation layer (graph, verification, schedules, boundary-condition
-classification), the discretisation, the step state and the assembly of residuals and
-tangents exist and are tested; most of what is left is the runtime that drives them.
+This page lists what remains to be built. Each section is one high-level item, with a short
+statement of what it is and what it waits on, followed by its parts. The formulation layer
+(graph, verification, schedules, boundary-condition classification), the discretisation, the
+step state and the assembly of residuals and tangents exist and are tested; most of what is
+left is the runtime that drives them.
 
 The design pages beside this one hold the reasoning: `architecture.md`,
 `boundary_conditions.md`, `time_integration.md` and `quadrature_and_assembly.md`. They
@@ -13,8 +13,8 @@ what is not yet built, and which questions are still open. Where an item comes f
 the design pages, we name the section. Each placeholder in the source throws
 `NotYetImplemented` (see `core/errors.jl`), so `grep not_yet_implemented src` finds them.
 
-The sections are in roughly the order in which the dependencies allow them to be built.
-The first four together give the first problem that can be solved from end to end.
+The sections are in roughly the order in which the dependencies allow them to be built. The
+first four together give the first problem that can be solved from end to end.
 
 ---
 
@@ -80,8 +80,7 @@ default per phase exist.
 
 ## 4. The analysis driver and step control
 
-Nothing yet runs a schedule: there is no loop over steps and phases, and no step
-controller.
+Nothing yet runs a schedule: there is no loop over steps and phases, and no step controller.
 
 - [ ] A driver that runs a problem through its schedule: `begin_step!`, `solve_step!`,
       `commit!` or `rollback!` with a shorter step, and output.
@@ -132,8 +131,8 @@ controller.
 
 The kernels evaluate values, reference gradients, divergences, small strains, deformation
 gradients, constitutive outputs, rates and previous values of those operators, and the
-supported boundary loads. Anything else is refused by `evaluation_issues` when the kernel
-is built.
+supported boundary loads. Anything else is refused by `evaluation_issues` when the kernel is
+built.
 
 - [ ] `GreenLagrangeStrain` and `VolumeRatio`, which are nonlinear in the displacement.
 - [ ] Test sides that depend on the solution, with their second variation, such as
@@ -196,8 +195,8 @@ kernels do not yet integrate.
 ## 9. Nonlocal models at run time
 
 The vertex, kernels, boundary treatments, lagged state, neighbour lists, averaging,
-interacting cells, the pass structure and the verification exist. The passes themselves
-do not yet run.
+interacting cells, the pass structure and the verification exist. The passes themselves do
+not yet run.
 
 - [ ] Store the averaged inputs and the averages between passes, in the lagged part of the
       `StepState`.
@@ -231,8 +230,7 @@ The library holds `IsotropicLinearElasticity`, `NeoHookean` and `LinearInertia`,
 
 ## 11. Element technology
 
-Only Lagrange elements are admitted, and only scalar and vector fields can be
-interpolated.
+Only Lagrange elements are admitted, and only scalar and vector fields can be interpolated.
 
 - [ ] Interpolation of `SymmetricTensorField` and `TensorField` fields (`vectorise` in
       `interpolations.jl`), for mixed stress formulations.
@@ -274,16 +272,16 @@ interpolated.
 
 ## Out of scope
 
-These have been considered and set aside, and are recorded so that they are not reopened
-by accident.
+These have been considered and set aside, and are recorded so that they are not reopened by
+accident.
 
 - Penalty methods and a contact solver: constraints are exact, by elimination, and the
-  assumptions that replace contact are checked after each step.
+assumptions that replace contact are checked after each step.
 - Fully nonlocal theories without derivatives (peridynamics) and fractional operators,
-  which are not weak forms in Hamersley's sense.
+which are not weak forms in Hamersley's sense.
 - Explicit time integration as an integrator: it would be a strategy of its own, since it
-  assembles no stiffness.
+assembles no stiffness.
 - Ferrite's atomic assemblers: colouring gives bit-for-bit reproducible results, which a
-  Newton iteration being diagnosed needs.
+Newton iteration being diagnosed needs.
 - An explicit (frozen) mass matrix: a mass matrix is cached only when it is exactly
-  constant.
+constant.

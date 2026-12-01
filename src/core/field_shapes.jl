@@ -27,7 +27,8 @@ struct ScalarField <: AbstractFieldShape end
 """
     VectorField()
 
-XXXX A vector-valued field, such as the displacement ``u`` or a flux ``q``. Its dimension is the
+XXXX A vector-valued field, such as the displacement ``u`` or a flux ``q``. Its
+dimension is the
 spatial dimension of the mesh, which is only known once the grid is.
 """
 struct VectorField <: AbstractFieldShape end
@@ -45,7 +46,8 @@ struct SymmetricTensorField <: AbstractFieldShape end
 """
     TensorField()
 
-XXXX A general second-order tensor field, such as the auxiliary gradient field ``ψ ≈ ∇u`` of a
+XXXX A general second-order tensor field, such as the auxiliary gradient field ``ψ ≈
+∇u`` of a
 micromorphic formulation.
 """
 struct TensorField <: AbstractFieldShape end

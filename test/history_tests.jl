@@ -25,7 +25,8 @@ point_orders(requirements) = [(entry.vertex, entry.orders) for entry in requirem
 """
     thermal_expansion(values)
 
-XXXX A strain affine in the strain and the temperature, ``ε - α T I`` with ``α = 10^{-5}``, as a
+XXXX A strain affine in the strain and the temperature, ``ε - α T I`` with ``α =
+10^{-5}``, as a
 kinematic quantity of both fields.
 """
 thermal_expansion(values) = values.ε - 1.0e-5 * values.T * one(values.ε)
@@ -49,7 +50,9 @@ const EXPANSION = KinematicMap(
         # A previous value carries its vertex's tag but depends on no field of the iterate.
         @test Hamersley.quantity(Previous(ε), fields) === InfinitesimalStrainTensor()
         @test isempty(Hamersley.vertex_fields(Previous(ε), SmallStrain()))
-        @test Hamersley.is_affine(Previous(GreenLagrangeStrain(:u)), FiniteStrain(motion=:u))
+        @test Hamersley.is_affine(
+            Previous(GreenLagrangeStrain(:u)), FiniteStrain(motion=:u),
+        )
         @test Hamersley.subvertices(Previous(ε)) == (ε,)
 
         # Older values belong to the integrator.
@@ -120,7 +123,9 @@ const EXPANSION = KinematicMap(
         @test field_orders(Hamersley.history_requirements(thermoviscous_problem((;)))) ==
             Dict(:u => [0], :T => [0])
         @test field_orders(
-            Hamersley.history_requirements(thermoviscous_problem((;); time_integration=mixed)),
+            Hamersley.history_requirements(
+                thermoviscous_problem((;); time_integration=mixed),
+            ),
         ) == Dict(:u => [0, 1, 2], :T => [0])
         @test field_orders(
             Hamersley.history_requirements(
@@ -162,7 +167,9 @@ const EXPANSION = KinematicMap(
     @testset "Point histories" begin
         # The rate of a law output is integrated by itself, so its levels are stored.
         rate_of_output = Hamersley.history_requirements(
-            thermoviscous_problem((θ_dot=Rate(THERMAL_STRAIN),); time_integration=backward_euler),
+            thermoviscous_problem(
+                (; θ_dot=Rate(THERMAL_STRAIN)); time_integration=backward_euler,
+            ),
         )
         @test point_orders(rate_of_output) == [(THERMAL_STRAIN, [0])]
         @test field_orders(rate_of_output) == Dict(:u => [0], :T => [0])
@@ -207,7 +214,9 @@ const EXPANSION = KinematicMap(
         @test point_orders(expansion) == [(EXPANSION, [1, 2])]
         @test isempty(
             Hamersley.history_requirements(
-                thermoviscous_problem((θ_dot=Rate(EXPANSION),); time_integration=backward_euler),
+                thermoviscous_problem(
+                    (; θ_dot=Rate(EXPANSION)); time_integration=backward_euler,
+                ),
             ).points,
         )
     end
@@ -238,7 +247,9 @@ const EXPANSION = KinematicMap(
 
     @testset "Report" begin
         text = explain(
-            thermoviscous_problem((θ_dot=Rate(THERMAL_STRAIN; field=:u),); time_integration=mixed),
+            thermoviscous_problem(
+                (; θ_dot=Rate(THERMAL_STRAIN; field=:u)); time_integration=mixed,
+            ),
         )
         @test occursin("history at t_n:", text)
         @test occursin("u: orders 0, 1, 2", text)

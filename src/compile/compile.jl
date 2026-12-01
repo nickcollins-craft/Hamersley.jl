@@ -36,7 +36,8 @@ struct CompiledProblem end
 
 XXXX Compile `problem` against `grid`.
 
-We first verify the formulation of the problem (throwing on any issue) and check that the grid provides every
+We first verify the formulation of the problem (throwing on any issue) and check that the
+grid provides every
 set the problem names; both checks are implemented. Building the kernels is not yet.
 """
 function compile(problem::Problem, grid::Ferrite.AbstractGrid)

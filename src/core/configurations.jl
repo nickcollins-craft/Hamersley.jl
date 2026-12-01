@@ -42,7 +42,8 @@ struct CurrentConfiguration <: AbstractConfiguration end
 """
     IntermediateConfiguration()
 
-XXXX An intermediate (stress-free) configuration, such as the one produced by the plastic part
+XXXX An intermediate (stress-free) configuration, such as the one produced by the
+plastic part
 ``F_p`` of a multiplicative split ``F = F_e F_p``.
 """
 struct IntermediateConfiguration <: AbstractConfiguration end
@@ -122,7 +123,8 @@ struct ReferenceBoundary <: AbstractBoundaryMeasure end
 """
     CurrentBoundary()
 
-XXXX The current area element ``\\mathrm{d}a``, related to the reference one by Nanson's formula
+XXXX The current area element ``\\mathrm{d}a``, related to the reference one by
+Nanson's formula
 ``n \\, \\mathrm{d}a = J F^{-T} n_0 \\, \\mathrm{d}a_0``.
 """
 struct CurrentBoundary <: AbstractBoundaryMeasure end
@@ -131,7 +133,8 @@ struct CurrentBoundary <: AbstractBoundaryMeasure end
 """
     ReferenceInterface()
 
-XXXX The reference area element on interior facets. This is a placeholder: interface terms are
+XXXX The reference area element on interior facets. This is a placeholder: interface
+terms are
 part of the structure so that discontinuous methods can be added later, but they cannot
 yet be assembled.
 """
@@ -145,7 +148,8 @@ struct ReferenceInterface <: AbstractInterfaceMeasure end
 """
     configuration(x)
 
-XXXX Return the configuration that `x` belongs to. For a configuration this is `x` itself; for a
+XXXX Return the configuration that `x` belongs to. For a configuration this is `x`
+itself; for a
 measure it is the configuration whose volume or area the measure counts.
 """
 configuration(configuration_value::AbstractConfiguration) = configuration_value

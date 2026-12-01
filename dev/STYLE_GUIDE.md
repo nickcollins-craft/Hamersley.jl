@@ -7,12 +7,10 @@ thesis, or derivation notes) open beside the source should be able to follow eac
 aid this, there are three broad principles:
 
 1. **Use Mathematical notation.** Names, symbols and the "visual shape" of expressions match
-   the written maths.
-2. **Lots of prose.** Docstrings and comments explain what is being computed and why, in
-   full sentences.
-3. **Performance-based choices should be explained.** High-performance representations
-   (preallocation, in-place updates, packed arrays) are used deliberately where worthwhile,
-   and are documented so they don't cost readability.
+the written maths. 2. **Lots of prose.** Docstrings and comments explain what is being
+computed and why, in full sentences. 3. **Performance-based choices should be explained.**
+High-performance representations (preallocation, in-place updates, packed arrays) are used
+deliberately where worthwhile, and are documented so they don't cost readability.
 
 When a rule otherwise conflicts with that principle, use the principle. If not specified in
 this guide, try and follow the surrounding code.
@@ -42,16 +40,16 @@ maths take its symbol: `γ_e`, `κ_e`, `Ψ`, `σ_c`, `T`, `Δε_v`, `η_L`.
 
 2.3. **Various additional accent marks, indices etc can be written as suffixes**, e.g.:
 
-| Suffix                   | Meaning                                         | Example     |
-| ------------------------ | ----------------------------------------------- | ----------- |
-| `_dot`                   | time rate                                       | `γ_t_dot`   |
-| `_bar`                   | barred quantity                                 | `M_hat_bar` |
-| `_hat`                   | hatted quantity                                 | `i_hat`     |
-| `_T`                     | transpose                                       | `H_n_T`     |
-| `_inv`                   | inverse (or a factorisation standing in for it) | `M_hat_inv` |
-| `_nought`                | initial / reference value                       | `φ_nought`  |
-| `_acc`                   | accumulated over time                           | `γ_p_acc`   |
-| `_old`, `_new`, `_trial` | time-step levels                                | `u_old`     |
+| Suffix | Meaning | Example |
+| --- | --- | --- |
+| `_dot` | time rate | `γ_t_dot` |
+| `_bar` | barred quantity | `M_hat_bar` |
+| `_hat` | hatted quantity | `i_hat` |
+| `_T` | transpose | `H_n_T` |
+| `_inv` | inverse (or a factorisation standing in for it) | `M_hat_inv` |
+| `_nought` | initial / reference value | `φ_nought` |
+| `_acc` | accumulated over time | `γ_p_acc` |
+| `_old`, `_new`, `_trial` | time-step levels | `u_old` |
 
 2.4. **Mathematical capitalisation beats language convention.** Matrices and tensors are
 capitals when they are capitals in the paper (`K`, `M_hat`, `H_n`, `S_inv`), and
@@ -98,7 +96,10 @@ Docstrings say _what_ the object is and _where it comes from_; comments inside t
 _how_ and _why_ (see section 4).
 
 3.1. **Layout.** Use the standard Julia form: the signature indented by four spaces, a
-one-sentence summary, then whatever else is needed. Prior to the one-sentence summary (but on the same line), if a new docstring is being written, or an existing one is being modified, write the string "XXXX". If the docstring is not being newly written or modified, but it does not have the XXXX, do not add it.
+one-sentence summary, then whatever else is needed. Prior to the one-sentence summary (but
+on the same line), if a new docstring is being written, or an existing one is being
+modified, write the string "XXXX". If the docstring is not being newly written or modified,
+but it does not have the XXXX, do not add it.
 
 ````julia
 """
@@ -131,8 +132,8 @@ end
 ````
 
 3.2. **Write the maths in the docstring.** Use ` ```math ` blocks and double-backtick inline
-maths so Documenter renders them. If the docstring has a lot of LaTeX, use
-`@doc raw""" … """` rather than escaping every backslash.
+maths so Documenter renders them. If the docstring has a lot of LaTeX, use `@doc raw""" …
+"""` rather than escaping every backslash.
 
 3.3. **Cite the source where possible.** Say which paper, chapter or equation the function
 implements (`# References`), so the reader can put the derivation beside the code.
@@ -144,7 +145,10 @@ implements (`# References`), so the reader can put the derivation beside the cod
 dimension where relevant.
 
 3.6. **Files open with a short block comment** (`#= … =#`) describing what the file contains
-and how it fits into the package. When writing a new file (or making modifications to the initial block comment), the first line after #= should contain the string "YYYY" and then a new line. If no modifications are occurring to this block comment and the YYYY is not present, do not add it.
+and how it fits into the package. When writing a new file (or making modifications to the
+initial block comment), the first line after #= should contain the string "YYYY" and then a
+new line. If no modifications are occurring to this block comment and the YYYY is not
+present, do not add it.
 
 ---
 
@@ -223,8 +227,8 @@ i_hat = M*v_old - h*θ*K*u_old + h*θ*(θ*F + (1 - θ)*F_old)
 so `*` is visually much tighter than `+`, as it does on paper. This facilitates reading the
 terms as an equation.
 
-5.5. **Keyword arguments and defaults have spaces around `=`**:
-`solve(prob; reltol = 1e-12)`, `function Problem(; equations::Tuple = ())`.
+5.5. **Keyword arguments and defaults have spaces around `=`**: `solve(prob; reltol =
+1e-12)`, `function Problem(; equations::Tuple = ())`.
 
 5.6. **Blank lines**: two between top-level definitions, one between paragraphs inside a
 function, and one either side of a section banner.
@@ -236,8 +240,8 @@ function, and one either side of a section banner.
 6.1. **Use brackets generously** where they help to make grouping obvious: `((h*θ)^2)`,
 `(1/3)*(σ_11 + σ_22 + σ_33)`.
 
-6.2. **Avoid augmented assignment for scalars**: write `t = t + h` and `k = k + 1`, not
-`t += h`. This again helps the interpretation of the material.
+6.2. **Avoid augmented assignment for scalars**: write `t = t + h` and `k = k + 1`, not `t
++= h`. This again helps the interpretation of the material.
 
 6.3. **For arrays, keep the explicit form but broadcast in place**: `u .= u .+ h .* v` (or
 `@. u = u + h*v`), not `u = u + h*v`, which allocates a new array.
@@ -273,12 +277,12 @@ A library function (`clamp`, `max`) is fine if it is the clearer statement, but 
 more complicated or physically meaningful case splits into a one-liner.
 
 7.2. **Returns are explicit.** Every function that returns a value ends in `return`, often
-through a named result (`Ψ_val = …; return Ψ_val`). In-place functions end in
-`return nothing`.
+through a named result (`Ψ_val = …; return Ψ_val`). In-place functions end in `return
+nothing`.
 
 7.3. **Choose behaviour by type, not by string.** In the package, prefer dispatch on types
-(`ReferenceConfiguration`, `DrainedTriaxial()`) over string flags
-(`load_type == "drained_triaxial"`). Use `Symbol`s for names and labels.
+(`ReferenceConfiguration`, `DrainedTriaxial()`) over string flags (`load_type ==
+"drained_triaxial"`). Use `Symbol`s for names and labels.
 
 ---
 

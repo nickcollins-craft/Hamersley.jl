@@ -66,7 +66,8 @@ motion_field(assumption::FiniteStrain) = assumption.motion
 """
     effective_configuration(assumption, configuration_value)
 
-XXXX Return the configuration that `configuration_value` is equivalent to under `assumption`.
+XXXX Return the configuration that `configuration_value` is equivalent to under
+`assumption`.
 
 Under [`SmallStrain`](@ref) every configuration except
 [`ConfigurationIndependent`](@ref) collapses onto the reference configuration (because
@@ -92,7 +93,8 @@ end
 """
     same_configuration(assumption, a, b)
 
-XXXX Return `true` when `a` and `b` (configurations, measures or quantity tags) belong to the
+XXXX Return `true` when `a` and `b` (configurations, measures or quantity tags) belong
+to the
 same configuration once `assumption` has been taken into account.
 """
 function same_configuration(assumption::AbstractKinematicAssumption, a, b)

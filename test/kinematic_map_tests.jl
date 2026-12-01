@@ -248,7 +248,8 @@ end
 """
     micromorphic_second_gradient(conditions; template = AuxiliaryGradientTemplate())
 
-XXXX A second-gradient continuum in micromorphic form, with an auxiliary gradient field ``ψ``
+XXXX A second-gradient continuum in micromorphic form, with an auxiliary gradient field
+``ψ``
 coupled energetically to ``∇u``: the relative strain ``ψ - ∇u`` and the gradient of ``ψ``,
 written once and split by test field.
 """

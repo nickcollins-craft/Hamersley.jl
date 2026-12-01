@@ -62,7 +62,8 @@ end
 """
     term_cells(grid, term)
 
-XXXX Return the cells that the volume term `term` is integrated over on `grid`: every cell, or
+XXXX Return the cells that the volume term `term` is integrated over on `grid`: every
+cell, or
 those of the cell set it is restricted to.
 """
 function term_cells(grid::Ferrite.AbstractGrid, term::Term)
@@ -86,7 +87,8 @@ volume_terms(equation::Equation) =
 """
     coverage_issues(grid, problem)
 
-XXXX Return a message for every equation of `problem` that has volume terms, but none on some
+XXXX Return a message for every equation of `problem` that has volume terms, but none
+on some
 cells of `grid`. Every field lives on every cell, so the rows of the equation's field
 there would receive nothing from the body: usually a material given on cell sets that
 leave a gap.
@@ -121,7 +123,8 @@ end
 """
     region_overlaps(grid, problem)
 
-XXXX Return a message for every pair of volume terms of one equation that look like materials
+XXXX Return a message for every pair of volume terms of one equation that look like
+materials
 given on overlapping cell sets: both restricted to cell sets that share cells, with the
 same test side, and with fluxes that are the same output of a law (of two bindings, or of
 one given twice). This is reported as a warning, since a composite (reinforcement smeared
@@ -153,7 +156,8 @@ end
 """
     plays_same_material_role(a, b)
 
-XXXX Return `true` when the terms `a` and `b` pair the same test side with the same output of a
+XXXX Return `true` when the terms `a` and `b` pair the same test side with the same
+output of a
 law, as the materials of different parts of one body do (and as one material given twice
 does).
 """

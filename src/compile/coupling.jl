@@ -15,7 +15,8 @@ problem declares them.
 """
     coupling_matrix(problem)
 
-XXXX Return a `Matrix{Bool}` whose entry `(i, j)` is `true` when the equation tested by field
+XXXX Return a `Matrix{Bool}` whose entry `(i, j)` is `true` when the equation tested by
+field
 `i` depends on field `j`.
 """
 function coupling_matrix(problem::Problem)
@@ -45,7 +46,8 @@ end
     mark_dependencies!(coupling, row, dependencies, names)
 
 XXXX Set `coupling[row, j]` to `true` for every field in `dependencies`, where `j` is that
-field's position in `names`. Undeclared fields are skipped (the formulation verification reports them).
+field's position in `names`. Undeclared fields are skipped (the formulation verification
+reports them).
 """
 function mark_dependencies!(
     coupling::AbstractMatrix{Bool},

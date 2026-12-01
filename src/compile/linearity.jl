@@ -40,7 +40,8 @@ is_affine(problem::Problem, phase) =
 """
     all_terms_affine(problem, pairs)
 
-XXXX Return `true` when every term of the `(equation, term)` pairs `pairs` is affine under the
+XXXX Return `true` when every term of the `(equation, term)` pairs `pairs` is affine
+under the
 kinematic assumption of `problem`.
 """
 function all_terms_affine(problem::Problem, pairs)
@@ -60,7 +61,8 @@ end
 """
     has_internal_state(problem)
 
-XXXX Return `true` when some law of `problem` carries internal state at its quadrature points
+XXXX Return `true` when some law of `problem` carries internal state at its quadrature
+points
 (that is, its [`initial_state`](@ref) is not `nothing`), so that every step must update
 and commit that state, whichever solver strategy is used.
 """
@@ -78,7 +80,8 @@ end
 """
     FactorisationKey(Δt, parameters_hash, constrained_dofs_hash)
 
-XXXX What a cached factorisation of the tangent depends on. A solver reuses its factorisation
+XXXX What a cached factorisation of the tangent depends on. A solver reuses its
+factorisation
 for as long as the key is unchanged. Changing essential *values* does not change the key
 (only the right-hand side, through Ferrite's `apply_rhs!`); changing *which* degrees of
 freedom are constrained does. A material parameter that may change in time (see

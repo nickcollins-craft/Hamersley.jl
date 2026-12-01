@@ -13,7 +13,8 @@ in fluid) is a law of its own, with the inputs it depends on.
 @doc raw"""
     LinearInertia(; density)
 
-XXXX The inertial force per unit reference volume ``f = ρ_0 \ddot{u}``, with ``ρ_0`` the mass per
+XXXX The inertial force per unit reference volume ``f = ρ_0 \ddot{u}``, with ``ρ_0``
+the mass per
 unit reference volume. The law is affine in the acceleration, with a symmetric tangent; the
 factor that relates the acceleration to the displacement belongs to the time integrator.
 

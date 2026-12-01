@@ -4,10 +4,10 @@ This page sets out how Hamersley should specify boundary conditions at the level
 sophistication of the earlier `finite_element_system` code (magnitudes and directions that
 vary in time, component and point selection, periodicity, and conditions that change type
 part-way through an analysis), without giving up what the formulation layer already does
-well: deriving which traces need conditions, checking them before anything is
-discretised, and knowing which loads follow the deformation. It also covers what the
-earlier code could not do: switching when a measured quantity reaches a threshold, follower
-pressures, and rigid platens that rotate with the specimen.
+well: deriving which traces need conditions, checking them before anything is discretised,
+and knowing which loads follow the deformation. It also covers what the earlier code could
+not do: switching when a measured quantity reaches a threshold, follower pressures, and
+rigid platens that rotate with the specimen.
 
 This page describes the design as a whole. What of it is not yet built is listed in
 `TODO.md`.
@@ -15,45 +15,42 @@ This page describes the design as a whole. What of it is not yet built is listed
 ## What the earlier code does
 
 `finite_element_system` attaches to each condition a value callback `(x, ctx)`, which may
-also be rate- or acceleration-controlled (integrated with the time scheme's stage
-weights); a component selection (Dirichlet only); a region (`:facet` or `:vertex`);
-periodic pairs of facet sets with an optional transform (homogeneous only); and an
-activation window `active(t)`. A condition whose window opens can latch the degrees of
-freedom of the committed solution, which is how "load by traction, then hold the
-displacement reached" is written. The switch itself happens at a prescribed time:
-switching when a load or displacement reaches a threshold is not supported.
+also be rate- or acceleration-controlled (integrated with the time scheme's stage weights);
+a component selection (Dirichlet only); a region (`:facet` or `:vertex`); periodic pairs of
+facet sets with an optional transform (homogeneous only); and an activation window
+`active(t)`. A condition whose window opens can latch the degrees of freedom of the
+committed solution, which is how "load by traction, then hold the displacement reached" is
+written. The switch itself happens at a prescribed time: switching when a load or
+displacement reaches a threshold is not supported.
 
-The value callbacks receive the committed solution and material states through `ctx`.
-That is powerful, but it cannot be checked ahead of time, and a value that depends on the
+The value callbacks receive the committed solution and material states through `ctx`. That
+is powerful, but it cannot be checked ahead of time, and a value that depends on the
 solution makes the residual depend on the solution in a way the tangent never sees.
 
 ## Principles
 
 1. **Separate *what*, *where*, *how much* and *when*.** The condition types (*what*) stay as
-   they are. A region and a component selection (*where*), a value prescription (*how
-   much*) and a phase schedule (*when*) are separate objects that conditions are built
-   from.
-2. **Values only affect the right-hand side, unless they declare otherwise.** A prescribed
-   value enters the residual (natural conditions) or the constrained values (essential
-   conditions). It depends on ``(X, t)``, plus exactly two declared dependences on the
-   solution, which are linearised with it: a follower load's value may depend on the
-   current position (see [Follower loads](@ref)), and a
-   [Robin value](@ref "Robin values and boundary terms") is affine in the trace its
-   condition works against. Loads that depend on the solution
-   in any other way (radiation, say) are boundary *terms* written in the weak form, where
-   the linearity, coupling and measure analyses see them.
-3. **Declare the schedule; don't hide it in callbacks.** Opaque `active(t)` functions
-   cannot be verified. A list of phases with explicit triggers can: every phase is
-   checked as a problem in its own right before the analysis starts.
-4. **Reading the solution is explicit and rare.** The one way a prescribed value reads the
-   solution is `Hold()`, evaluated once when its phase starts and constant afterwards.
-5. **Constraints are exact, and assumptions are checked rather than enforced.** Hamersley
-   uses neither penalties nor a contact solver. Constraints are imposed by eliminating
-   degrees of freedom (strongly, or through affine constraints). Where a model rests on an
-   assumption that a contact solver would otherwise enforce (a platen stays in contact and
-   does not slip), the assumption is checked after each step and a violation is reported.
-6. **The runtime state of the boundary is stored like material state**: an old and a new
-   copy, committed when a step converges and rolled back when it is cut.
+they are. A region and a component selection (*where*), a value prescription (*how much*)
+and a phase schedule (*when*) are separate objects that conditions are built from. 2.
+**Values only affect the right-hand side, unless they declare otherwise.** A prescribed
+value enters the residual (natural conditions) or the constrained values (essential
+conditions). It depends on ``(X, t)``, plus exactly two declared dependences on the
+solution, which are linearised with it: a follower load's value may depend on the current
+position (see [Follower loads](@ref)), and a [Robin value](@ref "Robin values and boundary
+terms") is affine in the trace its condition works against. Loads that depend on the
+solution in any other way (radiation, say) are boundary *terms* written in the weak form,
+where the linearity, coupling and measure analyses see them. 3. **Declare the schedule;
+don't hide it in callbacks.** Opaque `active(t)` functions cannot be verified. A list of
+phases with explicit triggers can: every phase is checked as a problem in its own right
+before the analysis starts. 4. **Reading the solution is explicit and rare.** The one way a
+prescribed value reads the solution is `Hold()`, evaluated once when its phase starts and
+constant afterwards. 5. **Constraints are exact, and assumptions are checked rather than
+enforced.** Hamersley uses neither penalties nor a contact solver. Constraints are imposed
+by eliminating degrees of freedom (strongly, or through affine constraints). Where a model
+rests on an assumption that a contact solver would otherwise enforce (a platen stays in
+contact and does not slip), the assumption is checked after each step and a violation is
+reported. 6. **The runtime state of the boundary is stored like material state**: an old and
+a new copy, committed when a step converges and rolled back when it is cut.
 
 ## Kinds of condition
 
@@ -63,36 +60,36 @@ natural describe *categories*, and they are the classification that generalises 
 traces of higher-order continua and to mixed formulations, where the roles swap.
 
 | Category | How it enters the weak form | Members |
-| -------- | --------------------------- | ------- |
-| essential (`AbstractEssentialCondition`) | constrains the trial space, and the test space with it | `EssentialBC` (including `Normal()` sliding), `PeriodicBC`, `RigidTie` |
-| natural (`AbstractNaturalCondition`) | a boundary integral left by integration by parts | `NaturalBC`, with a prescribed, follower or Robin value |
-| boundary terms | written in the weak form | terms in the equations (radiation, and anything nonlinear) |
+| --- | --- | --- |
+| essential | constrains trial and test spaces | `EssentialBC`, `PeriodicBC`, `RigidTie` |
+| natural | integral from parts | `NaturalBC` with prescribed/follower/Robin values |
+| boundary terms | weak-form terms | equation terms, e.g. radiation or nonlinear loads |
 
 The category decides the rest. An essential condition prescribes its trace, and excludes
 every other claim on the components it constrains; at most one natural condition loads each
-component; boundary terms written in the weak form may share a key with a natural
-condition, since their sum is explicit there.
+component; boundary terms written in the weak form may share a key with a natural condition,
+since their sum is explicit there.
 
 A periodic pair is essential: it ties the trial functions (and the test functions) on two
 faces, rather than giving a trace a value, and the anti-periodicity of the conjugate
 quantity follows rather than being imposed. So a condition may act on **several regions**
 (`condition_regions`): it claims each of them, shares a key with anything on any of them,
 and is restricted or released on all of them together, since it cannot hold on one alone.
-The same classification holds for global unknowns: a prescribed
-macroscopic gradient, or a prescribed platen position, is essential on a global unknown,
-and the average stress, or the platen force, conjugate to it is natural.
+The same classification holds for global unknowns: a prescribed macroscopic gradient, or a
+prescribed platen position, is essential on a global unknown, and the average stress, or the
+platen force, conjugate to it is natural.
 
 ## *Where*: regions and components
 
 `on` accepts a region. A bare symbol keeps meaning a facet set, so existing problems are
 unchanged.
 
-| Region                   | Meaning                                         | Ferrite set |
-| ------------------------ | ----------------------------------------------- | ----------- |
-| `FacetSet(:top)`, `:top` | Faces in 3D, edges in 2D (codimension one)      | facet set   |
-| `EdgeSet(:top, :front)`  | Edges in 3D where two facet sets meet           | two facet sets |
-| `EdgeSet(:crease)`       | A named edge set in 3D                          | none        |
-| `VertexSet(:corner)`     | Individual points, for example to pin rigid modes | vertex set |
+| Region | Meaning | Ferrite set |
+| --- | --- | --- |
+| `FacetSet(:top)`, `:top` | Faces in 3D, edges in 2D (codimension one) | facet set |
+| `EdgeSet(:top, :front)` | Edges in 3D where two facet sets meet | two facet sets |
+| `EdgeSet(:crease)` | A named edge set in 3D | none |
+| `VertexSet(:corner)` | Individual points, for example to pin rigid modes | vertex set |
 
 `EdgeSet` only exists in 3D, where it is also where the edge forces of second-gradient
 continua act (`EdgeForce`, conjugate to `EdgeValueTrace`); in 2D the facets are already
@@ -121,24 +118,23 @@ Two further selections contract the trace's value with the **reference** normal 
 for a tensor, the normal gradient carried by an auxiliary gradient field), optionally
 restricted to some of its components (`Normal(2)`), and `Tangential()` selects what is left.
 On a flat face this is exact for any amount of deformation and sliding, because a rigid
-plane's normal does not change: ``N \cdot (X + u) = c`` is linear in ``u``. On faces
-aligned with the axes these are component constraints; on oblique faces they are one
+plane's normal does not change: ``N \cdot (X + u) = c`` is linear in ``u``. On faces aligned
+with the axes these are component constraints; on oblique faces they are one
 `AffineConstraint` per node. Which applies needs the mesh, so the verification reports a
-third imposition, `AffineImposition()`, and the compile step decides per face.
-A normal and a tangential selection never overlap; a normal selection overlaps any
-Cartesian one, since which components it involves depends on the face. Constraints that
-follow the *current* orientation of a face are the subject of
-[Rigid bodies and rigid ties](@ref).
+third imposition, `AffineImposition()`, and the compile step decides per face. A normal and
+a tangential selection never overlap; a normal selection overlaps any Cartesian one, since
+which components it involves depends on the face. Constraints that follow the *current*
+orientation of a face are the subject of [Rigid bodies and rigid ties](@ref).
 
-**Status per component.** Trace status is a status per (region, field, trace,
-component), reported as `Prescribed`, `Loaded`, `LoadedByTerm` (for boundary terms
-written in the equations) or `DefaultedToZero` (the types `PrescribedTrace`,
-`LoadedTrace`, `TermLoadedTrace` and `DefaultedToZero`, since `Prescribed` is a value
-prescription). This is what lets one face be displacement-controlled in ``z`` and
-traction-loaded in ``x`` and ``y``, and it is what the conflict rule below checks.
-Because the number of components is only known with the mesh, selections are stored
-symbolically (every component, some components, or every component except some), and
-what no condition covers is reported the same way:
+**Status per component.** Trace status is a status per (region, field, trace, component),
+reported as `Prescribed`, `Loaded`, `LoadedByTerm` (for boundary terms written in the
+equations) or `DefaultedToZero` (the types `PrescribedTrace`, `LoadedTrace`,
+`TermLoadedTrace` and `DefaultedToZero`, since `Prescribed` is a value prescription). This
+is what lets one face be displacement-controlled in ``z`` and traction-loaded in ``x`` and
+``y``, and it is what the conflict rule below checks. Because the number of components is
+only known with the mesh, selections are stored symbolically (every component, some
+components, or every component except some), and what no condition covers is reported the
+same way:
 
 ```
 right: u ValueTrace() [components 1] — Prescribed
@@ -155,44 +151,44 @@ A condition takes its value prescription through its `value` keyword. Its meanin
 from the tag: a `ReferenceTraction` value is a force per unit reference area, a
 `SpatialTraction` value a force per unit current area.
 
-| Prescription                                       | Meaning                                       |
-| -------------------------------------------------- | --------------------------------------------- |
-| `Constant(v)`                                      | ``v``, everywhere on the region and at all times |
-| `Prescribed(f; breakpoints = (), current_position = false)` | ``f(X, t)``, or ``f(X, x, t)`` (see [Follower loads](@ref)) |
-| `Tabulated(times, values)`                         | piecewise linear in time, uniform in space    |
-| `Robin(h; reference = 0.0, offset = 0.0)`          | ``h \, (v - v_\text{ref}) + Q_0``, with ``v`` the trace (natural conditions only) |
-| `PrescribedRate(f; order = 1, initial)`            | ``\dot{v} = f(X, t)``                         |
-| `PrescribedRate(f; order = 2, initial, initial_rate)` | ``\ddot{v} = f(X, t)``        |
-| `Hold()`                                           | the value at the start of the phase (see below) |
+| Prescription | Meaning |
+| --- | --- |
+| `Constant(v)` | ``v``, everywhere on the region and at all times |
+| `Prescribed(f; breakpoints, current_position)` | ``f(X, t)`` or ``f(X, x, t)`` ([Follower loads](@ref)) |
+| `Tabulated(times, values)` | piecewise linear in time, uniform in space |
+| `Robin(h; reference, offset)` | ``h \, (v - v_\text{ref}) + Q_0`` (natural only) |
+| `PrescribedRate(f; order = 1, initial)` | ``\dot{v} = f(X, t)`` |
+| `PrescribedRate(f; order = 2, initial, initial_rate)` | ``\ddot{v} = f(X, t)`` |
+| `Hold()` | the value at the start of the phase (see below) |
 
-Plain numbers and functions are accepted as shorthand for `Constant` and `Prescribed`.
-``X`` is the reference position, as everywhere in a total Lagrangian formulation.
+Plain numbers and functions are accepted as shorthand for `Constant` and `Prescribed`. ``X``
+is the reference position, as everywhere in a total Lagrangian formulation.
 
-**Why `Tabulated` and `breakpoints`.** Any of these could be written as `Prescribed(f)`;
-the others exist because the system can see inside them. The step controller lands on
-every breakpoint, as it does on `AtTime` triggers, because a kink in the loading history
-smeared across a step loses accuracy for rate-dependent materials. A `Tabulated` value
-declares its breakpoints (its rows) and its shape (uniform in space) automatically; a ramp
-is a two-row table, and cyclic or square-wave histories are longer ones. A `Prescribed`
-function declares its kinks through `breakpoints`.
+**Why `Tabulated` and `breakpoints`.** Any of these could be written as `Prescribed(f)`; the
+others exist because the system can see inside them. The step controller lands on every
+breakpoint, as it does on `AtTime` triggers, because a kink in the loading history smeared
+across a step loses accuracy for rate-dependent materials. A `Tabulated` value declares its
+breakpoints (its rows) and its shape (uniform in space) automatically; a ramp is a two-row
+table, and cyclic or square-wave histories are longer ones. A `Prescribed` function declares
+its kinks through `breakpoints`.
 
 **Prescribed rates.** `PrescribedRate` prescribes a time derivative of order `order` of
 whatever the condition prescribes: a displacement, a temperature, a normal gradient or a
 load. The name and the `order` keyword follow the `Rate(vertex; order)` vertex and the
 `RateOf` tag. The prescription is integrated by the problem's own time integrator, through
-the same update that relates a `Rate` vertex to the unknowns, so that a rate on the
-boundary and a rate in the bulk are integrated consistently. The formulation verification
-checks that the integrator defines the order (`BackwardEuler` does not define order 2).
-`initial_rate` is required for order 2 and an error for order 1, and both `initial` and
-`initial_rate` accept `Hold()`.
+the same update that relates a `Rate` vertex to the unknowns, so that a rate on the boundary
+and a rate in the bulk are integrated consistently. The formulation verification checks that
+the integrator defines the order (`BackwardEuler` does not define order 2). `initial_rate`
+is required for order 2 and an error for order 1, and both `initial` and `initial_rate`
+accept `Hold()`.
 
 **Shapes.** The shape of a value must match the trace and the selected components. For
 `Constant` and `Tabulated` this is checked by the formulation verification (a scalar for a
 scalar trace or a pressure; a tuple for a vector trace or a traction, of the length of the
 selection when components are selected; a single selected component may be given as a
-number). A function is checked at compile time, by evaluating it once on the region.
-Tables are also checked for rows that match their times, and times that strictly
-increase. `prescribed_value(prescription, X, t)` evaluates any prescription, and
+number). A function is checked at compile time, by evaluating it once on the region. Tables
+are also checked for rows that match their times, and times that strictly increase.
+`prescribed_value(prescription, X, t)` evaluates any prescription, and
 `breakpoints(prescription)` returns the times a step controller should land on.
 
 ### `Hold()`
@@ -203,10 +199,10 @@ the rest of the phase it is a constant, so it adds nothing to the tangent, canno
 linearity or coupling, and rolls back trivially. What it reads follows from the
 work-conjugate pair on the key, and from what held the key in the previous phase:
 
-| Previous phase on this key | `Hold()` on an essential condition | `Hold()` on a natural condition |
-| -------------------------- | ---------------------------------- | ------------------------------- |
-| essential                  | the trace value it was held at     | the reaction (the quantity conjugate to the trace) |
-| natural                    | the trace value reached            | the boundary quantity it was carrying |
+| Previous phase | Essential `Hold()` | Natural `Hold()` |
+| --- | --- | --- |
+| essential | held trace value | reaction, conjugate to the trace |
+| natural | the trace value reached | the boundary quantity it was carrying |
 
 The trace value may be a displacement, a temperature, a pore pressure or a normal gradient;
 the conjugate quantity a force, a heat flow, a fluid flux or a double force.
@@ -217,10 +213,10 @@ force at each node in magnitude and direction, which turns the follower load int
 load. So a held follower load is held as a field. When the previous phase was natural the
 field is the prescription itself, evaluated at the start of the phase. When it was
 essential, the reaction is projected onto the boundary with the consistent boundary mass in
-the current configuration (``∫ N_a N_b \, \mathrm{d}a \; t_b = r_a``), which reproduces
-the reaction exactly at the switch and then follows the deformation. Holding a pressure
-keeps only the normal part of the reaction; the runtime reports the tangential part it
-discards when it is not negligible.
+the current configuration (``∫ N_a N_b \, \mathrm{d}a \; t_b = r_a``), which reproduces the
+reaction exactly at the switch and then follows the deformation. Holding a pressure keeps
+only the normal part of the reaction; the runtime reports the tangential part it discards
+when it is not negligible.
 
 ## Follower loads
 
@@ -228,25 +224,24 @@ A load is a follower when it is given per unit current area, or when its directi
 the deformation. Three changes make these first-class.
 
 1. **Tags.** `SpatialTraction` stays for a force per unit current area in a fixed spatial
-   direction. A pressure, the most common follower load, gets its own tag,
-   `SpatialPressure`: its value is a scalar ``p``, its traction ``-p \, n`` per unit current
-   area, and it is conjugate to `ValueTrace`. (`BoundaryPressure` is already taken by mixed
-   ``H(\mathrm{div})`` formulations, where it is conjugate to `NormalComponentTrace`.)
-2. **Natural conditions are compiled to boundary terms.** A `NaturalBC` becomes
-   `Term(Variation(Value(field)), load, measure)`: over `ReferenceBoundary` for a dead
-   load, and over `CurrentBoundary` (Nanson's formula, ``n \, \mathrm{d}a = J F^{-T} N \,
-   \mathrm{d}A``) for a follower load. The load stiffness then comes from the same
-   linearisation as every other term, and the measure-aware linearity and coupling analyses
-   treat it without a special case, so `is_follower_load` is retired.
-3. **Values may depend on the current position.** A follower load's value may depend on the
-   current position ``x = X + u`` as well as on ``(X, t)``, as a hydrostatic pressure
-   ``p = ρ g (h - x_3)`` on a deforming body does. The dependence is declared and
-   differentiable, so it enters the load stiffness. Dead loads, and every essential value,
-   remain functions of ``(X, t)`` only.
+direction. A pressure, the most common follower load, gets its own tag, `SpatialPressure`:
+its value is a scalar ``p``, its traction ``-p \, n`` per unit current area, and it is
+conjugate to `ValueTrace`. (`BoundaryPressure` is already taken by mixed ``H(\mathrm{div})``
+formulations, where it is conjugate to `NormalComponentTrace`.) 2. **Natural conditions are
+compiled to boundary terms.** A `NaturalBC` becomes `Term(Variation(Value(field)), load,
+measure)`: over `ReferenceBoundary` for a dead load, and over `CurrentBoundary` (Nanson's
+formula, ``n \, \mathrm{d}a = J F^{-T} N \, \mathrm{d}A``) for a follower load. The load
+stiffness then comes from the same linearisation as every other term, and the measure-aware
+linearity and coupling analyses treat it without a special case, so `is_follower_load` is
+retired. 3. **Values may depend on the current position.** A follower load's value may
+depend on the current position ``x = X + u`` as well as on ``(X, t)``, as a hydrostatic
+pressure ``p = ρ g (h - x_3)`` on a deforming body does. The dependence is declared and
+differentiable, so it enters the load stiffness. Dead loads, and every essential value,
+remain functions of ``(X, t)`` only.
 
-A pressure's load stiffness is not symmetric in general (it is for closed surfaces and
-some support conditions), so a follower load marks the global tangent as non-symmetric,
-and a symmetric factorisation is not chosen.
+A pressure's load stiffness is not symmetric in general (it is for closed surfaces and some
+support conditions), so a follower load marks the global tangent as non-symmetric, and a
+symmetric factorisation is not chosen.
 
 Natural conditions are compiled to boundary terms (`condition_term`); an edge force of a
 second-gradient continuum is integrated over an edge measure, and is a dead load, so it
@@ -275,10 +270,10 @@ not a second condition.
 
 Because the value works against whatever trace its condition does, the same form covers
 every conjugate pair: on a mixed Darcy outlet the pressure is the natural quantity and the
-normal component of the flux the trace, so
-`NaturalBC(:q; on = :outlet, quantity = BoundaryPressure(), value = Robin(c; reference = p_∞))`
-is a Robin outlet with no extra machinery. Per unit current area (with a follower
-quantity) the Robin load is integrated over the current boundary like any follower load.
+normal component of the flux the trace, so `NaturalBC(:q; on = :outlet, quantity =
+BoundaryPressure(), value = Robin(c; reference = p_∞))` is a Robin outlet with no extra
+machinery. Per unit current area (with a follower quantity) the Robin load is integrated
+over the current boundary like any follower load.
 
 Loads that depend on the solution in other ways are boundary terms written in an equation.
 Trace status counts any boundary term whose test side is `Variation(Value(field))` as
@@ -300,36 +295,36 @@ Phase(name; conditions = (...), until = AtTime(t) | When(observable, threshold) 
 ```
 
 **Inheritance and replacement.** Each phase inherits the conditions of the previous one. A
-condition replaces an inherited one with the same key (region, field, trace, component),
-and `Release(field; on, components)` returns a key to the homogeneous natural default.
-Swapping a face from traction to displacement control is then a single condition in the
-new phase, and because keys are per component, an essential condition on ``u_z``
-replaces only the ``z`` component of an inherited traction. `explain` prints every phase
-in full, so that the inherited set never has to be reconstructed by hand.
+condition replaces an inherited one with the same key (region, field, trace, component), and
+`Release(field; on, components)` returns a key to the homogeneous natural default. Swapping
+a face from traction to displacement control is then a single condition in the new phase,
+and because keys are per component, an essential condition on ``u_z`` replaces only the
+``z`` component of an inherited traction. `explain` prints every phase in full, so that the
+inherited set never has to be reconstructed by hand.
 
 **Triggers.**
 
 - `AtTime(t)`: the step controller shortens the last step of the phase so that it lands
-  exactly on ``t``.
+exactly on ``t``.
 - `When(observable, threshold)`: the phase ends when a monitored quantity crosses a value.
-  Observables are functionals declared in the formulation: the resultant reaction on a
-  region (`Reaction(:u; on = :bottom, component = 3)`), the average of a trace over a
-  region (`Average(:u; on = :top, component = 3)`), the resultant of a natural condition,
-  or a reaction or position of a rigid body. When a step crosses the threshold, the step
-  controller locates the crossing by cutting the step (bisection or a secant on ``Δt``) to
-  within a tolerance.
+Observables are functionals declared in the formulation: the resultant reaction on a region
+(`Reaction(:u; on = :bottom, component = 3)`), the average of a trace over a region
+(`Average(:u; on = :top, component = 3)`), the resultant of a natural condition, or a
+reaction or position of a rigid body. When a step crosses the threshold, the step controller
+locates the crossing by cutting the step (bisection or a secant on ``Δt``) to within a
+tolerance.
 - `Never()`: the last phase runs to the end of the analysis.
 
 **What happens at a phase boundary.** At the start of a phase the runtime resolves every
-`Hold()` from the committed solution, rebuilds the constraint handler if the constrained
-set has changed, and continues. Because `FactorisationKey` already includes the set of
+`Hold()` from the committed solution, rebuilds the constraint handler if the constrained set
+has changed, and continues. Because `FactorisationKey` already includes the set of
 constrained degrees of freedom, a cached factorisation is refreshed automatically.
 
 **One phase is the default.** `Problem(...; boundary_conditions = (...))` stays as it is,
-and means a single phase, called `default`, that never ends.
-`Problem(...; schedule = Schedule(phases...))` is the general form; giving both is an
-error. `phase_conditions(problem, phase)` returns the conditions of a phase (by name or
-position) after inheritance.
+and means a single phase, called `default`, that never ends. `Problem(...; schedule =
+Schedule(phases...))` is the general form; giving both is an error.
+`phase_conditions(problem, phase)` returns the conditions of a phase (by name or position)
+after inheritance.
 
 **Linearity and strategy per phase.** `is_affine(problem, phase)` and
 `default_strategy(problem, phase)` look at one phase; `is_affine(problem)` and
@@ -341,53 +336,52 @@ union over every phase, so that it is built once.
 Rigid bodies are built on [Global unknowns](@ref).
 
 A constraint that follows the *current* orientation of a face, such as "no tangential
-displacement in the plane of the rotated face", cannot be written node by node.
-Displacement is measured from the reference position, so a rigid rotation of the face
-already gives every node a tangential displacement; and the current tangent plane belongs
-to the deformed surface, so it depends on the neighbouring nodes. What such a condition
-means physically is that the face does not slip relative to something rigid: a platen.
+displacement in the plane of the rotated face", cannot be written node by node. Displacement
+is measured from the reference position, so a rigid rotation of the face already gives every
+node a tangential displacement; and the current tangent plane belongs to the deformed
+surface, so it depends on the neighbouring nodes. What such a condition means physically is
+that the face does not slip relative to something rigid: a platen.
 
-A platen that the face stays in contact with and sticks to moves the face rigidly. So
-under those two assumptions, contact against a rigid platen is exactly a rigid tie, and
-needs neither a contact solver nor a penalty.
+A platen that the face stays in contact with and sticks to moves the face rigidly. So under
+those two assumptions, contact against a rigid platen is exactly a rigid tie, and needs
+neither a contact solver nor a penalty.
 
 **Rigid bodies.** `RigidBody(:top_platen)` declares a body with its own unknowns: a
 translation ``u_c`` and a rotation ``θ`` (three and three in 3D, two and one in 2D). These
 are global unknowns, not cell fields (see [Global unknowns](@ref)).
 
-**Rigid ties.** `RigidTie(:u; on = :top, body = :top_platen)` ties every point of the
-region to the body,
+**Rigid ties.** `RigidTie(:u; on = :top, body = :top_platen)` ties every point of the region
+to the body,
 
 ```math
 u(X) = u_c + \left( R(θ) - I \right) (X - X_c),
 ```
 
-with ``X_c`` the centroid of the region unless given. The tie is imposed by elimination:
-the face degrees of freedom are expressed in terms of the body's. Under small rotations
-``R ≈ I + [θ]_×`` and the tie is affine (a set of `AffineConstraint`s with fixed
-coefficients), so under `SmallStrain` the problem stays linear. Under finite rotations the
-tie is nonlinear; its linearisation,
-``δu = δu_c + δθ × R(θ)(X - X_c)``, refreshes the constraint coefficients at every Newton
-iterate, and the second derivative of ``R``, contracted with the face's reactions, adds a
-rotational geometric stiffness for quadratic convergence. For trace status, the tie
-prescribes the value trace of the region; it couples the face's degrees of freedom to the
-body's in the sparsity pattern.
+with ``X_c`` the centroid of the region unless given. The tie is imposed by elimination: the
+face degrees of freedom are expressed in terms of the body's. Under small rotations ``R ≈ I
++ [θ]_×`` and the tie is affine (a set of `AffineConstraint`s with fixed coefficients), so
+under `SmallStrain` the problem stays linear. Under finite rotations the tie is nonlinear;
+its linearisation, ``δu = δu_c + δθ × R(θ)(X - X_c)``, refreshes the constraint coefficients
+at every Newton iterate, and the second derivative of ``R``, contracted with the face's
+reactions, adds a rotational geometric stiffness for quadratic convergence. For trace
+status, the tie prescribes the value trace of the region; it couples the face's degrees of
+freedom to the body's in the sparsity pattern.
 
 **Conditions on a body.** Each unknown of a body takes an ordinary essential or natural
-condition, with the same value prescriptions, phases and `Hold()` as everything else, and
-is free (natural with zero force or moment) unless one is given. A `frame` keyword says
-whether components are in the laboratory frame (`Lab()`, a piston pushing along a fixed
-axis) or in the body's own rotated frame (`Body()`, where the translation is
-``u_c = R(θ) \tilde{u}`` and conditions apply to ``\tilde{u}``). A force along the body's
-own axis is a follower force on the body, with its load stiffness through ``θ``.
+condition, with the same value prescriptions, phases and `Hold()` as everything else, and is
+free (natural with zero force or moment) unless one is given. A `frame` keyword says whether
+components are in the laboratory frame (`Lab()`, a piston pushing along a fixed axis) or in
+the body's own rotated frame (`Body()`, where the translation is ``u_c = R(θ) \tilde{u}``
+and conditions apply to ``\tilde{u}``). A force along the body's own axis is a follower
+force on the body, with its load stiffness through ``θ``.
 
-| Laboratory condition                 | Condition on the body                               |
-| ------------------------------------ | --------------------------------------------------- |
-| displacement control along the axis  | essential on the axial translation                  |
-| force control along the axis         | natural on the axial translation (one resultant force) |
-| ball seat (free to tilt)             | natural, zero moment, on the tilting rotations (the default) |
-| fixed seat                           | essential on the rotations                          |
-| laterally guided platen              | essential on the tangential translations            |
+| Laboratory condition | Condition on the body |
+| --- | --- |
+| displacement control along the axis | essential on the axial translation |
+| force control along the axis | natural on the axial translation (one resultant force) |
+| ball seat (free to tilt) | natural, zero moment, on the tilting rotations (the default) |
+| fixed seat | essential on the rotations |
+| laterally guided platen | essential on the tangential translations |
 
 Because these are single unknowns, `Hold()` on a body holds one reaction or position, the
 follower complications of holding a field do not arise, and `When` triggers can name the
@@ -395,16 +389,16 @@ quantities measured in the laboratory directly.
 
 **Assumption checks.** Contact and stick are assumptions, so they are checked after every
 converged step rather than enforced: `RigidTie(...; check = StickAndContact(μ = 0.5))`
-recovers the traction on the face from the reactions, and reports where and when the
-normal traction stops being compressive (lift-off) or the tangential traction exceeds
-``μ`` times the normal traction (slip). The model stays free of contact, and it says when
-it stops being valid.
+recovers the traction on the face from the reactions, and reports where and when the normal
+traction stops being compressive (lift-off) or the tangential traction exceeds ``μ`` times
+the normal traction (slip). The model stays free of contact, and it says when it stops being
+valid.
 
-**Limits.** This models rigid platens. A flexible membrane, slip once friction is
-exceeded, or contact between deformable bodies are contact problems, which Hamersley does
-not solve. A face that slides along a curved rigid surface (``φ(X + u) = 0``) is a
-nonlinear equality constraint that needs multipliers on the boundary, which would be
-fields that live only on the boundary; this design does not cover them.
+**Limits.** This models rigid platens. A flexible membrane, slip once friction is exceeded,
+or contact between deformable bodies are contact problems, which Hamersley does not solve. A
+face that slides along a curved rigid surface (``φ(X + u) = 0``) is a nonlinear equality
+constraint that needs multipliers on the boundary, which would be fields that live only on
+the boundary; this design does not cover them.
 
 ### Example: a triaxial test with a rotating top platen
 
@@ -460,72 +454,69 @@ problem = Problem(;
 
 ## Periodicity
 
-Periodicity constrains two regions against each other. It is neither essential nor
-natural on either region alone, but it is an essential condition on the pair (see
-[Kinds of condition](@ref)), so claims, conflicts, inheritance and releases treat it like
-any other.
+Periodicity constrains two regions against each other. It is neither essential nor natural
+on either region alone, but it is an essential condition on the pair (see [Kinds of
+condition](@ref)), so claims, conflicts, inheritance and releases treat it like any other.
 
 ```julia
 PeriodicBC(field; mirror, image, components = all, transform = nothing, offset = nothing)
 ```
 
 - `transform` maps mirror points to image points; by default it is found from the facet
-  sets (Ferrite's `collect_periodic_facets`).
+sets (Ferrite's `collect_periodic_facets`).
 - `offset` makes the condition inhomogeneous:
-  ``u(X_\text{image}) = u(X_\text{mirror}) + \bar{G}\,(X_\text{image} - X_\text{mirror})``,
-  where ``\bar{G}`` is a macroscopic gradient. Under `SmallStrain` it is ``\bar{ε}``;
-  under `FiniteStrain`, total Lagrangian, it is ``\bar{F} - I`` in reference coordinates.
-  A prescribed gradient is given as a value prescription (`MacroGradient(value)`), and
-  Ferrite's `PeriodicDirichlet` accepts it for periodicity aligned with the axes; other
-  cases go through `AffineConstraint`s. A gradient that is partly unknown
-  (stress-controlled homogenisation) makes its unknown components global unknowns, with
-  the average stress as their conjugate conditions.
+``u(X_\text{image}) = u(X_\text{mirror}) + \bar{G}\,(X_\text{image} - X_\text{mirror})``,
+where ``\bar{G}`` is a macroscopic gradient. Under `SmallStrain` it is ``\bar{ε}``; under
+`FiniteStrain`, total Lagrangian, it is ``\bar{F} - I`` in reference coordinates. A
+prescribed gradient is given as a value prescription (`MacroGradient(value)`), and Ferrite's
+`PeriodicDirichlet` accepts it for periodicity aligned with the axes; other cases go through
+`AffineConstraint`s. A gradient that is partly unknown (stress-controlled homogenisation)
+makes its unknown components global unknowns, with the average stress as their conjugate
+conditions.
 - Both regions get a new trace status, `Paired()`, for the paired components: their
-  boundary terms cancel, so neither is reported as defaulted to zero, and in strict mode
-  neither is an error.
+boundary terms cancel, so neither is reported as defaulted to zero, and in strict mode
+neither is an error.
 - Pinning a point of a periodic boundary (the usual way to remove rigid translations) is
-  allowed; the compile step applies it to the master degree of freedom of the pair.
+allowed; the compile step applies it to the master degree of freedom of the pair.
 - The constraints couple degrees of freedom across the body, so the sparsity pattern
-  includes them (Ferrite's `add_constraint_entries!`).
+includes them (Ferrite's `add_constraint_entries!`).
 
 ## Global unknowns
 
-Rigid bodies and unknown macroscopic gradients both need unknowns that belong to no cell:
-a handful of scalars, each with an ordinary essential or natural condition, coupled to the
-cell degrees of freedom through constraints. Ferrite's `DofHandler` and
-`ConstraintHandler` only know about cell degrees of freedom, so Hamersley owns a thin
-layer that appends the global unknowns to the system, builds the elimination of the tied
-or periodic degrees of freedom in terms of them, and adds their entries to the sparsity
-pattern. Both features are built on it, so it is written once.
+Rigid bodies and unknown macroscopic gradients both need unknowns that belong to no cell: a
+handful of scalars, each with an ordinary essential or natural condition, coupled to the
+cell degrees of freedom through constraints. Ferrite's `DofHandler` and `ConstraintHandler`
+only know about cell degrees of freedom, so Hamersley owns a thin layer that appends the
+global unknowns to the system, builds the elimination of the tied or periodic degrees of
+freedom in terms of them, and adds their entries to the sparsity pattern. Both features are
+built on it, so it is written once.
 
 ## Verification
 
-The formulation verification checks every phase, after inheritance, as a problem in its
-own right; when there are several phases, a message that belongs to one names it ("in
-phase shearing, …"). Every condition is checked once, as it was written. Rule 8 covers
-the following.
+The formulation verification checks every phase, after inheritance, as a problem in its own
+right; when there are several phases, a message that belongs to one names it ("in phase
+shearing, …"). Every condition is checked once, as it was written. Rule 8 covers the
+following.
 
-1. **Conflicts.** In each phase, every key (region, field, trace, component) has at most
-   one claim that excludes the others: an essential condition together with anything, or
-   two natural conditions (Robin values included), on overlapping components are reported.
-   (Two tractions on one key could be superposed, but an explicit sum is clearer than a
-   silent one.) Discrete conditions (two pins of the same vertex set) are checked too.
-2. **Schedules.** Phase names are unique; `AtTime` triggers strictly increase; only the
-   last phase may never end; a `Release` must remove something the phase inherits.
-3. **Regions.** A condition acts on a kind of region that can carry it: area loads on
-   facets, edge forces on edges, a value anywhere, other traces on
-   facets. Values at points and along edges are discrete, and are not checked against the
-   derived traces (so a pressure field can be pinned at a point).
-4. **Components and values.** Selections are well formed, scalars are not given
-   components, and constant and tabulated values have the right shape.
-5. **Follower values.** Only a follower load may depend on the current position.
-6. **Robin values.** Only a natural condition takes one; its coefficient is finite; its
-   reference and offset have the shape of the value and do not themselves depend on the
-   solution.
-7. **Rates.** The time integrator defines the order of every `PrescribedRate`.
-8. **Held values.** A `Hold()` in the first phase has an initial solution to read.
-9. **Rigid bodies.** Every tied body is declared, every condition on a body names one of
-   its unknowns, and `frame = Body()` is used only for translations and forces.
+1. **Conflicts.** In each phase, every key (region, field, trace, component) has at most one
+claim that excludes the others: an essential condition together with anything, or two
+natural conditions (Robin values included), on overlapping components are reported. (Two
+tractions on one key could be superposed, but an explicit sum is clearer than a silent one.)
+Discrete conditions (two pins of the same vertex set) are checked too. 2. **Schedules.**
+Phase names are unique; `AtTime` triggers strictly increase; only the last phase may never
+end; a `Release` must remove something the phase inherits. 3. **Regions.** A condition acts
+on a kind of region that can carry it: area loads on facets, edge forces on edges, a value
+anywhere, other traces on facets. Values at points and along edges are discrete, and are not
+checked against the derived traces (so a pressure field can be pinned at a point). 4.
+**Components and values.** Selections are well formed, scalars are not given components, and
+constant and tabulated values have the right shape. 5. **Follower values.** Only a follower
+load may depend on the current position. 6. **Robin values.** Only a natural condition takes
+one; its coefficient is finite; its reference and offset have the shape of the value and do
+not themselves depend on the solution. 7. **Rates.** The time integrator defines the order
+of every `PrescribedRate`. 8. **Held values.** A `Hold()` in the first phase has an initial
+solution to read. 9. **Rigid bodies.** Every tied body is declared, every condition on a
+body names one of its unknowns, and `frame = Body()` is used only for translations and
+forces.
 
 ## Decisions
 
@@ -534,19 +525,18 @@ accident.
 
 - Phases **inherit** conditions, and replace them by key.
 - Prescribed values see ``(X, t)`` only, except for follower loads (which may also see the
-  current position) and `Hold()`.
+current position) and `Hold()`.
 - Two natural conditions on one key are **not superposed**; a boundary term may share a key
-  with a natural condition.
+with a natural condition.
 - The solver strategy is chosen **per phase**.
 - **No penalties and no contact solver.** Constraints are exact, by elimination; the
-  assumptions that replace contact are checked after each step.
+assumptions that replace contact are checked after each step.
 - Conditions are classified as **essential or natural** by how they enter the weak form;
-  Dirichlet, Neumann and Robin name forms of value. A Robin condition is a `Robin` value
-  of a natural condition, so at most one natural condition loads each component, with no
-  exception.
+Dirichlet, Neumann and Robin name forms of value. A Robin condition is a `Robin` value of a
+natural condition, so at most one natural condition loads each component, with no exception.
 - **The residual is the internal virtual work less the loads that act on the body, plus
-  the fluxes that leave it.** Each boundary quantity declares which (`residual_sign`):
-  tractions, pressures, double forces and edge forces act on the body and enter with a
-  minus sign; normal fluxes, positive outwards, enter with a plus sign. So
-  `Robin(-k; reference = u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a
-  convective face, as written above.
+the fluxes that leave it.** Each boundary quantity declares which (`residual_sign`):
+tractions, pressures, double forces and edge forces act on the body and enter with a minus
+sign; normal fluxes, positive outwards, enter with a plus sign. So `Robin(-k; reference =
+u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a convective face, as written
+above.

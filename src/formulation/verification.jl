@@ -5,7 +5,8 @@ The formulation verification.
 Before anything is discretised, we check that a problem makes sense as a formulation:
 that its fields exist, that every weak term pairs work-conjugate quantities over the right
 configuration, that every law is bound correctly, that boundary conditions target traces
-that actually exist, and that a claim of linearity is true. The formulation verification reports every issue
+that actually exist, and that a claim of linearity is true. The formulation verification
+reports every issue
 it finds rather than stopping at the first, and it never repairs a problem (for example
 by inserting a pull-back): where a fix is obvious, the message suggests it.
 
@@ -36,7 +37,8 @@ The rules, in the order they are applied:
 
 
 # ---------------------------------------------------------------------------------------- #
-# ------------------------------------ Verification reports ------------------------------------- #
+# ------------------------------------ Verification reports
+# ------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
 """
@@ -97,7 +99,8 @@ issue_messages(report::VerificationReport) =
 
 
 # ---------------------------------------------------------------------------------------- #
-# -------------------------------------- The verification --------------------------------------- #
+# -------------------------------------- The verification
+# --------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
 """
@@ -106,7 +109,8 @@ issue_messages(report::VerificationReport) =
 XXXX Check `problem` against every rule listed at the top of `formulation/verification.jl`.
 
 # Returns
-An [`VerificationReport`](@ref). With `throw_on_error = true`, an `ArgumentError` listing every
+An [`VerificationReport`](@ref). With `throw_on_error = true`, an `ArgumentError` listing
+every
 issue is thrown instead when the verification fails.
 """
 function verification(problem::Problem; throw_on_error::Bool=false)
@@ -180,8 +184,10 @@ end
 """
     verification_terms(problem)
 
-XXXX Rules 2 to 4: return a message for every equation whose test field is undeclared, and for
-every term whose test side, conjugacy or measure is wrong (see [`verification_test_side`](@ref),
+XXXX Rules 2 to 4: return a message for every equation whose test field is undeclared,
+and for
+every term whose test side, conjugacy or measure is wrong (see
+[`verification_test_side`](@ref),
 [`verification_conjugacy`](@ref) and [`verification_measure`](@ref)).
 """
 function verification_terms(problem::Problem)
@@ -215,7 +221,8 @@ end
 """
     verification_test_side(problem, equation, term)
 
-XXXX Rule 2: return a message if the test side of `term` is not the variation of a vertex built
+XXXX Rule 2: return a message if the test side of `term` is not the variation of a
+vertex built
 from field operators, kinematic vertices, transforms and kinematic maps that depends on
 the test field of `equation`. The vertex may depend on other fields as well (a Cosserat
 strain depends on the displacement and the micro-rotation): the variation is then the
@@ -367,7 +374,8 @@ end
 """
     measure_hint(flux_tag, measure)
 
-XXXX Suggest how to reconcile a flux with the measure it is integrated over. The formulation verification never
+XXXX Suggest how to reconcile a flux with the measure it is integrated over. The
+formulation verification never
 inserts transforms itself, because where they go is a modelling decision.
 """
 function measure_hint(flux_tag::AbstractQuantity, measure::AbstractMeasure)
@@ -418,7 +426,8 @@ end
 """
     binding_label(binding)
 
-XXXX Return the name of `binding` (with its law's, when it has a name of its own), followed by
+XXXX Return the name of `binding` (with its law's, when it has a name of its own),
+followed by
 the parameters and initial state that vary through the body, if any:
 `NeoHookean (varying shear_modulus)`, `rubber: NeoHookean (varying initial κ)`.
 """
@@ -460,8 +469,11 @@ function verification_constitutive(problem::Problem)
                     valid = join(string.(keys(outputs)), ", ")
                     push!(
                         messages,
-                        "equation $(equation_name(equation)) uses output $(vertex.name) of " *
-                            "law $(law_name(constitutive_law(vertex))), please choose from: " *
+                        "equation $(equation_name(equation)) uses output " *
+                            "$(vertex.name) of law $(law_name(
+                                constitutive_law(vertex),
+                            )); " *
+                            "please choose from: " *
                             valid,
                     )
                 end
@@ -513,7 +525,8 @@ end
 """
     verification_interpolations(problem)
 
-XXXX Rule 7: return a message for every field whose interpolation family is not supported, for
+XXXX Rule 7: return a message for every field whose interpolation family is not
+supported, for
 every element-local field (whose static condensation is not yet written), and for every
 operator applied to a field whose interpolation is not regular enough for it (see
 [`verification_regularity`](@ref)).
@@ -542,7 +555,8 @@ end
 """
     verification_regularity(problem)
 
-XXXX Rule 7: return a message for every operator (or kinematic vertex) applied, on either side
+XXXX Rule 7: return a message for every operator (or kinematic vertex) applied, on
+either side
 of a weak term, to a field of a supported family whose conformity is too weak for it (see
 [`supports_operator`](@ref)), such as a second gradient of a ``C^0`` Lagrange field. Each
 field and kind of operator is reported once.
@@ -721,7 +735,8 @@ end
 """
     verification_boundary_condition(problem, bc)
 
-XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it cannot
+XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it
+cannot
 act on; targets a trace that the weak form does not produce; pairs a quantity with a trace
 it is not conjugate to; cannot be imposed by the field's interpolation; selects components
 badly; has a value of the wrong shape; or depends on the solution in a way its category
@@ -853,7 +868,8 @@ end
 """
     verification_conflicts(problem, conditions)
 
-XXXX Return a message for every pair of claims (by `conditions`, or by boundary terms written in
+XXXX Return a message for every pair of claims (by `conditions`, or by boundary terms
+written in
 the equations) on overlapping components of the same trace on the same region that cannot
 both hold: anything together with an essential condition, or two natural conditions. A
 natural condition and boundary terms written in the equations may share components, since
@@ -1021,7 +1037,8 @@ end
 """
     verification_nonlocal(problem)
 
-XXXX Rule 11: return a message for every nonlocal average of another average, and the messages
+XXXX Rule 11: return a message for every nonlocal average of another average, and the
+messages
 of [`verification_lagged_state`](@ref).
 
 Assembly evaluates the inputs of every average first, then the averages, then the laws
@@ -1057,7 +1074,8 @@ end
 """
     verification_lagged_state(problem)
 
-XXXX Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no binding
+XXXX Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no
+binding
 of `problem` uses (or that several use), a state variable its law does not declare (see
 [`law_state`](@ref)), a tag other than the declared one, or a law without internal state,
 and for every one that is not beneath a nonlocal average, where alone the lag means
@@ -1124,7 +1142,8 @@ end
 """
     problem_vertices(problem)
 
-XXXX Return every distinct vertex beneath the test and flux sides of every term of `problem`.
+XXXX Return every distinct vertex beneath the test and flux sides of every term of
+`problem`.
 """
 function problem_vertices(problem::Problem)
     vertices = AbstractVertex[]
@@ -1142,7 +1161,8 @@ end
 """
     vertices_outside_averages(problem)
 
-XXXX Return every distinct vertex of `problem` that can be reached from a term without passing
+XXXX Return every distinct vertex of `problem` that can be reached from a term without
+passing
 through a nonlocal average.
 """
 function vertices_outside_averages(problem::Problem)
@@ -1180,7 +1200,8 @@ end
 """
     verification_time_integration(problem)
 
-XXXX Rule 12: return a message for every entry of the `time_integration` of `problem` that names
+XXXX Rule 12: return a message for every entry of the `time_integration` of `problem`
+that names
 an undeclared field, the messages of [`rate_issues`](@ref) for every [`Rate`](@ref), and a
 message for every [`Previous`](@ref) of a vertex that depends on no field (lagged state, or
 a law output that depends on no input), whose value at the start of the step is not
@@ -1222,7 +1243,8 @@ end
 """
     rate_issues(problem, rate)
 
-XXXX Return a message when `rate` depends on no field; names, through its `field`, a field that
+XXXX Return a message when `rate` depends on no field; names, through its `field`, a
+field that
 its vertex does not depend on; is integrated by a declared field without an integrator;
 depends on fields with different integrators without naming one; or has an order that its
 integrator does not define. Undeclared fields are left to rule 1.
@@ -1339,7 +1361,8 @@ function verification_quadrature(problem::Problem)
                 messages,
                 "$item is stored at quadrature points, but its terms are integrated " *
                     "with different quadratures on $(shape_label(shape)) ($described); " *
-                    "give them the same quadrature with Term(…; quadrature = d), or leave " *
+                    "give them the same quadrature with Term(…; " *
+                    "quadrature = d), or leave " *
                     "them automatic",
             )
             break
@@ -1356,7 +1379,8 @@ end
 """
     explain(problem)
 
-XXXX Return a human-readable summary of `problem`: its kinematic assumption, fields, equations,
+XXXX Return a human-readable summary of `problem`: its kinematic assumption, fields,
+equations,
 laws, whether it is linear, the time integrator of each field, the history kept from one
 step to the next, how each term is integrated, and, phase by phase, the status of every
 derived boundary trace and the discrete conditions (at points and along edges).
@@ -1413,7 +1437,8 @@ end
 """
     explain_phase(problem, phase, indent)
 
-XXXX Return the lines of [`explain`](@ref) for the phase `phase`: the status of every derived
+XXXX Return the lines of [`explain`](@ref) for the phase `phase`: the status of every
+derived
 trace, and the discrete conditions, indented by `indent`.
 """
 function explain_phase(problem::Problem, phase, indent::String)

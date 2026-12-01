@@ -49,7 +49,8 @@ const QUADRATURE_SHAPES = (
 """
     shape_label(shape)
 
-XXXX Return the plural name of the cells of reference shape `shape`, for messages and reports.
+XXXX Return the plural name of the cells of reference shape `shape`, for messages and
+reports.
 """
 shape_label(::Type{Ferrite.RefTriangle}) = "triangles"
 shape_label(::Type{Ferrite.RefQuadrilateral}) = "quadrilaterals"
@@ -61,7 +62,8 @@ shape_label(shape::RefShape) = string(shape)
 """
     is_simplex_shape(shape)
 
-XXXX Return `true` when `shape` is a simplex (a triangle or a tetrahedron), whose polynomials
+XXXX Return `true` when `shape` is a simplex (a triangle or a tetrahedron), whose
+polynomials
 have a total degree, and `false` for a hypercube, whose polynomials have a degree per
 direction.
 """
@@ -501,7 +503,8 @@ end
 """
     labelled_terms(problem)
 
-XXXX Return every term of `problem` (in every phase) with a label for messages and reports, as
+XXXX Return every term of `problem` (in every phase) with a label for messages and
+reports, as
 a vector of `(label, term)` tuples: the terms written in the equations, by position, then
 the boundary terms of natural conditions, by region.
 """
@@ -512,7 +515,8 @@ labelled_terms(problem::Problem) =
 """
     tested_terms(problem)
 
-XXXX Return every term of `problem` (in every phase) as [`labelled_terms`](@ref) does, with the
+XXXX Return every term of `problem` (in every phase) as [`labelled_terms`](@ref) does,
+with the
 test field of the equation it belongs to and the phases in which it is active, as a vector
 of `(label, test_field, term, phases)` tuples. A term written once for several equations
 (see [`split_by_test_field`](@ref)) appears once per equation, and is varied with respect
@@ -564,7 +568,8 @@ end
 """
     phases_label(problem, phases)
 
-XXXX Return the suffix that names the phases `phases` of `problem` in a term's label: empty when
+XXXX Return the suffix that names the phases `phases` of `problem` in a term's label:
+empty when
 they are all the phases, and `" in phases pull, hold"` (say) otherwise.
 """
 function phases_label(problem::Problem, phases::Vector{Int})
@@ -581,7 +586,8 @@ end
 """
     quadrature_summary(term, problem)
 
-XXXX Return a description of how `term` is integrated on each of the [`QUADRATURE_SHAPES`](@ref):
+XXXX Return a description of how `term` is integrated on each of the
+[`QUADRATURE_SHAPES`](@ref):
 its automatic degree on each (marked as raised where it shares points with a term that
 needs more), or its explicit degree (marked as reduced where it is below the automatic
 one).

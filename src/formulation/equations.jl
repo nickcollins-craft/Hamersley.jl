@@ -39,7 +39,8 @@ equation_terms(equation::Equation) = equation.terms
 """
     split_by_test_field(terms...; names)
 
-XXXX Return the equations of a weak form written once, as a virtual work: each term is added to
+XXXX Return the equations of a weak form written once, as a virtual work: each term is
+added to
 the equation of every field its test side depends on, where it stands for the partial
 variation with respect to that field. A Cosserat continuum, for example, is
 

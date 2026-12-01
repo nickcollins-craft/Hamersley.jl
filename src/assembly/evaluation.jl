@@ -65,7 +65,8 @@ Base.:*(::Number, ::Zero) = Zero()
     ValueOperator(), GradientOperator(), DivergenceOperator(),
     SymmetricGradientOperator(), DeformationGradientOperator()
 
-XXXX The operators a field-level vertex applies to its field, as singletons that a typed node
+XXXX The operators a field-level vertex applies to its field, as singletons that a
+typed node
 carries in its type.
 """
 struct ValueOperator end
@@ -90,7 +91,8 @@ operator_of(::DeformationGradient) = DeformationGradientOperator()
 """
     operator_value(operator, values, point, coefficients, order)
 
-XXXX Return `operator` applied to the field with `coefficients` at `point`. `order` is the order
+XXXX Return `operator` applied to the field with `coefficients` at `point`. `order` is
+the order
 of the time derivative the coefficients hold: a deformation gradient ``I + ∇u`` has the
 identity in its value but not in its rates.
 """
@@ -112,7 +114,8 @@ end
 """
     shape_variation(operator, values, point, index)
 
-XXXX Return the variation of `operator` along the shape function `index` of its field: the same
+XXXX Return the variation of `operator` along the shape function `index` of its field:
+the same
 operator applied to the shape function.
 """
 shape_variation(::ValueOperator, values, point, index) =
@@ -150,7 +153,8 @@ struct LawOutputNode{K,Name} end
 """
     RateNode{F,Op,Order}(integrator)
 
-XXXX The time derivative of order `Order` of the operator `Op` of the field `F`, integrated by
+XXXX The time derivative of order `Order` of the operator `Op` of the field `F`,
+integrated by
 `integrator`.
 """
 struct RateNode{F,Op,Order,I}
@@ -161,7 +165,8 @@ end
 """
     PreviousNode{F,Op,Order}()
 
-XXXX The time derivative of order `Order` (0 for the value) of the operator `Op` of the field
+XXXX The time derivative of order `Order` (0 for the value) of the operator `Op` of the
+field
 `F`, at the start of the step.
 """
 struct PreviousNode{F,Op,Order} end
@@ -170,7 +175,8 @@ struct PreviousNode{F,Op,Order} end
 """
     LoadNode{S}(quantity, value, indices, value_indices, trace)
 
-XXXX The load of a natural condition on a field of shape `S`: its quantity, its prescribed value,
+XXXX The load of a natural condition on a field of shape `S`: its quantity, its
+prescribed value,
 the components it loads and the components its value is written for (for a vector field),
 and the node of the trace that a Robin value works against (or `nothing`). The two sets of
 components differ only for a condition that a later phase has narrowed: its value is
@@ -213,7 +219,8 @@ end
 """
     CompiledTerm{F}(test, flux, sign)
 
-XXXX A term with its test side varied along the field `F`, its flux, and the sign with which it
+XXXX A term with its test side varied along the field `F`, its flux, and the sign with
+which it
 enters the residual.
 """
 struct CompiledTerm{F,T,X}
@@ -233,7 +240,8 @@ CompiledTerm{F}(test::T, flux::X, sign::Real) where {F,T,X} =
 """
     Lowering(problem, state, group_index, dimension)
 
-XXXX The laws met while lowering the terms of one kernel, in the order they must be evaluated:
+XXXX The laws met while lowering the terms of one kernel, in the order they must be
+evaluated:
 a law is added after the laws its inputs read.
 """
 struct Lowering
@@ -312,7 +320,13 @@ function lower(trace::BoundaryTrace, ::Lowering)
 end
 
 function lower(load::BoundaryLoad, lowering::Lowering)
-    shape = field_shape(field_by_name(lowering.problem, load.field))
+    # The verification refuses a load on an undeclared field before we get here, so this
+    # only protects against lowering a problem that was never verified.
+    field = field_by_name(lowering.problem, load.field)
+    if field === nothing
+        throw(ArgumentError("cannot lower a load on the undeclared field $(load.field)"))
+    end
+    shape = field_shape(field)
     indices, value_indices = if shape isa ScalarField
         ((), ())
     else
@@ -333,7 +347,8 @@ end
 """
     law_states(binding, lowering)
 
-XXXX Return the state vectors of the law of `binding` in the group being lowered, at ``t_n`` and
+XXXX Return the state vectors of the law of `binding` in the group being lowered, at
+``t_n`` and
 in the iterate, with the [`GroupPoints`](@ref) that lays them out (the points of the cells
 its terms cover), or `nothing` for a law without state.
 """
@@ -479,7 +494,8 @@ end
 """
     state_slot(states, context)
 
-XXXX Return where the state of a law with `states` is stored for the point of `context`, in the
+XXXX Return where the state of a law with `states` is stored for the point of
+`context`, in the
 layout of the law's own points, or `0` for a law without state. The layout is looked up by
 the point's cell (or facet), a dictionary lookup per point and stateful law, which we
 accept so that a law stores nothing where it does not act.
@@ -551,7 +567,8 @@ column_field(::OrderOf{G}) where {G} = G
 """
     node_variation(node, context, direction, index)
 
-XXXX Return the variation of `node` at the point of `context` along the shape function `index`
+XXXX Return the variation of `node` at the point of `context` along the shape function
+`index`
 of the field of `direction` (a [`Direction`](@ref)), or `Zero()` when it is structurally
 zero, which dispatch decides from the types alone.
 """
@@ -632,7 +649,8 @@ end
 """
     apply_tangent(tangent, δ)
 
-XXXX Return the tangent of an output with respect to an input, contracted with the variation `δ`
+XXXX Return the tangent of an output with respect to an input, contracted with the
+variation `δ`
 of that input over all of `δ`'s indices: a product for a scalar, a single contraction for a
 vector, a double contraction for a second-order tensor, and `Zero()` for a structural zero.
 """
@@ -663,7 +681,8 @@ pair(test::SecondOrderTensor, flux::SecondOrderTensor) = test ⊡ flux
 """
     load_value(load, context)
 
-XXXX Return the value of the load of a natural condition at the point of `context`, as it pairs
+XXXX Return the value of the load of a natural condition at the point of `context`, as
+it pairs
 with the test function: a flux on a scalar field as given, a traction on the loaded
 components (its value read on the components it was written for), and a pressure as
 ``-p n_0``.
@@ -736,7 +755,8 @@ end
 """
     selected_trace(load, context)
 
-XXXX Return the trace a Robin load works against on the components its value is written for (a
+XXXX Return the trace a Robin load works against on the components its value is written
+for (a
 number for a scalar field or one component, a tuple otherwise), so that it lines up with
 the value's reference and offset, or `nothing` for any other load.
 """
@@ -777,7 +797,8 @@ mask_components(δ::Vec{dim}, indices::Tuple) where {dim} =
 """
     evaluation_issues(problem, member)
 
-XXXX Return a description of everything in the term of `member` that cannot yet be evaluated,
+XXXX Return a description of everything in the term of `member` that cannot yet be
+evaluated,
 so that a kernel is refused when it is built rather than part-way through an assembly.
 """
 function evaluation_issues(problem::Problem, member::GroupTerm)
@@ -811,7 +832,8 @@ end
 """
     vertex_issue(vertex, assumption)
 
-XXXX Return why `vertex` cannot yet be evaluated under `assumption`, or `nothing` when it can.
+XXXX Return why `vertex` cannot yet be evaluated under `assumption`, or `nothing` when
+it can.
 """
 vertex_issue(vertex::AbstractVertex, ::AbstractKinematicAssumption) =
     "a $(nameof(typeof(vertex))) vertex"

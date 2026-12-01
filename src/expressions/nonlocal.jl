@@ -68,7 +68,8 @@ end
 """
     GaussianKernel(length; cutoff = 3.0)
 
-XXXX The Gaussian kernel ``α(r) = \\exp(-r^2 / (2 ℓ^2))``, truncated at ``r = c ℓ`` so that the
+XXXX The Gaussian kernel ``α(r) = \\exp(-r^2 / (2 ℓ^2))``, truncated at ``r = c ℓ`` so
+that the
 neighbourhood of a point is finite.
 
 # Fields
@@ -97,7 +98,8 @@ end
 """
     interaction_radius(kernel)
 
-XXXX Return the distance beyond which `kernel` vanishes: the radius of the neighbourhood that
+XXXX Return the distance beyond which `kernel` vanishes: the radius of the
+neighbourhood that
 a point's average reads.
 """
 interaction_radius(kernel::BellKernel) = kernel.R
@@ -178,7 +180,8 @@ abstract type AbstractBoundaryTreatment end
 """
     Renormalised()
 
-XXXX Divide by the integral of the kernel over the part of the neighbourhood inside the body,
+XXXX Divide by the integral of the kernel over the part of the neighbourhood inside the
+body,
 so that the average of a constant is that constant everywhere, including near the
 boundary. This is the usual choice.
 """
@@ -188,7 +191,8 @@ struct Renormalised <: AbstractBoundaryTreatment end
 """
     Truncated()
 
-XXXX Divide by the integral of the kernel over the whole space (see [`kernel_integral`](@ref)),
+XXXX Divide by the integral of the kernel over the whole space (see
+[`kernel_integral`](@ref)),
 so that near the boundary the average is reduced by the part of the neighbourhood that
 lies outside the body. Eringen's integral elasticity is usually written this way.
 """

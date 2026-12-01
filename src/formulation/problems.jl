@@ -145,7 +145,8 @@ field_integrator(problem::Problem, name::Symbol) =
 """
     rate_integrator(problem, rate)
 
-XXXX Return the [`AbstractTimeIntegrator`](@ref) that integrates `rate` in `problem`: that of
+XXXX Return the [`AbstractTimeIntegrator`](@ref) that integrates `rate` in `problem`:
+that of
 the field it names, or the one shared by every declared field beneath it. Return `nothing`
 when there is none, or no single one (the formulation verification reports why).
 """
@@ -218,7 +219,8 @@ problem_phases(problem::Problem) = problem.schedule.phases
 """
     phase_index(problem, phase)
 
-XXXX Return the position of the phase called `phase` in the schedule of `problem` (an integer
+XXXX Return the position of the phase called `phase` in the schedule of `problem` (an
+integer
 is returned as it is when it is a position of the schedule), throwing an `ArgumentError`
 that lists the phases otherwise.
 """
@@ -246,7 +248,8 @@ end
 """
     phase_conditions(problem, phase = 1)
 
-XXXX Return the boundary conditions that apply in `phase` (a name or a position) of `problem`,
+XXXX Return the boundary conditions that apply in `phase` (a name or a position) of
+`problem`,
 after inheritance, replacement and releases.
 """
 phase_conditions(problem::Problem, phase=1) =
@@ -291,7 +294,8 @@ end
 """
     translated_condition(problem, bc)
 
-XXXX Return `(field, trace, selection)`: what `bc` acts on in the discretised formulation, after
+XXXX Return `(field, trace, selection)`: what `bc` acts on in the discretised
+formulation, after
 the translation of the problem's template (see [`translate_condition`](@ref)).
 """
 translated_condition(problem::Problem, bc) = translate_condition(
@@ -309,7 +313,8 @@ translated_condition(problem::Problem, bc) = translate_condition(
 """
     weak_form_terms(problem)
 
-XXXX Return the weak terms written in the equations of `problem`, paired with the equation they
+XXXX Return the weak terms written in the equations of `problem`, paired with the
+equation they
 belong to, as a vector of `(equation, term)` tuples.
 """
 function weak_form_terms(problem::Problem)
@@ -380,7 +385,8 @@ end
 """
     nonlocal_averages(problem)
 
-XXXX Return the distinct [`NonlocalAverage`](@ref) vertices used anywhere in `problem` (inside
+XXXX Return the distinct [`NonlocalAverage`](@ref) vertices used anywhere in `problem`
+(inside
 laws' inputs included). A problem without any can be assembled one cell at a time; one
 with some needs the averaging pass described in `assembly/kernels.jl`.
 """

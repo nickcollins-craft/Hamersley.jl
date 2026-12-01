@@ -10,7 +10,8 @@ The package is organised in layers, each of which only uses the ones above it:
 - `materials/`: the constitutive law interface and the material library;
 - `expressions/`: the dataflow graph of a formulation (fields, operators, kinematics,
   pull-backs, constitutive bindings);
-- `formulation/`: weak terms, equations, boundary conditions, problems and the formulation verification;
+- `formulation/`: weak terms, equations, boundary conditions, problems and the formulation
+verification;
 - `discretisation/`: interpolations, grids, degrees of freedom, quadrature and the
   neighbour lists of nonlocal averages;
 - `state/` and `time/`: internal state and time integration;

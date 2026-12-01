@@ -1,6 +1,7 @@
 #=
 YYYY
-Tests of the formulation verification: the cases that motivated the restructure (small-strain
+Tests of the formulation verification: the cases that motivated the restructure
+(small-strain
 elasticity, finite-strain PK1 and PK2, and a pulled-back thermo-mechanical problem), and
 the mistakes it must catch.
 =#

@@ -51,7 +51,8 @@ end
 """
     Prescribed(f; breakpoints = (), current_position = false)
 
-XXXX The value ``f(X, t)``, a function of the reference position and the time. A function given
+XXXX The value ``f(X, t)``, a function of the reference position and the time. A
+function given
 as a value is a `Prescribed` value without breakpoints.
 
 With `current_position = true` the function is called as ``f(X, x, t)``, with ``x = X + u``
@@ -208,7 +209,8 @@ depends_on_time(robin::Robin) =
 """
     depends_on_trace(prescription)
 
-XXXX Return `true` when `prescription` depends on the trace its condition works against, as a
+XXXX Return `true` when `prescription` depends on the trace its condition works
+against, as a
 [`Robin`](@ref) value does.
 """
 depends_on_trace(::AbstractPrescription) = false
@@ -218,7 +220,8 @@ depends_on_trace(::Robin) = true
 """
     prescribed_value(prescription, X, t; x = X, trace = nothing)
 
-XXXX Evaluate `prescription` at the reference position `X` and the time `t` (and, for a value
+XXXX Evaluate `prescription` at the reference position `X` and the time `t` (and, for a
+value
 that depends on them, the current position `x` and the value of the trace `trace`).
 """
 prescribed_value(constant::Constant, X, t; x=X, trace=nothing) = constant.value
@@ -296,7 +299,8 @@ interpolate_rows(a::AbstractVector, b::AbstractVector, θ) = @. (1 - θ)*a + θ*
 """
     table_issues(table)
 
-XXXX Return a message for every way in which `table` is malformed: no rows, a different number
+XXXX Return a message for every way in which `table` is malformed: no rows, a different
+number
 of times and values, or times that do not strictly increase.
 """
 function table_issues(table::Tabulated)
@@ -358,7 +362,8 @@ end
 """
     TensorValue()
 
-XXXX A second-order tensor, given as a matrix or as a tuple or vector of its components, of a
+XXXX A second-order tensor, given as a matrix or as a tuple or vector of its
+components, of a
 size that depends on the spatial dimension.
 """
 struct TensorValue <: AbstractValueShape end
@@ -412,7 +417,8 @@ shape_label(::UnknownShape) = "a value"
 """
     prescription_shape_issues(prescription, shape)
 
-XXXX Return a message for every value of `prescription` that does not have the shape `shape`,
+XXXX Return a message for every value of `prescription` that does not have the shape
+`shape`,
 and for every way a table is malformed. A function is checked at compile time, when it can
 be evaluated on the region.
 """

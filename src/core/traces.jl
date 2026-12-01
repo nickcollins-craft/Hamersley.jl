@@ -86,7 +86,8 @@ conjugate_trace(::SpatialPressure) = ValueTrace()
     is_standard_trace(trace)
 
 XXXX Return `true` for the ordinary value trace, and `false` for the non-standard traces of
-higher-order and mixed formulations. Strict boundary checking in the formulation verification insists that
+higher-order and mixed formulations. Strict boundary checking in the formulation
+verification insists that
 non-standard traces are dealt with explicitly.
 """
 is_standard_trace(::AbstractTrace) = false

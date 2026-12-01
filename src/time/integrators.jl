@@ -71,7 +71,8 @@ end
 """
     rate_factor(integrator, order, Δt)
 
-XXXX Return the factor ``a = ∂x^{(k)}_{n+1} / ∂x_{n+1}`` relating the time derivative of order
+XXXX Return the factor ``a = ∂x^{(k)}_{n+1} / ∂x_{n+1}`` relating the time derivative
+of order
 `order` (``k = 1`` or ``2``) to the current value under `integrator` with time step `Δt`.
 
 | Integrator       | ``k = 1``          | ``k = 2``             |
@@ -169,7 +170,8 @@ arithmetic is the same.
 """
     rate(integrator, order, x, levels, step)
 
-XXXX Return `(value, factor)`: the time derivative of order `order` at the end of `step` of a
+XXXX Return `(value, factor)`: the time derivative of order `order` at the end of
+`step` of a
 quantity whose value there is `x` and whose history is `levels`, and the factor
 ``a = ∂x^{(k)}_{n+1}/∂x_{n+1}`` (see [`rate_factor`](@ref)).
 
@@ -234,7 +236,8 @@ end
 """
     update_history!(integrator, levels, x, step)
 
-XXXX Overwrite the history `levels` with that of the start of the next step, from the converged
+XXXX Overwrite the history `levels` with that of the start of the next step, from the
+converged
 value `x` at the end of `step`: the value itself, and every rate that `levels` keeps,
 computed with [`rate`](@ref) from the old history before any of it is overwritten.
 """

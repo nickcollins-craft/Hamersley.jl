@@ -66,7 +66,8 @@ end
 """
     GroupTerm(label, test_field, term, phases, cells, facets)
 
-XXXX A term as integrated by one integration group: the phases in which it is active, and the
+XXXX A term as integrated by one integration group: the phases in which it is active,
+and the
 cells (for a volume term) or facets (for a term on facets) of the group's subdomain that it
 covers.
 
@@ -103,7 +104,8 @@ entity_cell(facet::Ferrite.FacetIndex) = first(facet.idx)
 """
     is_active(member, phase)
 
-XXXX Return `true` when the term of `member` (a [`GroupTerm`](@ref)) is active in the phase at
+XXXX Return `true` when the term of `member` (a [`GroupTerm`](@ref)) is active in the
+phase at
 position `phase` of the schedule.
 """
 is_active(member::GroupTerm, phase::Int) = phase in member.phases
@@ -141,7 +143,8 @@ end
 """
     integration_groups(problem, grid)
 
-XXXX Return the integration groups of `problem` on `grid`: for every subdomain, the terms (of
+XXXX Return the integration groups of `problem` on `grid`: for every subdomain, the
+terms (of
 every phase, including the boundary terms of natural conditions) grouped by whether they
 are integrated on cells or on facets and by their rule. A term restricted to a cell set or
 facet set covers only its part of each subdomain, and a subdomain it does not reach gives
@@ -219,7 +222,8 @@ end
 """
     group_term(label, test_field, term, phases, subdomain, grid)
 
-XXXX Return the [`GroupTerm`](@ref) of `term`, active in `phases`, on `subdomain`, or `nothing`
+XXXX Return the [`GroupTerm`](@ref) of `term`, active in `phases`, on `subdomain`, or
+`nothing`
 when the term covers none of it.
 """
 function group_term(
@@ -265,7 +269,8 @@ end
 """
     hessian_fields(problem, members)
 
-XXXX Return the fields whose second derivatives the terms of `members` take, so that only their
+XXXX Return the fields whose second derivatives the terms of `members` take, so that
+only their
 values compute hessians.
 """
 function hessian_fields(problem::Problem, members::Vector{GroupTerm})
@@ -331,7 +336,8 @@ end
 """
     points_per_entity(group)
 
-XXXX Return the number of quadrature points of `group` on each of its cells, or on each of its
+XXXX Return the number of quadrature points of `group` on each of its cells, or on each
+of its
 facets for a group on facets.
 """
 points_per_entity(group::IntegrationGroup) =

@@ -80,7 +80,8 @@ end
 """
     boundary_measure(configuration)
 
-XXXX Return the boundary measure that a quantity measured per unit area of `configuration` is
+XXXX Return the boundary measure that a quantity measured per unit area of
+`configuration` is
 integrated over: the current boundary for a follower load, and the reference boundary
 otherwise (including quantities that belong to no configuration).
 """

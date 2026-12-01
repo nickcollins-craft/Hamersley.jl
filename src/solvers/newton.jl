@@ -29,7 +29,8 @@ abstract type AbstractNonlocalTangent end
 """
     NonlocalTangent()
 
-XXXX Keep the blocks that a nonlocal average adds to the tangent, coupling every pair of cells
+XXXX Keep the blocks that a nonlocal average adds to the tangent, coupling every pair
+of cells
 within its interaction radius: the exact tangent, with quadratic convergence but a denser
 matrix (see [`interacting_cells`](@ref)). A cached factorisation of an affine nonlocal
 problem must use it, since its single back-substitution is only exact with the exact

@@ -190,7 +190,8 @@ const THERMAL_STRAIN = output(
 """
     inertial_plasticity(; stiffness_quadrature = AutomaticQuadrature(), stateful = true)
 
-XXXX Small-strain elastoplasticity with inertia, on linear elements: a plastic law with state
+XXXX Small-strain elastoplasticity with inertia, on linear elements: a plastic law with
+state
 (when `stateful`) giving the stress and a porosity, and an inertial force whose density
 reads that porosity and the acceleration. The stiffness is integrated with
 `stiffness_quadrature`, the inertia automatically.

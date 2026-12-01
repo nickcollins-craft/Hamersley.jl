@@ -278,7 +278,8 @@ end
 """
     ordinary_role(blocks = FullTangent(); phase = 1, cached = member -> false)
 
-XXXX The role of an ordinary kernel in the phase at position `phase`: the residual of every term
+XXXX The role of an ordinary kernel in the phase at position `phase`: the residual of
+every term
 active in it, the tangent of every such term that is not `cached`, and the laws' new state
 written.
 """
@@ -292,7 +293,8 @@ ordinary_role(
 """
     piece_role(direction, blocks; phase = 1, cached)
 
-XXXX The role of the kernel of a cached piece in the phase at position `phase`: no residual, the
+XXXX The role of the kernel of a cached piece in the phase at position `phase`: no
+residual, the
 tangent of the `cached` terms active in it along `direction` alone, and no state written.
 """
 piece_role(
@@ -317,7 +319,8 @@ integrates(role::KernelRole, member::GroupTerm) =
 """
     group_kernels(problem, state, dofhandler, role = ordinary_role())
 
-XXXX Return the kernels of every integration group of `state`, in `role`: one per class of the
+XXXX Return the kernels of every integration group of `state`, in `role`: one per class
+of the
 group's cells (or facets) on which the role integrates the same terms, which is usually the
 whole group. Only the terms active in the role's phase are integrated (the groups hold the
 terms of every phase), so a load that a later phase applies, restricts or releases is
@@ -404,7 +407,8 @@ end
 """
     class_kernel(problem, state, group_index, dofhandler, active, entities, dimension, role)
 
-XXXX Lower the terms `active` of the group `group_index` that `role` integrates into the kernel
+XXXX Lower the terms `active` of the group `group_index` that `role` integrates into
+the kernel
 of the class `entities`.
 """
 function class_kernel(
@@ -530,7 +534,8 @@ end
 """
     element_kernel!(scratch, mode, kernel, entity, state, step)
 
-XXXX Integrate every term of `kernel` on the cell (or facet) `entity`, in the current iterate of
+XXXX Integrate every term of `kernel` on the cell (or facet) `entity`, in the current
+iterate of
 `state` at the end of `step`, into `scratch.residual` and/or `scratch.tangent` (whichever
 `mode` asks for), indexed by the cell's degrees of freedom `scratch.dofs`. The laws that
 store state write their new state into the iterate.
@@ -557,7 +562,12 @@ function element_kernel!(
     fill!(scratch.tangent, 0.0)
     gather!(scratch, kernel, state)
 
-    reference = first(scratch.values)
+    # Every field's values share the group's quadrature rule, so we take the first as the
+    # reference for the points and their weights. We assert its type (the group builds only
+    # `CellValues` or `FacetValues`, see `group_values`) because the scratch is not
+    # concretely typed when analysed on its own, and inference would otherwise narrow
+    # `reference` to every type with a `getnquadpoints` method, which JET then reports.
+    reference = first(scratch.values)::Union{Ferrite.CellValues,Ferrite.FacetValues}
     for point in 1:Ferrite.getnquadpoints(reference)
         context = PointContext(
             scratch.values,
@@ -612,7 +622,8 @@ end
 """
     gather!(scratch, kernel, state)
 
-XXXX Copy each field's coefficients on the current cell from the iterate into the scratch, and,
+XXXX Copy each field's coefficients on the current cell from the iterate into the
+scratch, and,
 when the kernel reads them, the coefficients of each level of its history.
 """
 function gather!(scratch::ClassScratch, kernel::ClassKernel, state::StepState)
@@ -640,7 +651,8 @@ end
 """
     integrate_terms!(scratch, mode, context, dΩ, kernel)
 
-XXXX Add the contribution of the kernel's terms at the point of `context`, with weight `dΩ`: the
+XXXX Add the contribution of the kernel's terms at the point of `context`, with weight
+`dΩ`: the
 residual of its `terms` and the tangent of its `tangent_terms`, whichever `mode` asks for.
 """
 function integrate_terms!(scratch, mode, context, dΩ, kernel::ClassKernel)
@@ -687,7 +699,8 @@ end
 """
     tangent_blocks!(scratch, term, context, dΩ, kernel, columns)
 
-XXXX Add the blocks of the tangent of `term` along each direction of `columns`: the term's test
+XXXX Add the blocks of the tangent of `term` along each direction of `columns`: the
+term's test
 field's rows, the direction's field's columns. A block whose flux does not vary along the
 direction is `Zero` by type, and a block the kernel's block selection drops is known from
 the types as well; both are skipped when the kernel is compiled.
@@ -727,7 +740,8 @@ end
 """
     keeps_block(blocks, term, direction)
 
-XXXX Return `true` when the block selection `blocks` keeps the block of the tangent of `term`
+XXXX Return `true` when the block selection `blocks` keeps the block of the tangent of
+`term`
 along `direction`: every block for [`FullTangent`](@ref), and only those of the term's own
 test field for [`BlockDiagonalTangent`](@ref).
 """
@@ -739,7 +753,8 @@ keeps_block(::BlockDiagonalTangent, ::CompiledTerm{F}, direction::Direction) whe
 """
     term_sign(term)
 
-XXXX Return the sign with which `term` enters the residual: that of its load's quantity for the
+XXXX Return the sign with which `term` enters the residual: that of its load's quantity
+for the
 boundary term of a natural condition (see [`residual_sign`](@ref)), and ``+1`` otherwise.
 """
 term_sign(term::Term) = term_flux(term) isa BoundaryLoad ?

@@ -3,7 +3,8 @@ YYYY
 Constitutive vertices.
 
 A `Constitutive` binding connects a law (which declares the tags of its inputs and
-outputs) to the vertices that feed each input. Each output of the binding is then a vertex of
+outputs) to the vertices that feed each input. Each output of the binding is then a vertex
+of
 its own, `output(binding, :name)`, which can appear in weak terms, be pulled back, or feed
 another law. Separating the law from its binding keeps materials independent of any
 particular formulation.
@@ -107,7 +108,8 @@ binding_name(constitutive::Constitutive) = constitutive.name
 """
     binding_description(constitutive)
 
-XXXX Return how messages refer to the binding `constitutive`: `law NeoHookean` when it goes by
+XXXX Return how messages refer to the binding `constitutive`: `law NeoHookean` when it
+goes by
 its law's name, and `binding rubber (law NeoHookean)` when it has a name of its own.
 """
 function binding_description(constitutive::Constitutive)
@@ -123,7 +125,8 @@ end
 """
     ConstitutiveOutput(constitutive, name)
 
-XXXX The vertex carrying the output `name` of a [`Constitutive`](@ref) binding. Construct it with
+XXXX The vertex carrying the output `name` of a [`Constitutive`](@ref) binding.
+Construct it with
 [`output`](@ref).
 
 # Fields

@@ -5,7 +5,8 @@ The constitutive law interface.
 A constitutive law in Hamersley is a map from a named tuple of tagged inputs (kinematic
 quantities, field values, their rates), the internal state at the start of the step and
 the step itself to a named tuple of tagged outputs and a new internal state. The law
-declares *what* it consumes and produces through quantity tags; a `Constitutive` vertex in the formulation (see
+declares *what* it consumes and produces through quantity tags; a `Constitutive` vertex in
+the formulation (see
 `expressions/constitutive.jl`) says *which* vertices feed each input.
 
 Three design decisions are fixed here, ahead of the numerics:
@@ -148,7 +149,8 @@ is_affine(::AbstractLaw) = false
 """
     tangent_depends_on_step(law)
 
-XXXX Return `true` when the tangent of the affine law `law` may change with the step length (the
+XXXX Return `true` when the tangent of the affine law `law` may change with the step
+length (the
 slope ``τ C/(τ + Δt)`` of a Maxwell model under backward Euler, say). A cached piece of
 the tangent holding such a law is rebuilt whenever the step length changes. The default is
 `true`, so that a law that does not say costs a reassembly and never a stale tangent. The
@@ -183,7 +185,8 @@ initial_state(::AbstractLaw) = nothing
 """
     law_parameters(law)
 
-XXXX Return a named tuple of the material parameters of `law` that may vary through the body,
+XXXX Return a named tuple of the material parameters of `law` that may vary through the
+body,
 under their public (ASCII) names, with the values `law` holds: for example
 `(shear_modulus = law.μ, first_lame_parameter = law.λ)`. These are the names a binding
 may give a [`SpatiallyVarying`](@ref) (or other) value for. By default a law declares
@@ -222,7 +225,8 @@ end
 """
     law_state(law)
 
-XXXX Return a named tuple mapping each internal state variable of `law` that other vertices may
+XXXX Return a named tuple mapping each internal state variable of `law` that other
+vertices may
 read (through [`StateOf`](@ref)) to its quantity tag. By default a law exposes none of its
 state; a law whose state is averaged by a nonlocal model (the plastic strain of nonlocal
 plasticity, say) declares it here.
