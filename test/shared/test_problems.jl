@@ -7,7 +7,8 @@ finite-strain thermo-mechanics with a spatial (Fourier) heat flux that is pulled
 thermo-viscoelasticity whose law reads rates and previous values, for the time
 integration and history tests; elastoplasticity with inertia, for the quadrature and
 integration group tests; and integral-type nonlocal plasticity, which averages its own
-lagged state.
+lagged state. It also holds `elastic_problem`, a single-field displacement problem built
+from a chosen flux and test quantity, for the kernel and global assembly tests.
 =#
 
 
@@ -286,4 +287,42 @@ function nonlocal_plasticity(;
         kinematics=SmallStrain(),
     )
     return problem
+end
+
+
+"""
+    elastic_problem(; flux, test, extra_terms = (), boundary_conditions = (),
+                    schedule = nothing, kinematics = SmallStrain(),
+                    time_integration = (;))
+
+XXXX A single-field displacement problem on linear elements whose momentum equation pairs
+`test` with `flux`, plus `extra_terms`. Its boundary conditions are `boundary_conditions`,
+or the phases of `schedule` when one is given.
+"""
+function elastic_problem(;
+    flux,
+    test,
+    extra_terms=(),
+    boundary_conditions=(),
+    schedule=nothing,
+    kinematics=SmallStrain(),
+    time_integration=(;),
+    order=1,
+)
+    u = Field(:u, VectorField(), Lagrange, order)
+    return Problem(;
+        fields=(u,),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(Variation(test), flux, ReferenceVolume()),
+                extra_terms...,
+            ),
+        ),
+        boundary_conditions=schedule === nothing ? boundary_conditions : nothing,
+        schedule=schedule,
+        kinematics=kinematics,
+        time_integration=time_integration,
+    )
 end

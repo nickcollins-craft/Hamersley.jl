@@ -4,8 +4,8 @@ Tests of global assembly: the residual and tangent it scatters against the eleme
 assembled by hand, the cached pieces of the tangent against a tangent assembled in full at
 every call, the block selection on a coupled problem, and the sparsity pattern.
 
-The element-kernel helpers (`KernelSetup`, `assemble_dense`, the test laws) come from
-`kernel_tests.jl`, which is included first.
+The element-kernel helpers (`KernelSetup`, `assemble_dense`) come from
+`shared/test_helpers.jl`, and `elastic_problem` from `shared/test_problems.jl`.
 =#
 
 

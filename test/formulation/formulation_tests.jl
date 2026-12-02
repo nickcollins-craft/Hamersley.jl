@@ -7,14 +7,6 @@ the mistakes it must catch.
 =#
 
 
-"""
-    has_issue(report, fragment)
-
-XXXX Return `true` when some issue message in `report` contains `fragment`.
-"""
-has_issue(report, fragment) = any(contains(fragment), Hamersley.issue_messages(report))
-
-
 @testset "Formulation verification" begin
     u = Field(:u, VectorField(), Lagrange, 1)
     F = DeformationGradient(:u)

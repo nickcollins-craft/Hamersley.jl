@@ -1,13 +1,9 @@
 #=
-YYYY
-The meshing submodule.
-
-Mesh reading and the generation of typical geomechanics test geometries live here, and
-only here: this is the one place in Hamersley that loads Gmsh. Everything this submodule
-produces is a `Ferrite.Grid` with named cell and facet sets, which is the only thing the
-rest of the package accepts. A mesh from anywhere else (Ferrite's `generate_grid`, a
-user's own Gmsh script, another mesher) is therefore just as good, and the submodule could
-later move to a sibling package without changing anything else.
+This file contains the meshing submodule. Gmsh and FerriteGmsh are only called in this
+submodule (to save importing them where it's not necessary). The submodule generates
+`Ferrite.Grid`s with named cell and facet sets, as well as the computational domain. Meshes
+don't have to be generated with this submodule, if Gmsh is used directly to create a mesh
+that can be equally-well read in by this submodule.
 =#
 
 
@@ -21,13 +17,13 @@ module Meshing
 
 using Ferrite: Ferrite
 using FerriteGmsh: FerriteGmsh
-using Gmsh: Gmsh
+using Gmsh: Gmsh, gmsh
 
 import ..Hamersley: not_yet_implemented
 
 include("reading.jl")
 include("generation.jl")
 
-export read_mesh, cylindrical_specimen
+export read_mesh, generate_rectangular_mesh
 
 end

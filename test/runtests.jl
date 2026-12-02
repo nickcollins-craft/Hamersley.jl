@@ -2,9 +2,13 @@
 YYYY
 The Hamersley test suite.
 
-Code-quality checks (Aqua and JET) come first, then the structural tests, from the core
-vocabulary out to linearity and coupling. The shared test problems are defined once, in
-`test_problems.jl`.
+Code-quality checks (Aqua and JET) come first, then the structural tests, grouped in
+folders that mirror the package's subsystems and run from the core vocabulary out to
+global assembly. The problems and helpers that several files share are defined once, in
+`shared/`, and included before any test file (so no test file depends on another).
+
+End-to-end tests (full solves checked against analytical solutions or convergence rates)
+will live in `end_to_end/`, once the first of them exists.
 =#
 
 
@@ -15,7 +19,8 @@ using Aqua
 using JET
 
 
-include("test_problems.jl")
+include("shared/test_problems.jl")
+include("shared/test_helpers.jl")
 
 
 @testset "Hamersley.jl" begin
@@ -25,21 +30,43 @@ include("test_problems.jl")
     @testset "Code linting (JET.jl)" begin
         JET.test_package(Hamersley; target_modules = (Hamersley,))
     end
-    include("core_tests.jl")
-    include("expression_tests.jl")
-    include("material_interface_tests.jl")
-    include("formulation_tests.jl")
-    include("trace_tests.jl")
-    include("boundary_condition_tests.jl")
-    include("kinematic_map_tests.jl")
-    include("nonlocal_tests.jl")
-    include("interpolation_tests.jl")
-    include("linearity_coupling_tests.jl")
-    include("integrator_tests.jl")
-    include("history_tests.jl")
-    include("quadrature_tests.jl")
-    include("integration_group_tests.jl")
-    include("step_state_tests.jl")
-    include("kernel_tests.jl")
-    include("assembly_tests.jl")
+
+    # The core vocabulary, the dataflow graph and the constitutive law interface.
+    @testset "Core" begin
+        include("core/core_tests.jl")
+        include("core/expression_tests.jl")
+        include("core/material_interface_tests.jl")
+    end
+
+    # Formulations and their verification: traces, boundary conditions, kinematic maps,
+    # linearity and coupling, history, and the choice of quadrature.
+    @testset "Formulation" begin
+        include("formulation/formulation_tests.jl")
+        include("formulation/trace_tests.jl")
+        include("formulation/boundary_condition_tests.jl")
+        include("formulation/kinematic_map_tests.jl")
+        include("formulation/linearity_coupling_tests.jl")
+        include("formulation/history_tests.jl")
+        include("formulation/quadrature_tests.jl")
+    end
+
+    # Time integrators, the rate factors they supply, and time steps.
+    @testset "Time" begin
+        include("time/integrator_tests.jl")
+    end
+
+    # Discretisation on a grid: interpolations, nonlocal averages, integration groups, and
+    # the degrees of freedom and state of a step.
+    @testset "Discretisation" begin
+        include("discretisation/interpolation_tests.jl")
+        include("discretisation/nonlocal_tests.jl")
+        include("discretisation/integration_group_tests.jl")
+        include("discretisation/step_state_tests.jl")
+    end
+
+    # Element kernels, and the global assembly that scatters them.
+    @testset "Assembly" begin
+        include("assembly/kernel_tests.jl")
+        include("assembly/assembly_tests.jl")
+    end
 end

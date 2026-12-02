@@ -121,8 +121,7 @@ Nothing yet runs a schedule: there is no loop over steps and phases, and no step
 
 `read_mesh` works. The generators are declared but throw.
 
-- [ ] `cylindrical_specimen` for triaxial tests, with `:top`, `:bottom` and `:lateral`.
-- [ ] Other standard geotechnical geometries.
+- [ ] Standard geotechnical geometries.
 - [ ] Named edge sets, which Ferrite grids do not carry (an edge is currently the meeting
       of two facet sets, `EdgeSet(:top, :front)`).
 - [ ] Helpers that add the standard bounding-box facet, edge and corner sets to a grid.
