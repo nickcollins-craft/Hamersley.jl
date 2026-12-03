@@ -8,17 +8,19 @@ thermo-viscoelasticity whose law reads rates and previous values, for the time
 integration and history tests; elastoplasticity with inertia, for the quadrature and
 integration group tests; and integral-type nonlocal plasticity, which averages its own
 lagged state. It also holds `elastic_problem`, a single-field displacement problem built
-from a chosen flux and test quantity, for the kernel and global assembly tests.
+from a chosen flux and test quantity, for the kernel and global assembly tests. The
+displacement problems are written in plane strain, the reduction of the two-dimensional
+grids most tests use, unless they are given another.
 =#
 
 
 """
-    small_strain_elasticity(; linear = nothing)
+    small_strain_elasticity(; linear = nothing, reduction = PlaneStrain())
 
 XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamped on `left` and
-loaded by a traction on `right`.
+loaded by a traction on `right`, on a plane mesh under `reduction`.
 """
-function small_strain_elasticity(; linear=nothing)
+function small_strain_elasticity(; linear=nothing, reduction=PlaneStrain())
     u = Field(:u, VectorField(), Lagrange, 1)
     elasticity = Constitutive(
         IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
@@ -37,6 +39,7 @@ function small_strain_elasticity(; linear=nothing)
             NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0)),
         ),
         kinematics=SmallStrain(),
+        reduction=reduction,
         linear=linear,
     )
     return problem
@@ -102,6 +105,7 @@ function finite_strain_thermomechanics(; traction=ReferenceTraction())
             EssentialBC(:T; on=:left, value=293.15),
         ),
         kinematics=FiniteStrain(motion=:u),
+        reduction=PlaneStrain(),
     )
     return problem
 end
@@ -168,6 +172,7 @@ function thermoviscous_problem(
             EssentialBC(:T; on=:left, value=293.15),
         ),
         kinematics=kinematics,
+        reduction=PlaneStrain(),
         time_integration=time_integration,
     )
     return problem
@@ -235,6 +240,7 @@ function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), state
         ),
         boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
         kinematics=SmallStrain(),
+        reduction=PlaneStrain(),
         time_integration=(u=Newmark(beta = 1/4, gamma = 1/2),),
     )
     return problem
@@ -285,6 +291,7 @@ function nonlocal_plasticity(;
         ),
         boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
         kinematics=SmallStrain(),
+        reduction=PlaneStrain(),
     )
     return problem
 end
@@ -293,7 +300,7 @@ end
 """
     elastic_problem(; flux, test, extra_terms = (), boundary_conditions = (),
                     schedule = nothing, kinematics = SmallStrain(),
-                    time_integration = (;))
+                    reduction = PlaneStrain(), time_integration = (;))
 
 XXXX A single-field displacement problem on linear elements whose momentum equation pairs
 `test` with `flux`, plus `extra_terms`. Its boundary conditions are `boundary_conditions`,
@@ -306,6 +313,7 @@ function elastic_problem(;
     boundary_conditions=(),
     schedule=nothing,
     kinematics=SmallStrain(),
+    reduction=PlaneStrain(),
     time_integration=(;),
     order=1,
 )
@@ -323,6 +331,7 @@ function elastic_problem(;
         boundary_conditions=schedule === nothing ? boundary_conditions : nothing,
         schedule=schedule,
         kinematics=kinematics,
+        reduction=reduction,
         time_integration=time_integration,
     )
 end

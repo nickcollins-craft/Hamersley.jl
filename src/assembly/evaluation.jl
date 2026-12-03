@@ -24,6 +24,11 @@ tangent vanish when a kernel is compiled. Laws are lowered in dependency order, 
 once per point into a tuple, and read back by position. Nothing is generated: Julia
 specialises the evaluation on these types, so the kernels are type-stable and do not
 allocate per point (see "Kernel generation" on the quadrature and assembly design page).
+
+Every field operator is evaluated lifted into three dimensions, following the problem's
+dimensional reduction (see `lifting.jl`), so that every law, every flux and every test side
+is three-dimensional whatever the dimension of the mesh. The loads of natural conditions
+are lifted in the same way, so that they pair with the lifted test functions.
 =#
 
 
@@ -89,45 +94,45 @@ operator_of(::DeformationGradient) = DeformationGradientOperator()
 
 
 """
-    operator_value(operator, values, point, coefficients, order)
+    operator_value(operator, lift, values, point, coefficients, order, X)
 
-XXXX Return `operator` applied to the field with `coefficients` at `point`. `order` is
-the order
-of the time derivative the coefficients hold: a deformation gradient ``I + ∇u`` has the
-identity in its value but not in its rates.
+XXXX Return `operator` applied to the field with `coefficients` at `point`, lifted into
+three
+dimensions by `lift` at the reference position `X` (see [`lifted_operator`](@ref)).
+`order` is the order of the time derivative the coefficients hold: a deformation gradient
+``I + ∇u`` has the identity in its value but not in its rates.
 """
-operator_value(::ValueOperator, values, point, coefficients, order) =
-    Ferrite.function_value(values, point, coefficients)
-operator_value(::GradientOperator, values, point, coefficients, order) =
-    Ferrite.function_gradient(values, point, coefficients)
-operator_value(::DivergenceOperator, values, point, coefficients, order) =
-    Ferrite.function_divergence(values, point, coefficients)
-operator_value(::SymmetricGradientOperator, values, point, coefficients, order) =
-    Ferrite.function_symmetric_gradient(values, point, coefficients)
+operator_value(operator, lift, values, point, coefficients, order, X) =
+    lifted_operator(operator, lift, CoefficientSample(values, point, coefficients), X)
 
-function operator_value(::DeformationGradientOperator, values, point, coefficients, order)
-    gradient = Ferrite.function_gradient(values, point, coefficients)
+function operator_value(
+    operator::DeformationGradientOperator,
+    lift,
+    values,
+    point,
+    coefficients,
+    order,
+    X,
+)
+    # The lifted gradient is three-dimensional, so F = I + ∇u has the identity on the axes
+    # the mesh does not carry (F_33 = 1 in plane strain, F_θθ = 1 + u_r/r in axisymmetry).
+    gradient =
+        lifted_operator(operator, lift, CoefficientSample(values, point, coefficients), X)
     return order == 0 ? one(gradient) + gradient : gradient
 end
 
 
 """
-    shape_variation(operator, values, point, index)
+    shape_variation(operator, lift, values, point, index, X)
 
-XXXX Return the variation of `operator` along the shape function `index` of its field:
-the same
-operator applied to the shape function.
+XXXX Return the variation of `operator` along the shape function `index` of its field: the
+same
+operator applied to the shape function, lifted into three dimensions by `lift` at the
+reference position `X` (the lift is linear, so this is the variation of the lifted
+quantity).
 """
-shape_variation(::ValueOperator, values, point, index) =
-    Ferrite.shape_value(values, point, index)
-shape_variation(::GradientOperator, values, point, index) =
-    Ferrite.shape_gradient(values, point, index)
-shape_variation(::DivergenceOperator, values, point, index) =
-    Ferrite.shape_divergence(values, point, index)
-shape_variation(::SymmetricGradientOperator, values, point, index) =
-    Ferrite.shape_symmetric_gradient(values, point, index)
-shape_variation(::DeformationGradientOperator, values, point, index) =
-    Ferrite.shape_gradient(values, point, index)
+shape_variation(operator, lift, values, point, index, X) =
+    lifted_operator(operator, lift, ShapeSample(values, point, index), X)
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -177,10 +182,12 @@ struct PreviousNode{F,Op,Order} end
 
 XXXX The load of a natural condition on a field of shape `S`: its quantity, its
 prescribed value,
-the components it loads and the components its value is written for (for a vector field),
-and the node of the trace that a Robin value works against (or `nothing`). The two sets of
-components differ only for a condition that a later phase has narrowed: its value is
-evaluated on the components it was written for, and applied on those it still loads.
+the components it loads and the components its value is written for (for a vector field,
+given as the physical axes those components lie along, since the load is lifted into
+three dimensions to pair with the lifted test function), and the node of the trace that a
+Robin value works against (or `nothing`). The two sets of components differ only for a
+condition that a later phase has narrowed: its value is evaluated on the components it was
+written for, and applied on those it still loads.
 """
 struct LoadNode{S,Q,P,N,M,T}
     quantity::Q
@@ -238,7 +245,7 @@ CompiledTerm{F}(test::T, flux::X, sign::Real) where {F,T,X} =
 # ---------------------------------------------------------------------------------------- #
 
 """
-    Lowering(problem, state, group_index, dimension)
+    Lowering(problem, state, group_index)
 
 XXXX The laws met while lowering the terms of one kernel, in the order they must be
 evaluated:
@@ -248,13 +255,12 @@ struct Lowering
     problem::Problem
     state::StepState
     group_index::Int
-    dimension::Int
     bindings::Vector{Constitutive}
     nodes::Vector{Any}
 end
 
-Lowering(problem::Problem, state::StepState, group_index::Int, dimension::Int) =
-    Lowering(problem, state, group_index, dimension, Constitutive[], Any[])
+Lowering(problem::Problem, state::StepState, group_index::Int) =
+    Lowering(problem, state, group_index, Constitutive[], Any[])
 
 
 """
@@ -330,9 +336,13 @@ function lower(load::BoundaryLoad, lowering::Lowering)
     indices, value_indices = if shape isa ScalarField
         ((), ())
     else
+        # The components are selected among the field's own, and then named by the
+        # physical axes they lie along, on which the lifted load is laid out.
+        reduction = dimensional_reduction(lowering.problem)
+        axes = field_axes(field, reduction)
         (
-            Tuple(selected_indices(load.components, lowering.dimension)),
-            Tuple(selected_indices(load.value_components, lowering.dimension)),
+            selected_axes(load.components, axes, load.field),
+            selected_axes(load.value_components, axes, load.field),
         )
     end
     trace = if load.value isa Robin
@@ -381,6 +391,30 @@ selected_indices(selection::AllComponentsExcept, count::Integer) =
     setdiff(1:count, selection.indices)
 
 
+"""
+    selected_axes(selection, axes, field)
+
+XXXX Return the physical axes along which the components that `selection` selects lie, for
+a
+vector field called `field` whose components lie along `axes`, throwing an `ArgumentError`
+when it selects a component the field does not have.
+"""
+function selected_axes(selection, axes::Tuple, field::Symbol)
+    indices = selected_indices(selection, length(axes))
+    for k in indices
+        if !(1 <= k <= length(axes))
+            throw(
+                ArgumentError(
+                    "a load selects component $k of field $field, which has " *
+                        "$(length(axes)) component(s), along the axes $axes",
+                ),
+            )
+        end
+    end
+    return Tuple(axes[k] for k in indices)
+end
+
+
 # ---------------------------------------------------------------------------------------- #
 # ---------------------------------------- Context --------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
@@ -389,16 +423,29 @@ selected_indices(selection::AllComponentsExcept, count::Integer) =
     PointContext
 
 Everything the evaluation at one quadrature point reads, concretely typed: each field's
-values and coefficients (and history levels), the laws and the results of those already
-evaluated at the point, the step, the cell or facet the point is on (by which each law
-finds where its state is stored), and the point's position (and outward normal, on a
-facet).
+values and coefficients (and history levels) and how its quantities are lifted into three
+dimensions ([`FieldLift`](@ref)), the laws and the results of those already evaluated at
+the point, the step, the cell or facet the point is on (by which each law finds where its
+state is stored), the point's reference position in the mesh's coordinates, and, on a
+facet, its outward normal, lifted into three dimensions.
 """
-struct PointContext{V<:NamedTuple,C<:NamedTuple,H<:NamedTuple,L<:Tuple,R<:Tuple,S,E,X,N}
+struct PointContext{
+    V<:NamedTuple,
+    C<:NamedTuple,
+    H<:NamedTuple,
+    F<:NamedTuple,
+    L<:Tuple,
+    R<:Tuple,
+    S,
+    E,
+    X,
+    N,
+}
     values::V
     point::Int
     coefficients::C
     history::H
+    lifts::F
     laws::L
     results::R
     step::S
@@ -412,6 +459,7 @@ with_result(context::PointContext, result) = PointContext(
     context.point,
     context.coefficients,
     context.history,
+    context.lifts,
     context.laws,
     (context.results..., result),
     context.step,
@@ -430,38 +478,50 @@ with_result(context::PointContext, result) = PointContext(
 
 XXXX Return the value of `node` at the point of `context`.
 """
-node_value(::FieldNode{F,Op}, context::PointContext) where {F,Op} =
-    operator_value(Op(), context.values[F], context.point, context.coefficients[F], 0)
+node_value(::FieldNode{F,Op}, context::PointContext) where {F,Op} = operator_value(
+    Op(),
+    context.lifts[F],
+    context.values[F],
+    context.point,
+    context.coefficients[F],
+    0,
+    context.position,
+)
 
 node_value(::LawOutputNode{K,Name}, context::PointContext) where {K,Name} =
     context.results[K][1][Name]
 
 function node_value(node::RateNode{F,Op,Order}, context::PointContext) where {F,Op,Order}
-    values = context.values[F]
-    current = operator_value(Op(), values, context.point, context.coefficients[F], 0)
-    levels = history_levels(Op(), values, context.point, context.history[F])
+    values, lift, X = context.values[F], context.lifts[F], context.position
+    current =
+        operator_value(Op(), lift, values, context.point, context.coefficients[F], 0, X)
+    levels = history_levels(Op(), lift, values, context.point, context.history[F], X)
     return first(rate(node.integrator, Order, current, levels, context.step))
 end
 
 node_value(::PreviousNode{F,Op,Order}, context::PointContext) where {F,Op,Order} =
     operator_value(
         Op(),
+        context.lifts[F],
         context.values[F],
         context.point,
         context.history[F][Order + 1],
         Order,
+        context.position,
     )
 
 node_value(load::LoadNode, context::PointContext) = load_value(load, context)
 
 
 """
-    history_levels(operator, values, point, levels)
+    history_levels(operator, lift, values, point, levels, X)
 
-XXXX Return `operator` applied to each level of a field's history at `point`, as a tuple.
+XXXX Return `operator` applied to each level of a field's history at `point`, lifted by
+`lift`
+at the reference position `X`, as a tuple.
 """
-history_levels(operator, values, point, levels::Tuple) = ntuple(
-    k -> operator_value(operator, values, point, levels[k], k - 1),
+history_levels(operator, lift, values, point, levels::Tuple, X) = ntuple(
+    k -> operator_value(operator, lift, values, point, levels[k], k - 1, X),
     Val(length(levels)),
 )
 
@@ -573,14 +633,13 @@ of the field of `direction` (a [`Direction`](@ref)), or `Zero()` when it is stru
 zero, which dispatch decides from the types alone.
 """
 node_variation(::FieldNode{F,Op}, context::PointContext, ::Val{F}, index) where {F,Op} =
-    shape_variation(Op(), context.values[F], context.point, index)
+    field_shape_variation(Op(), Val(F), context, index)
 node_variation(
     ::FieldNode{F,Op},
     context::PointContext,
     ::OrderOf{F,0},
     index,
-) where {F,Op} =
-    shape_variation(Op(), context.values[F], context.point, index)
+) where {F,Op} = field_shape_variation(Op(), Val(F), context, index)
 node_variation(::FieldNode, ::PointContext, ::Direction, index) = Zero()
 
 function node_variation(
@@ -599,8 +658,26 @@ node_variation(
     context::PointContext,
     ::OrderOf{F,Order},
     index,
-) where {F,Op,Order} = shape_variation(Op(), context.values[F], context.point, index)
+) where {F,Op,Order} = field_shape_variation(Op(), Val(F), context, index)
 node_variation(::RateNode, ::PointContext, ::OrderOf, index) = Zero()
+
+
+"""
+    field_shape_variation(operator, Val(F), context, index)
+
+XXXX Return the variation of `operator` of the field `F` along its shape function `index`
+at the
+point of `context`, lifted into three dimensions (see [`shape_variation`](@ref)).
+"""
+field_shape_variation(operator, ::Val{F}, context::PointContext, index) where {F} =
+    shape_variation(
+        operator,
+        context.lifts[F],
+        context.values[F],
+        context.point,
+        index,
+        context.position,
+    )
 
 node_variation(::PreviousNode, ::PointContext, ::Direction, index) = Zero()
 
@@ -683,9 +760,9 @@ pair(test::SecondOrderTensor, flux::SecondOrderTensor) = test ⊡ flux
 
 XXXX Return the value of the load of a natural condition at the point of `context`, as
 it pairs
-with the test function: a flux on a scalar field as given, a traction on the loaded
-components (its value read on the components it was written for), and a pressure as
-``-p n_0``.
+with the lifted test function: a flux on a scalar field as given, a traction on the axes
+of the loaded components (its value read on the components it was written for), and a
+pressure as ``-p n_0``, with the lifted normal.
 """
 function load_value(load::LoadNode, context::PointContext)
     time = end_time(context.step)
@@ -710,7 +787,7 @@ function shaped_load(
     # The value is laid out over the components it was written for; we keep only those
     # the load still acts on (all of them, unless a later phase has narrowed it).
     entries = load_entries(value, Val(M))
-    written = expand_components(entries, load.value_indices, context.position)
+    written = expand_components(entries, load.value_indices)
     return mask_components(written, load.indices)
 end
 
@@ -731,16 +808,14 @@ end
 
 
 """
-    expand_components(entries, indices, position)
+    expand_components(entries, indices)
 
-XXXX Return a vector of the dimension of `position` holding `entries` on the components
-`indices` and zero on the others.
+XXXX Return the three-dimensional vector holding `entries` on the physical axes `indices`
+and
+zero on the others.
 """
-expand_components(
-    entries::NTuple{N,Float64},
-    indices::NTuple{N,Int},
-    ::Vec{dim},
-) where {N,dim} = Vec{dim}(k -> component_entry(k, entries, indices))
+expand_components(entries::NTuple{N,Float64}, indices::NTuple{N,Int}) where {N} =
+    Vec{PHYSICAL_DIMENSION}(k -> component_entry(k, entries, indices))
 
 function component_entry(k::Int, entries::Tuple, indices::Tuple)
     for (entry, index) in zip(entries, indices)
@@ -758,7 +833,8 @@ end
 XXXX Return the trace a Robin load works against on the components its value is written
 for (a
 number for a scalar field or one component, a tuple otherwise), so that it lines up with
-the value's reference and offset, or `nothing` for any other load.
+the value's reference and offset, or `nothing` for any other load. The trace is lifted, so
+its components are read on the axes they lie along.
 """
 selected_trace(::LoadNode{S,Q,P,N,M,Nothing}, ::PointContext) where {S,Q,P,N,M} = nothing
 

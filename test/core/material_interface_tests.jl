@@ -9,13 +9,15 @@ Tests of the constitutive law interface and the library declarations.
         elasticity =
             IsotropicLinearElasticity(first_lame_parameter=1, shear_modulus=2.0)
         @test elasticity.λ === 1.0
-        @test Hamersley.law_inputs(elasticity) == (ε=InfinitesimalStrainTensor(),)
-        @test Hamersley.law_outputs(elasticity) == (σ=CauchyStress(),)
+        @test Hamersley.constitutive_law_inputs(elasticity) ==
+            (ε=InfinitesimalStrainTensor(),)
+        @test Hamersley.constitutive_law_outputs(elasticity) == (σ=CauchyStress(),)
         @test Hamersley.is_affine(elasticity)
         @test Hamersley.tangent_is_symmetric(elasticity)
 
         neo_hookean = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
-        @test Hamersley.law_inputs(neo_hookean) == (F=DeformationGradientTensor(),)
+        @test Hamersley.constitutive_law_inputs(neo_hookean) ==
+            (F=DeformationGradientTensor(),)
         @test !Hamersley.is_affine(neo_hookean)
         @test Hamersley.tangent_is_symmetric(neo_hookean)
 

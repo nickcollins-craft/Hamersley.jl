@@ -82,8 +82,11 @@ reference_dimension(::Type{<:Ferrite.AbstractRefShape{dim}}) where {dim} = dim
 """
     facet_shape(shape)
 
-XXXX Return the reference shape of the facets of `shape`.
+XXXX Return the reference shape of the facets of `shape`, or `nothing` for a line,
+whose facets
+are points (Ferrite has no reference shape for a point).
 """
+facet_shape(::Type{Ferrite.RefLine}) = nothing
 facet_shape(::Type{Ferrite.RefTriangle}) = Ferrite.RefLine
 facet_shape(::Type{Ferrite.RefQuadrilateral}) = Ferrite.RefLine
 facet_shape(::Type{Ferrite.RefTetrahedron}) = Ferrite.RefTriangle
@@ -105,7 +108,10 @@ function ferrite_quadrature_order(
     facet::Bool=false,
 )
     target = facet ? facet_shape(shape) : shape
-    if is_simplex_shape(target)
+    if target === nothing
+        # A point is integrated exactly by evaluating at it, whatever the degree.
+        return 1
+    elseif is_simplex_shape(target)
         return max(Int(degree), 1)
     else
         return max(cld(Int(degree) + 1, 2), 1)
@@ -143,13 +149,48 @@ derivative_degree(order::Integer, shape::RefShape) =
 
 
 """
+    lifted_derivative_degree(problem, name, shape)
+
+XXXX Return the degree of the lifted gradient of the field called `name` on `shape` (see
+`lifting.jl`): that of a first derivative ([`derivative_degree`](@ref)), except under
+[`Axisymmetric`](@ref), where the gradient of a vector field also holds the hoop terms
+``u_r / r`` and ``u_θ / r``. Those are not polynomials, and are given the degree of the
+field's value, as a convention that leans towards more points.
+"""
+function lifted_derivative_degree(problem::Problem, name::Symbol, shape::RefShape)
+    order = field_order(problem, name)
+    degree = derivative_degree(order, shape)
+    field = field_by_name(problem, name)
+    hoop = dimensional_reduction(problem) isa Axisymmetric
+    if hoop && field !== nothing && field_shape(field) isa VectorField
+        return max(degree, order)
+    end
+    return degree
+end
+
+
+"""
+    jacobian_factors(problem, shape)
+
+XXXX Return how many entries of the lifted deformation gradient a product such as ``J =
+\\det F`` multiplies together on cells of `shape`: one per direction of the mesh, since the
+lifted ``F`` has the identity along the axes the mesh does not carry, and one more under
+[`Axisymmetric`](@ref), whose hoop entry ``F_{θθ} = 1 + u_r / r`` is not constant.
+"""
+function jacobian_factors(problem::Problem, shape::RefShape)
+    hoop = dimensional_reduction(problem) isa Axisymmetric ? 1 : 0
+    return reference_dimension(shape) + hoop
+end
+
+
+"""
     motion_derivative_degree(problem, motion, shape)
 
 XXXX Return the degree of the deformation gradient of the displacement field `motion` on
-`shape`.
+`shape`, as it is lifted (see [`lifted_derivative_degree`](@ref)).
 """
 motion_derivative_degree(problem::Problem, motion::Symbol, shape::RefShape) =
-    derivative_degree(field_order(problem, motion), shape)
+    lifted_derivative_degree(problem, motion, shape)
 
 
 """
@@ -161,7 +202,8 @@ of the terms it appears in.
 
 - A field value, or a trace that is a value, has the field's order ``p``.
 - A gradient, a divergence, a normal gradient, ``F`` and ``ε`` have the degree of a first
-  derivative of their field ([`derivative_degree`](@ref)).
+  derivative of their field ([`derivative_degree`](@ref)), or, under axisymmetry, of the
+  lifted gradient with its hoop terms ([`lifted_derivative_degree`](@ref)).
 - A second gradient has ``p - 2`` on simplices and ``p`` on hypercubes.
 - Under finite strains, ``E`` has twice the degree of ``F``, and ``J`` the dimension times
   it; under small strains ``E = ε`` and ``J = 1``.
@@ -195,7 +237,7 @@ vertex_degree(
     vertex::Union{ReferenceGradient,Divergence},
     problem::Problem,
     shape::RefShape,
-) = derivative_degree(field_order(problem, operand_field(vertex)), shape)
+) = lifted_derivative_degree(problem, operand_field(vertex), shape)
 
 function vertex_degree(vertex::SecondGradient, problem::Problem, shape::RefShape)
     order = field_order(problem, operand_field(vertex))
@@ -231,7 +273,7 @@ function vertex_degree(vertex::VolumeRatio, problem::Problem, shape::RefShape)
     # strains it is taken as 1.
     if kinematic_assumption(problem) isa FiniteStrain
         gradient = motion_derivative_degree(problem, operand_field(vertex), shape)
-        return reference_dimension(shape) * gradient
+        return jacobian_factors(problem, shape) * gradient
     else
         return 0
     end
@@ -250,7 +292,7 @@ function vertex_degree(
 
     # The degree of J bounds the polynomial part of every transformation rule.
     gradient = motion_derivative_degree(problem, motion, shape)
-    return inner + reference_dimension(shape) * gradient
+    return inner + jacobian_factors(problem, shape) * gradient
 end
 
 function vertex_degree(vertex::KinematicMap, problem::Problem, shape::RefShape)
@@ -327,18 +369,20 @@ prescription_degree(prescription::Robin, problem::Problem) = max(
 XXXX Return the degree of the factor by which `measure` is pulled back to the reference
 configuration: none for a reference measure or under small strains, that of ``J`` for a
 current volume, and that of the cofactor ``J F^{-T}`` (Nanson's formula) for a current
-boundary.
+boundary. Under [`Axisymmetric`](@ref) the factor ``2 π r`` of a full revolution adds one
+(see [`measure_factor`](@ref)).
 """
 function measure_degree(measure::AbstractMeasure, problem::Problem, shape::RefShape)
+    revolution = dimensional_reduction(problem) isa Axisymmetric ? 1 : 0
     assumption = kinematic_assumption(problem)
     if !(assumption isa FiniteStrain) || measure_transformation_rule(measure) === nothing
-        return 0
+        return revolution
     end
     gradient = motion_derivative_degree(problem, motion_field(assumption), shape)
     if measure isa AbstractBoundaryMeasure
-        return (reference_dimension(shape) - 1) * gradient
+        return (jacobian_factors(problem, shape) - 1) * gradient + revolution
     else
-        return reference_dimension(shape) * gradient
+        return jacobian_factors(problem, shape) * gradient + revolution
     end
 end
 

@@ -15,16 +15,21 @@ fields that only exist in part of the domain (a pore pressure in one layer, say)
 XXXX Build and close the Ferrite `DofHandler` for `problem` on `grid`, with one
 `SubDofHandler`
 per subdomain and the fields added in the order `problem` declares them, each with its
-interpolation resolved on the subdomain's reference shape.
+interpolation resolved on the subdomain's reference shape. The grid must suit the
+problem's dimensional reduction (see [`check_grid_dimension`](@ref)).
 """
 function build_dofhandler(problem::Problem, grid::Ferrite.AbstractGrid)
+    # The number of components of each vector field follows from the reduction, which must
+    # suit the grid.
+    check_grid_dimension(grid, problem)
+    reduction = dimensional_reduction(problem)
+
     dofhandler = Ferrite.DofHandler(grid)
-    dimension = Ferrite.getspatialdim(grid)
     for subdomain in subdomains(grid)
         shape = subdomain_shape(subdomain)
         subhandler = Ferrite.SubDofHandler(dofhandler, Set(subdomain.cells))
         for field in problem.fields
-            interpolation = resolve_interpolation(field, shape, dimension)
+            interpolation = resolve_interpolation(field, shape, reduction)
             Ferrite.add!(subhandler, field_name(field), interpolation)
         end
     end

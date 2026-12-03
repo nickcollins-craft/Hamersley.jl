@@ -245,6 +245,12 @@ Only Lagrange elements are admitted, and only scalar and vector fields can be in
       the auxiliary gradient field (`architecture.md`, Boundary traces).
 - [ ] Hourglass modes of reduced integration: decide whether to warn, or to offer
       stabilisation. An explicit degree is honoured as it is.
+- [ ] Dimensional reductions (`architecture.md`, Dimensional reductions) lift every field
+      operator into three dimensions. What remains: integral nonlocal averages under
+      `Axisymmetric()`, whose neighbourhoods are rings (refused by the grid check);
+      generalised plane strain, whose uniform `ε₃₃` is one global unknown (waits on
+      global unknowns, section 8); and, once essential conditions are imposed (section 2),
+      a check that the components they select exist among the field's axes.
 
 ## 12. Performance and parallelism
 

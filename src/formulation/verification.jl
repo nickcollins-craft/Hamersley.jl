@@ -464,7 +464,7 @@ function verification_constitutive(problem::Problem)
     for (equation, term) in problem_terms(problem)
         for vertex in collect_vertices(term_flux(term))
             if vertex isa ConstitutiveOutput
-                outputs = law_outputs(constitutive_law(vertex))
+                outputs = constitutive_law_outputs(constitutive_law(vertex))
                 if !haskey(outputs, vertex.name)
                     valid = join(string.(keys(outputs)), ", ")
                     push!(
@@ -489,10 +489,10 @@ end
 
 XXXX Return messages for declared dependencies that name unknown outputs or input slots.
 """
-function dependency_issues(law::AbstractLaw)
+function dependency_issues(law::AbstractConstitutiveLaw)
     messages = String[]
-    inputs = law_inputs(law)
-    outputs = law_outputs(law)
+    inputs = constitutive_law_inputs(law)
+    outputs = constitutive_law_outputs(law)
     for (output_name, slots) in pairs(output_dependencies(law))
         # Each declared output must be one that the law actually produces.
         if !haskey(outputs, output_name)
@@ -664,8 +664,8 @@ function strict_boundary_issues(problem::Problem, phase)
     messages = String[]
     for status in boundary_status(problem, phase)
         if status.status isa DefaultedToZero &&
-           selects_all(status.components) &&
-           !is_standard_trace(status.trace)
+            selects_all(status.components) &&
+            !is_standard_trace(status.trace)
             push!(
                 messages,
                 "trace $(status.trace) of field $(status.field) on " *
@@ -1353,7 +1353,8 @@ function verification_quadrature(problem::Problem)
             described = join(
                 [
                     "$label: degree $(term_degree(term, problem, shape))" *
-                    (is_volume_term(term) ? "" : " on facets") for (label, term) in users
+                        (is_volume_term(term) ? "" : " on facets") for
+                    (label, term) in users
                 ],
                 "; ",
             )
@@ -1379,7 +1380,9 @@ end
 """
     explain(problem)
 
-XXXX Return a human-readable summary of `problem`: its kinematic assumption, fields,
+XXXX Return a human-readable summary of `problem`: its kinematic assumption, its
+dimensional
+reduction, its fields (with the physical axes each vector field lies along), its
 equations,
 laws, whether it is linear, the time integrator of each field, the history kept from one
 step to the next, how each term is integrated, and, phase by phase, the status of every
@@ -1387,15 +1390,19 @@ derived boundary trace and the discrete conditions (at points and along edges).
 """
 function explain(problem::Problem)
     lines = String["Problem under $(kinematic_assumption(problem))"]
+    reduction = dimensional_reduction(problem)
+    push!(lines, "  reduction: $(reduction_label(reduction))")
 
-    # Fields, with their interpolations.
+    # Fields, with their interpolations and, for a vector field, the axes it lies along.
     push!(lines, "  fields:")
     for field in problem.fields
         spec = field_interpolation(field)
+        axes = field_axes(field, reduction)
+        along = isempty(axes) ? "" : ", along axes $axes"
         push!(
             lines,
             "    $(field_name(field)): $(nameof(typeof(field_shape(field)))), " *
-                "$(interpolation_family(spec)) order $(interpolation_order(spec))",
+                "$(interpolation_family(spec)) order $(interpolation_order(spec))$along",
         )
     end
 
@@ -1450,8 +1457,8 @@ function explain_phase(problem::Problem, phase, indent::String)
         push!(
             lines,
             indent *
-            "  $(region_label(status.region)): $(status.field) $(status.trace)" *
-            "$(selection_label(status.components)) — $(status_label(status.status))",
+                "  $(region_label(status.region)): $(status.field) $(status.trace)" *
+                "$(selection_label(status.components)) — $(status_label(status.status))",
         )
     end
 
@@ -1463,8 +1470,8 @@ function explain_phase(problem::Problem, phase, indent::String)
             push!(
                 lines,
                 indent *
-                "  $(region_label(bc_region(bc))): $(bc_field(bc)) $(bc_trace(bc))" *
-                "$(selection_label(bc_components(bc))) — Prescribed",
+                    "  $(region_label(bc_region(bc))): $(bc_field(bc)) $(bc_trace(bc))" *
+                    "$(selection_label(bc_components(bc))) — Prescribed",
             )
         end
     end

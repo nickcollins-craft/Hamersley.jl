@@ -8,7 +8,10 @@ user's file. This file checks that a grid provides every set and region a proble
 to, and that the terms of each equation cover every cell between them: a material given
 on cell sets that leave a gap would leave rows of the tangent empty there. Where two
 materials restricted to cell sets overlap, the problem may be a composite or a mistake, so
-that is reported as a warning rather than an error.
+that is reported as a warning rather than an error. It also checks that the grid has the
+dimension that the problem's dimensional reduction says it has, which is checked again
+wherever the problem first meets a grid (the degree-of-freedom handler and the integration
+groups), since everything after that relies on it.
 =#
 
 
@@ -16,11 +19,15 @@ that is reported as a warning rather than an error.
     grid_issues(grid, problem)
 
 XXXX Return a message for every cell set, facet set or vertex set that `problem` names but
-`grid` does not provide, for every edge region that `grid` cannot provide, and for every
-equation whose volume terms leave some cells uncovered.
+`grid` does not provide, for every edge region that `grid` cannot provide, for every
+equation whose volume terms leave some cells uncovered, and for a grid whose dimension
+does not match the problem's dimensional reduction (see [`grid_dimension_issues`](@ref)).
 """
 function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
     messages = String[]
+
+    # The grid must sit in three dimensions the way the problem's reduction says.
+    append!(messages, grid_dimension_issues(grid, problem))
 
     # Boundary conditions name regions, in every phase (releases included).
     for phase in problem_phases(problem)
@@ -56,6 +63,77 @@ function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
 
     # A region named in several phases is reported once.
     return unique(messages)
+end
+
+
+"""
+    grid_dimension_issues(grid, problem)
+
+XXXX Return a message when `grid` does not have the spatial dimension of the dimensional
+reduction of `problem` (see [`mesh_dimension`](@ref)), listing the reductions that suit
+it, and, for an axisymmetric problem, when some node of `grid` lies at a negative radius.
+
+A grid of fewer than three dimensions without a reduction is an error rather than a
+two-dimensional continuum: laws are written in three dimensions, so how the mesh sits in
+them must be said, never assumed.
+"""
+function grid_dimension_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    reduction = dimensional_reduction(problem)
+    dimension = Ferrite.getspatialdim(grid)
+
+    # The mesh must have as many coordinates as the reduction places on physical axes.
+    if dimension != mesh_dimension(reduction)
+        choices = join(reductions_for_dimension(dimension), ", ")
+        push!(
+            messages,
+            "the grid is $(dimension)-dimensional, but the problem declares " *
+                "reduction = $(reduction_label(reduction)), which needs a " *
+                "$(mesh_dimension(reduction))-dimensional grid; please choose from: " *
+                "$choices",
+        )
+        return messages
+    end
+
+    # A body of revolution is meshed in its meridian plane, at radii r = X_1 ≥ 0.
+    if reduction isa Axisymmetric
+        radii = (Ferrite.get_node_coordinate(node)[1] for node in Ferrite.getnodes(grid))
+        negative = count(r -> r < 0.0, radii)
+        if negative > 0
+            push!(
+                messages,
+                "the problem is Axisymmetric(), whose first coordinate is the radius, " *
+                    "but $negative node(s) of the grid lie at a negative radius",
+            )
+        end
+
+        # An integral average over a body of revolution runs over rings, not over the
+        # meridian plane, which the neighbour lists do not yet weight.
+        if !isempty(nonlocal_averages(problem))
+            push!(
+                messages,
+                "nonlocal averages are not yet implemented under Axisymmetric(); write " *
+                    "the nonlocal variable as an implicit-gradient field instead",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    check_grid_dimension(grid, problem)
+
+XXXX Throw an `ArgumentError` when `grid` does not suit the dimensional reduction of
+`problem`
+(see [`grid_dimension_issues`](@ref)).
+"""
+function check_grid_dimension(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = grid_dimension_issues(grid, problem)
+    if !isempty(messages)
+        throw(ArgumentError(join(messages, "\n")))
+    end
+    return nothing
 end
 
 

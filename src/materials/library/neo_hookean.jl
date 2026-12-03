@@ -29,7 +29,7 @@ tangent ``∂^2 Ψ / ∂F ∂F`` is symmetric.
 # References
 Holzapfel, G. A. (2000), *Nonlinear Solid Mechanics*, Chapter 6.
 """
-struct NeoHookean{T<:Real} <: AbstractLaw
+struct NeoHookean{T<:Real} <: AbstractConstitutiveLaw
     μ::T
     λ::T
 end
@@ -43,9 +43,10 @@ function NeoHookean(; shear_modulus::Real, first_lame_parameter::Real)
 end
 
 
-law_inputs(::NeoHookean) = (F = DeformationGradientTensor(),)
-law_parameters(law::NeoHookean) = (shear_modulus = law.μ, first_lame_parameter = law.λ)
-law_outputs(::NeoHookean) = (P = FirstPiolaStress(),)
+constitutive_law_inputs(::NeoHookean) = (F=DeformationGradientTensor(),)
+constitutive_law_parameters(law::NeoHookean) =
+    (shear_modulus=law.μ, first_lame_parameter=law.λ)
+constitutive_law_outputs(::NeoHookean) = (P=FirstPiolaStress(),)
 tangent_is_symmetric(::NeoHookean) = true
 
 
@@ -69,7 +70,7 @@ function constitutive_update(law::NeoHookean, inputs, state_n, step::TimeStep)
         throw(
             ArgumentError(
                 "the deformation gradient has det F = $J; a neo-Hookean material needs " *
-                "det F > 0",
+                    "det F > 0",
             ),
         )
     end

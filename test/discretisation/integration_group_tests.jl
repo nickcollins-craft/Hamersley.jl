@@ -104,6 +104,7 @@ points_of(group) = Hamersley.points_per_entity(group)
                 NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0)),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         groups = Hamersley.integration_groups(problem, grid)
 
@@ -135,6 +136,7 @@ points_of(group) = Hamersley.points_per_entity(group)
                 ),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         @test_throws NotYetImplemented Hamersley.integration_groups(unnamed, grid)
     end
@@ -171,6 +173,7 @@ points_of(group) = Hamersley.points_per_entity(group)
                 ),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         group = only(Hamersley.integration_groups(second_gradient, triangles))
         @test group.hessians == [:φ]

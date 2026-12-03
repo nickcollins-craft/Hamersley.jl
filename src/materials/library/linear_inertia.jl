@@ -5,7 +5,7 @@ Linear inertia.
 The inertial force of a body whose mass per unit reference volume is constant in time, as
 it is under the total Lagrangian approach (mass is conserved, and the reference volume does
 not change). The density may still vary through the body, given on the binding (see
-[`law_parameters`](@ref)). A density that changes with the solution (a porous body taking
+[`constitutive_law_parameters`](@ref)). A density that changes with the solution (a porous body taking
 in fluid) is a law of its own, with the inputs it depends on.
 =#
 
@@ -21,7 +21,7 @@ factor that relates the acceleration to the displacement belongs to the time int
 # Fields
 - `ρ::T`: the density per unit reference volume (kg m⁻³).
 """
-struct LinearInertia{T<:Real} <: AbstractLaw
+struct LinearInertia{T<:Real} <: AbstractConstitutiveLaw
     ρ::T
 end
 
@@ -29,9 +29,9 @@ end
 LinearInertia(; density::Real) = LinearInertia(density)
 
 
-law_inputs(::LinearInertia) = (a = RateOf(FieldValue(VectorField())),)
-law_parameters(law::LinearInertia) = (density = law.ρ,)
-law_outputs(::LinearInertia) = (f = ReferenceVolumeDensity(VectorField()),)
+constitutive_law_inputs(::LinearInertia) = (a=RateOf(FieldValue(VectorField())),)
+constitutive_law_parameters(law::LinearInertia) = (density=law.ρ,)
+constitutive_law_outputs(::LinearInertia) = (f=ReferenceVolumeDensity(VectorField()),)
 is_affine(::LinearInertia) = true
 tangent_depends_on_step(::LinearInertia) = false
 tangent_is_symmetric(::LinearInertia) = true

@@ -31,11 +31,12 @@ using LinearAlgebra
 using SparseArrays
 using Tensors
 
-# The vocabulary: errors, configurations, kinematic assumptions, quantity tags, traces,
-# regions and prescribed values.
+# The vocabulary: errors, configurations, kinematic assumptions, dimensional reductions,
+# quantity tags, traces, regions and prescribed values.
 include("core/errors.jl")
 include("core/configurations.jl")
 include("core/kinematic_assumptions.jl")
+include("core/reductions.jl")
 include("core/field_shapes.jl")
 include("core/quantities.jl")
 include("core/traces.jl")
@@ -97,6 +98,7 @@ include("compile/linearity.jl")
 include("compile/coupling.jl")
 include("compile/compile.jl")
 include("assembly/evaluation.jl")
+include("assembly/lifting.jl")
 include("assembly/kernels.jl")
 include("assembly/schedule.jl")
 include("assembly/assemble.jl")

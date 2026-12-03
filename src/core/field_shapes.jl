@@ -28,8 +28,10 @@ struct ScalarField <: AbstractFieldShape end
     VectorField()
 
 XXXX A vector-valued field, such as the displacement ``u`` or a flux ``q``. Its
-dimension is the
-spatial dimension of the mesh, which is only known once the grid is.
+components lie along the axes of the mesh's coordinates, unless the field declares others
+(see [`Field`](@ref)), so how many it has is only known once the problem's dimensional
+reduction is (see `reductions.jl`). Its value is always lifted into three dimensions
+before anything reads it.
 """
 struct VectorField <: AbstractFieldShape end
 

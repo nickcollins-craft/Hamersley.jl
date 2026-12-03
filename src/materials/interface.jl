@@ -37,7 +37,7 @@ independent of the global scheme.
 A law holds its material parameters as plain values, so that its update reads like the
 paper. Parameters that vary through the body (a graded modulus, a density that depends on
 depth) are given on the binding instead (see [`Constitutive`](@ref)): the law declares the
-parameters that may vary ([`law_parameters`](@ref)), and at each point the framework
+parameters that may vary ([`constitutive_law_parameters`](@ref)), and at each point the framework
 evaluates them and hands `constitutive_update` a copy of the law holding the values there
 ([`with_parameters`](@ref)). A parameter is never differentiated: it does not depend on the
 unknowns, so it changes the tangent's value but not its structure.
@@ -45,14 +45,14 @@ unknowns, so it changes the tangent's value but not its structure.
 
 
 """
-    AbstractLaw
+    AbstractConstitutiveLaw
 
-Supertype of constitutive laws. A concrete law implements [`law_inputs`](@ref),
-[`law_outputs`](@ref) and [`constitutive_update`](@ref), and may refine
+Supertype of constitutive laws. A concrete law implements [`constitutive_law_inputs`](@ref),
+[`constitutive_law_outputs`](@ref) and [`constitutive_update`](@ref), and may refine
 [`output_dependencies`](@ref), [`is_affine`](@ref), [`tangent_is_symmetric`](@ref) and
 [`initial_state`](@ref).
 """
-abstract type AbstractLaw end
+abstract type AbstractConstitutiveLaw end
 
 
 """
@@ -60,23 +60,23 @@ abstract type AbstractLaw end
 
 XXXX Return a `Symbol` naming `law`, for messages and reports.
 """
-law_name(law::AbstractLaw) = nameof(typeof(law))
+law_name(law::AbstractConstitutiveLaw) = nameof(typeof(law))
 
 
 """
-    law_inputs(law)
+    constitutive_law_inputs(law)
 
 XXXX Return a named tuple mapping each input slot of `law` to the quantity tag it expects.
 """
-function law_inputs end
+function constitutive_law_inputs end
 
 
 """
-    law_outputs(law)
+    constitutive_law_outputs(law)
 
 XXXX Return a named tuple mapping each output of `law` to the quantity tag it produces.
 """
-function law_outputs end
+function constitutive_law_outputs end
 
 
 """
@@ -90,10 +90,10 @@ An override need not mention every output: one it leaves out depends on every in
 `()` declares an output that depends on no input. Consumers read the declaration through
 [`declared_dependencies`](@ref), which applies that rule.
 """
-function output_dependencies(law::AbstractLaw)
+function output_dependencies(law::AbstractConstitutiveLaw)
     # Every output depends on every input unless the law says otherwise.
-    input_names = keys(law_inputs(law))
-    output_names = keys(law_outputs(law))
+    input_names = keys(constitutive_law_inputs(law))
+    output_names = keys(constitutive_law_outputs(law))
     dependencies = NamedTuple{output_names}(map(_ -> input_names, output_names))
     return dependencies
 end
@@ -109,7 +109,7 @@ forgotten entry costs sparsity rather than correctness (the tangent a law return
 sparser than its declaration, but never denser). Only an explicit empty tuple declares an
 output that depends on no input.
 """
-function declared_dependencies(law::AbstractLaw, output_name::Symbol)
+function declared_dependencies(law::AbstractConstitutiveLaw, output_name::Symbol)
     # An explicit declaration, even an empty one, is taken at its word.
     dependencies = output_dependencies(law)
     if haskey(dependencies, output_name)
@@ -117,7 +117,7 @@ function declared_dependencies(law::AbstractLaw, output_name::Symbol)
     end
 
     # A missing one falls back to the conservative default: every input.
-    all_inputs = Tuple(keys(law_inputs(law)))
+    all_inputs = Tuple(keys(constitutive_law_inputs(law)))
     return all_inputs
 end
 
@@ -143,7 +143,7 @@ ageing, or a state-dependent viscosity) is not, even though it is affine in its 
 any one state: a cached factorisation would go stale as the state evolves, and the key
 does not see the state. Nonlinear viscosity (a Norton power law, say) is not affine either.
 """
-is_affine(::AbstractLaw) = false
+is_affine(::AbstractConstitutiveLaw) = false
 
 
 """
@@ -157,7 +157,7 @@ the tangent holding such a law is rebuilt whenever the step length changes. The 
 factors of rates are taken out of cached pieces, so a law whose slope does not depend on
 the step returns `false` even when its inputs are rates (a density, a viscosity).
 """
-tangent_depends_on_step(::AbstractLaw) = true
+tangent_depends_on_step(::AbstractConstitutiveLaw) = true
 
 
 """
@@ -170,7 +170,7 @@ potential ``Ψ``, whose tangent is a Hessian, and for any law returning a symmet
 tangent. Blocks between an output and a non-conjugate input are not covered. Laws are
 assumed to have non-symmetric tangents unless they say otherwise.
 """
-tangent_is_symmetric(::AbstractLaw) = false
+tangent_is_symmetric(::AbstractConstitutiveLaw) = false
 
 
 """
@@ -179,11 +179,11 @@ tangent_is_symmetric(::AbstractLaw) = false
 XXXX Return the initial internal state of `law` at a quadrature point, or `nothing` for laws
 without internal variables.
 """
-initial_state(::AbstractLaw) = nothing
+initial_state(::AbstractConstitutiveLaw) = nothing
 
 
 """
-    law_parameters(law)
+    constitutive_law_parameters(law)
 
 XXXX Return a named tuple of the material parameters of `law` that may vary through the
 body,
@@ -192,7 +192,7 @@ under their public (ASCII) names, with the values `law` holds: for example
 may give a [`SpatiallyVarying`](@ref) (or other) value for. By default a law declares
 none, so no parameter of it can vary.
 """
-law_parameters(::AbstractLaw) = NamedTuple()
+constitutive_law_parameters(::AbstractConstitutiveLaw) = NamedTuple()
 
 
 """
@@ -204,13 +204,13 @@ ones they replace, so that the copy has the type of `law` and the kernels that e
 stay type-stable.
 
 By default the copy is built with the law's keyword constructor, called with the names of
-[`law_parameters`](@ref), which is the convention of the library's laws
+[`constitutive_law_parameters`](@ref), which is the convention of the library's laws
 (`NeoHookean(; shear_modulus, first_lame_parameter)`). A law whose constructor differs
 adds a method.
 """
-function with_parameters(law::AbstractLaw, values::NamedTuple)
+function with_parameters(law::AbstractConstitutiveLaw, values::NamedTuple)
     # We convert each value to the type of the parameter it replaces.
-    current = law_parameters(law)
+    current = constitutive_law_parameters(law)
     converted = map(keys(values)) do name
         convert(typeof(current[name]), values[name])
     end
@@ -231,7 +231,7 @@ read (through [`StateOf`](@ref)) to its quantity tag. By default a law exposes n
 state; a law whose state is averaged by a nonlocal model (the plastic strain of nonlocal
 plasticity, say) declares it here.
 """
-law_state(::AbstractLaw) = NamedTuple()
+law_state(::AbstractConstitutiveLaw) = NamedTuple()
 
 
 """
@@ -256,7 +256,7 @@ on, and `state_new` is the updated internal state. The tangents are typically th
 algorithmic (consistent) tangent of the update, but a law may return a different one; the
 framework uses them as given.
 """
-function constitutive_update(law::AbstractLaw, inputs, state_n, step)
+function constitutive_update(law::AbstractConstitutiveLaw, inputs, state_n, step)
     # The fallback leaves `step` untyped, so that a law's own method, typed or not, is never
     # ambiguous with it; the framework always passes a TimeStep.
     not_yet_implemented("constitutive_update for $(law_name(law)) with a TimeStep")

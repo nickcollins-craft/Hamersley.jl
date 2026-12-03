@@ -35,7 +35,7 @@ A constitutive law that declares its interface but cannot be evaluated.
   quantity tags (see [`law_state`](@ref)).
 """
 struct PlaceholderLaw{I<:NamedTuple,O<:NamedTuple,D<:NamedTuple,S,SQ<:NamedTuple} <:
-       AbstractLaw
+    AbstractConstitutiveLaw
     name::Symbol
     inputs::I
     outputs::O
@@ -81,8 +81,8 @@ end
 
 
 law_name(law::PlaceholderLaw) = law.name
-law_inputs(law::PlaceholderLaw) = law.inputs
-law_outputs(law::PlaceholderLaw) = law.outputs
+constitutive_law_inputs(law::PlaceholderLaw) = law.inputs
+constitutive_law_outputs(law::PlaceholderLaw) = law.outputs
 output_dependencies(law::PlaceholderLaw) = law.dependencies
 is_affine(law::PlaceholderLaw) = law.affine
 tangent_is_symmetric(law::PlaceholderLaw) = law.symmetric_tangent

@@ -64,9 +64,11 @@ include("shared/test_helpers.jl")
         include("discretisation/step_state_tests.jl")
     end
 
-    # Element kernels, and the global assembly that scatters them.
+    # Element kernels, the global assembly that scatters them, and the dimensional
+    # reductions that lift them into three dimensions.
     @testset "Assembly" begin
         include("assembly/kernel_tests.jl")
         include("assembly/assembly_tests.jl")
+        include("assembly/reduction_tests.jl")
     end
 end

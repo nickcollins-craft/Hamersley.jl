@@ -175,20 +175,23 @@ operator_description(::SecondGradient) = "second gradient"
 # ---------------------------------------------------------------------------------------- #
 
 """
-    resolve_interpolation(field, reference_shape, dimension)
+    resolve_interpolation(field, reference_shape, reduction)
 
-XXXX Return the concrete Ferrite interpolation of `field` on cells of `reference_shape` in a
-mesh of spatial dimension `dimension`.
+XXXX Return the concrete Ferrite interpolation of `field` on cells of `reference_shape`
+under the
+dimensional reduction `reduction`.
 
 The family is resolved against the reference shape here, per subdomain, because Ferrite
 interpolations are parametrised by it (and some families do not exist on every shape).
-Scalar families are vectorised for vector fields; natively vector-valued families are
-used as they are.
+Scalar families are vectorised for vector fields, with one component per axis the field
+lies along under `reduction` (see [`component_count`](@ref)), which need not be the
+dimension of the mesh (an out-of-plane displacement on a plane mesh has three); natively
+vector-valued families are used as they are.
 """
 function resolve_interpolation(
     field::Field,
     reference_shape::Type{<:Ferrite.AbstractRefShape},
-    dimension::Integer,
+    reduction::AbstractDimensionalReduction,
 )
     # The gate comes first, so that unsupported families fail with a clear message.
     check_supported_family(field)
@@ -213,21 +216,23 @@ function resolve_interpolation(
         end
     end
 
-    interpolation = vectorise(field_shape(field), base_interpolation, dimension)
+    count = component_count(field, reduction)
+    interpolation = vectorise(field_shape(field), base_interpolation, count)
     return interpolation
 end
 
 
 """
-    vectorise(shape, interpolation, dimension)
+    vectorise(shape, interpolation, count)
 
 XXXX Adapt `interpolation` to a field of shape `shape`: scalar interpolations are vectorised
-for vector fields (``\\mathrm{ip}^d``), vector interpolations are kept as they are.
+for vector fields of `count` components (``\\mathrm{ip}^n``), vector interpolations are
+kept as they are.
 """
 vectorise(::ScalarField, interpolation::Ferrite.ScalarInterpolation, ::Integer) =
     interpolation
-vectorise(::VectorField, interpolation::Ferrite.ScalarInterpolation, dimension::Integer) =
-    interpolation^dimension
+vectorise(::VectorField, interpolation::Ferrite.ScalarInterpolation, count::Integer) =
+    interpolation^count
 vectorise(::VectorField, interpolation::Ferrite.VectorInterpolation, ::Integer) =
     interpolation
 

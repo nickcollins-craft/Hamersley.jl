@@ -19,12 +19,12 @@ XXXX Linear elasticity scaled by ``1/(1 + Δt)``: an affine law whose slope depe
 the step
 length, as a Maxwell model's does. It keeps the default `tangent_depends_on_step = true`.
 """
-struct RelaxingElasticity{L} <: Hamersley.AbstractLaw
+struct RelaxingElasticity{L} <: Hamersley.AbstractConstitutiveLaw
     elastic::L
 end
 
-Hamersley.law_inputs(::RelaxingElasticity) = (ε=InfinitesimalStrainTensor(),)
-Hamersley.law_outputs(::RelaxingElasticity) = (σ=CauchyStress(),)
+Hamersley.constitutive_law_inputs(::RelaxingElasticity) = (ε=InfinitesimalStrainTensor(),)
+Hamersley.constitutive_law_outputs(::RelaxingElasticity) = (σ=CauchyStress(),)
 Hamersley.is_affine(::RelaxingElasticity) = true
 
 function Hamersley.constitutive_update(law::RelaxingElasticity, inputs, state_n, step)
@@ -41,12 +41,12 @@ XXXX Linear elasticity that counts its evaluations in its state, and declares it
 affine (its
 slope does not depend on that state): a cached term whose law has state.
 """
-struct AffineCounting{L} <: Hamersley.AbstractLaw
+struct AffineCounting{L} <: Hamersley.AbstractConstitutiveLaw
     elastic::L
 end
 
-Hamersley.law_inputs(::AffineCounting) = (ε=InfinitesimalStrainTensor(),)
-Hamersley.law_outputs(::AffineCounting) = (σ=CauchyStress(),)
+Hamersley.constitutive_law_inputs(::AffineCounting) = (ε=InfinitesimalStrainTensor(),)
+Hamersley.constitutive_law_outputs(::AffineCounting) = (σ=CauchyStress(),)
 Hamersley.initial_state(::AffineCounting) = (evaluations=0,)
 Hamersley.is_affine(::AffineCounting) = true
 Hamersley.tangent_depends_on_step(::AffineCounting) = false
@@ -63,19 +63,20 @@ end
 XXXX Small-strain thermoelasticity, ``σ = C : ε - β T I``: a law of two fields, so that the
 momentum equation depends on the temperature. It is left nonlinear by default.
 """
-struct ThermalStress{L} <: Hamersley.AbstractLaw
+struct ThermalStress{L} <: Hamersley.AbstractConstitutiveLaw
     elastic::L
     β::Float64
 end
 
-Hamersley.law_inputs(::ThermalStress) = (ε=InfinitesimalStrainTensor(), T=Temperature())
-Hamersley.law_outputs(::ThermalStress) = (σ=CauchyStress(),)
+Hamersley.constitutive_law_inputs(::ThermalStress) =
+    (ε=InfinitesimalStrainTensor(), T=Temperature())
+Hamersley.constitutive_law_outputs(::ThermalStress) = (σ=CauchyStress(),)
 
 function Hamersley.constitutive_update(law::ThermalStress, inputs, state_n, step)
     elastic, tangents, _ = Hamersley.constitutive_update(law.elastic, inputs, nothing, step)
     I = one(inputs.ε)
     σ = elastic.σ - law.β * inputs.T * I
-    return (σ=σ,), (σ=(ε=tangents.σ.ε, T=-law.β * I),), nothing
+    return (σ=σ,), (σ=(ε=tangents.σ.ε, T=(-law.β * I)),), nothing
 end
 
 
@@ -85,12 +86,12 @@ end
 XXXX Fourier conduction, ``q = -k ∇T``, written so that the heat equation pairs ``∇δT`` with
 ``k ∇T``. Declared affine.
 """
-struct Conduction <: Hamersley.AbstractLaw
+struct Conduction <: Hamersley.AbstractConstitutiveLaw
     k::Float64
 end
 
-Hamersley.law_inputs(::Conduction) = (g=MaterialGradient(ScalarField()),)
-Hamersley.law_outputs(::Conduction) = (q=MaterialFlux(),)
+Hamersley.constitutive_law_inputs(::Conduction) = (g=MaterialGradient(ScalarField()),)
+Hamersley.constitutive_law_outputs(::Conduction) = (q=MaterialFlux(),)
 Hamersley.is_affine(::Conduction) = true
 Hamersley.tangent_depends_on_step(::Conduction) = false
 Hamersley.constitutive_update(law::Conduction, inputs, state_n, step) =
@@ -102,12 +103,13 @@ Hamersley.constitutive_update(law::Conduction, inputs, state_n, step) =
 
 XXXX The heat stored per unit reference volume, ``c \\dot T``. Declared affine.
 """
-struct HeatCapacity <: Hamersley.AbstractLaw
+struct HeatCapacity <: Hamersley.AbstractConstitutiveLaw
     c::Float64
 end
 
-Hamersley.law_inputs(::HeatCapacity) = (Ṫ=RateOf(Temperature()),)
-Hamersley.law_outputs(::HeatCapacity) = (h=ReferenceVolumeDensity(ScalarField()),)
+Hamersley.constitutive_law_inputs(::HeatCapacity) = (Ṫ=RateOf(Temperature()),)
+Hamersley.constitutive_law_outputs(::HeatCapacity) =
+    (h=ReferenceVolumeDensity(ScalarField()),)
 Hamersley.is_affine(::HeatCapacity) = true
 Hamersley.tangent_depends_on_step(::HeatCapacity) = false
 Hamersley.constitutive_update(law::HeatCapacity, inputs, state_n, step) =
@@ -172,6 +174,7 @@ function thermoelastic_problem(elastic; traction_on::Symbol=:right)
             NaturalBC(:u; on=traction_on, quantity=ReferenceTraction(), value=(1.0, 0.0)),
         ),
         kinematics=SmallStrain(),
+        reduction=PlaneStrain(),
         time_integration=(T=BackwardEuler(),),
     )
 end
@@ -182,7 +185,7 @@ end
     ε = InfinitesimalStrain(:u)
     elastic = IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0)
     stress = output(Constitutive(elastic, (ε=ε,)), :σ)
-    newmark = Newmark(beta = 1/4, gamma = 1/2)
+    newmark = Newmark(beta=1/4, gamma=1/2)
     inertia = Constitutive(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
     mass_term = Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume())
     modes = (

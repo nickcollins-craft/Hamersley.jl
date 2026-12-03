@@ -62,7 +62,7 @@ end
 XXXX Return the laws that the flux of `term` reads, directly or through other laws.
 """
 function term_laws(term::Term)
-    laws = AbstractLaw[]
+    laws = AbstractConstitutiveLaw[]
     for vertex in collect_vertices(term_flux(term))
         if vertex isa ConstitutiveOutput
             push_unique!(laws, constitutive_law(vertex))
@@ -411,14 +411,14 @@ function check_global_arrays(residual, tangent, mode::AbstractAssemblyMode, asse
         prototype = assembly.prototype
         fits =
             tangent isa SparseMatrixCSC &&
-            size(tangent) == size(prototype) &&
-            tangent.colptr == prototype.colptr &&
-            tangent.rowval == prototype.rowval
+                size(tangent) == size(prototype) &&
+                tangent.colptr == prototype.colptr &&
+                tangent.rowval == prototype.rowval
         if !fits
             throw(
                 ArgumentError(
                     "the tangent must have the sparsity pattern of the assembly, " *
-                    "please allocate it with allocate_tangent(assembly)",
+                        "please allocate it with allocate_tangent(assembly)",
                 ),
             )
         end

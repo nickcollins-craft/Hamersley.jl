@@ -39,6 +39,7 @@ function nonlocal_damage(; kernel=BellKernel(0.5))
             ReferenceVolume())),),
         boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
         kinematics=SmallStrain(),
+        reduction=PlaneStrain(),
     )
     return problem
 end

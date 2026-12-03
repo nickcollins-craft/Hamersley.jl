@@ -36,16 +36,25 @@ Hamersley.with_components(bc::TwoRegionTie, components) =
 
 
 """
-    with_conditions(base, conditions; kinematics = base.kinematics, strict = false)
+    with_conditions(base, conditions; kinematics = base.kinematics,
+                    reduction = base.reduction, strict = false)
 
-XXXX Return `base` with its boundary conditions replaced by `conditions`.
+XXXX Return `base` with its boundary conditions replaced by `conditions` (and, if given,
+its kinematic assumption and dimensional reduction).
 """
-function with_conditions(base, conditions; kinematics=base.kinematics, strict=false)
+function with_conditions(
+    base,
+    conditions;
+    kinematics=base.kinematics,
+    reduction=base.reduction,
+    strict=false,
+)
     problem = Problem(;
         fields=base.fields,
         equations=base.equations,
         boundary_conditions=conditions,
         kinematics=kinematics,
+        reduction=reduction,
         strict_boundaries=strict,
     )
     return problem
@@ -63,6 +72,7 @@ function with_schedule(base, schedule)
         equations=base.equations,
         schedule=schedule,
         kinematics=base.kinematics,
+        reduction=base.reduction,
     )
     return problem
 end
@@ -592,10 +602,11 @@ end
         @test any(contains("needs a 3D grid"),
             Hamersley.grid_issues(grid, with_conditions(elasticity, (edge,))))
         hexahedra = Ferrite.generate_grid(Ferrite.Hexahedron, (1, 1, 1))
-        edge_problem = with_conditions(elasticity, (edge,))
+        edge_problem = with_conditions(elasticity, (edge,); reduction=NoReduction())
         @test isempty(Hamersley.grid_issues(hexahedra, edge_problem))
         named_edge = EssentialBC(:u; on=EdgeSet(:crease), value=(0.0, 0.0))
+        named_problem = with_conditions(elasticity, (named_edge,); reduction=NoReduction())
         @test any(contains("no named edge sets"),
-            Hamersley.grid_issues(hexahedra, with_conditions(elasticity, (named_edge,))))
+            Hamersley.grid_issues(hexahedra, named_problem))
     end
 end

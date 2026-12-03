@@ -156,11 +156,12 @@ analysis. Which terms are integrated is decided per phase when the kernels are b
 [`group_kernels`](@ref)).
 """
 function integration_groups(problem::Problem, grid::Ferrite.AbstractGrid)
+    # The interpolations depend on the reduction, which must suit the grid.
+    check_grid_dimension(grid, problem)
     groups = IntegrationGroup[]
-    dimension = Ferrite.getspatialdim(grid)
     for subdomain in subdomains(grid)
         shape = subdomain_shape(subdomain)
-        interpolations = field_interpolations(problem, shape, dimension)
+        interpolations = field_interpolations(problem, shape)
         geometry = Ferrite.geometric_interpolation(subdomain.cell_type)
 
         # Each term joins the group of its rule, if it covers any of the subdomain.
@@ -205,15 +206,16 @@ end
 
 
 """
-    field_interpolations(problem, shape, dimension)
+    field_interpolations(problem, shape)
 
 XXXX Return a named tuple of the interpolation of every field of `problem` on cells of
-reference shape `shape` in a grid of spatial dimension `dimension`.
+reference shape `shape`, under the problem's dimensional reduction.
 """
-function field_interpolations(problem::Problem, shape::RefShape, dimension::Integer)
+function field_interpolations(problem::Problem, shape::RefShape)
     names = Tuple(field_names(problem))
+    reduction = dimensional_reduction(problem)
     interpolations = Tuple(
-        resolve_interpolation(field, shape, dimension) for field in problem.fields
+        resolve_interpolation(field, shape, reduction) for field in problem.fields
     )
     return NamedTuple{names}(interpolations)
 end

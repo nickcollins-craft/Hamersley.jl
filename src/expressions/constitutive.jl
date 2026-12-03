@@ -28,7 +28,7 @@ parameters that vary through the body and the initial values of its internal sta
 law's name, so it need only be given when two bindings of a problem use the same law
 (steel and aluminium as two `IsotropicLinearElasticity` bindings, say).
 
-`parameters` names some of the parameters the law declares ([`law_parameters`](@ref)) and
+`parameters` names some of the parameters the law declares ([`constitutive_law_parameters`](@ref)) and
 gives each a value prescribed in space: a [`SpatiallyVarying`](@ref) function of the
 reference position ``X``, or any other prescription (a [`Prescribed`](@ref) function of
 ``(X, t)`` for a parameter that also changes in time, a [`Tabulated`](@ref) history). At
@@ -73,7 +73,7 @@ steel = Constitutive(elastic_steel, (ε = ε,); name = :steel)
 aluminium = Constitutive(elastic_aluminium, (ε = ε,); name = :aluminium)
 ```
 """
-struct Constitutive{L<:AbstractLaw,I<:NamedTuple,P<:NamedTuple,S<:NamedTuple}
+struct Constitutive{L<:AbstractConstitutiveLaw,I<:NamedTuple,P<:NamedTuple,S<:NamedTuple}
     law::L
     inputs::I
     name::Symbol
@@ -83,7 +83,7 @@ end
 
 
 Constitutive(
-    law::AbstractLaw,
+    law::AbstractConstitutiveLaw,
     inputs::NamedTuple;
     name::Symbol=law_name(law),
     parameters::NamedTuple=NamedTuple(),
@@ -152,7 +152,7 @@ constitutive_law(vertex::ConstitutiveOutput) = vertex.constitutive.law
 
 function quantity(vertex::ConstitutiveOutput, ::Tuple)
     # The output's tag is whatever the law declares for it.
-    outputs = law_outputs(constitutive_law(vertex))
+    outputs = constitutive_law_outputs(constitutive_law(vertex))
     if haskey(outputs, vertex.name)
         return outputs[vertex.name]
     else
@@ -172,7 +172,7 @@ nothing (the formulation verification reports them separately).
 function dependency_inputs(vertex::ConstitutiveOutput)
     # An output the law does not have depends on nothing.
     law = constitutive_law(vertex)
-    if !haskey(law_outputs(law), vertex.name)
+    if !haskey(constitutive_law_outputs(law), vertex.name)
         return AbstractVertex[]
     end
 
@@ -224,7 +224,7 @@ XXXX Return a vector of messages describing every way in which the inputs bound 
 function binding_issues(constitutive::Constitutive, fields::Tuple)
     issues = String[]
     law = constitutive.law
-    expected = law_inputs(law)
+    expected = constitutive_law_inputs(law)
     bound = constitutive.inputs
 
     # Every declared slot must be bound, to a vertex carrying the expected tag.
@@ -270,7 +270,7 @@ reference position and time alone.
 function parameter_issues(constitutive::Constitutive)
     issues = String[]
     law = constitutive.law
-    declared = law_parameters(law)
+    declared = constitutive_law_parameters(law)
     for (name, value) in pairs(constitutive.parameters)
         # The parameter must be one the law lets vary.
         if !haskey(declared, name)

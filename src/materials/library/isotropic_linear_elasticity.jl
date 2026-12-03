@@ -1,79 +1,78 @@
 #=
-YYYY
-Isotropic linear elasticity under small strains.
-
-The simplest law in the library: an infinitesimal strain in, a Cauchy stress out, affine
-and with a symmetric (and constant) tangent. In two dimensions it is the plane-strain law,
-since the out-of-plane strain is zero.
+This file contains the isotropic linear elastic small strain model in the Cauchy continuum.
 =#
 
 
 @doc raw"""
-    IsotropicLinearElasticity(; first_lame_parameter, shear_modulus)
+    IsotropicLinearElasticity(; bulk_modulus, shear_modulus)
 
-XXXX Isotropic linear elasticity,
+Isotropic linear elasticity,
 
 ```math
-σ = λ \operatorname{tr}(ε) I + 2 μ ε,
+\Psi = \tfrac{1}{2}C_{ijkl}^{e}ε_{ij}^{e}ε_{kl}^{e}
+C_{ijkl}^{e} = (K - \tfrac{2}{3}G)\delta_{ij}\delta_{kl}+G(\delta_{ik}\delta_{jl}+\delta_{il}\delta_{jk})
+\sigma_{ij}=\tfrac{\partial\Psi}{\partialε_{ij}}=C_{ijkl}^{e}ε_{kl}^{e}
 ```
-
-which derives from the stored energy
-``Ψ = \tfrac{λ}{2} (\operatorname{tr} ε)^2 + μ \, ε : ε``.
-The law is affine in ``ε``, so a problem built only from it (under small strains) is
-linear.
+The constitutive law is affine in ``ε^{e}``, so a problem built using exclusively this law
+is linear.
 
 # Fields
-- `λ::T`: the first Lamé parameter (Pa).
-- `μ::T`: the shear modulus (Pa).
+- `K::T`: the bulk modulus.
+- `G::T`: the shear modulus.
 """
-struct IsotropicLinearElasticity{T<:Real} <: AbstractLaw
-    λ::T
-    μ::T
+struct IsotropicLinearElasticity{T<:Real} <: AbstractConstitutiveLaw
+    K::T
+    G::T
 end
 
 
-function IsotropicLinearElasticity(; first_lame_parameter::Real, shear_modulus::Real)
-    # We promote the two parameters to a common type so that the struct is concrete.
-    λ, μ = promote(first_lame_parameter, shear_modulus)
-    law = IsotropicLinearElasticity(λ, μ)
-    return law
+function IsotropicLinearElasticity(; bulk_modulus::Real, shear_modulus::Real)
+    # We first promote the two parameters to a common type so that the type-stability can be exploited.
+    K, G = promote(bulk_modulus, shear_modulus)
+    # Then we declare the constitutive law with the promoted type.
+    constitutive_law = IsotropicLinearElasticity(K, G)
+    return constitutive_law
 end
 
 
-law_inputs(::IsotropicLinearElasticity) = (ε = InfinitesimalStrainTensor(),)
-law_parameters(law::IsotropicLinearElasticity) =
-    (first_lame_parameter = law.λ, shear_modulus = law.μ)
-law_outputs(::IsotropicLinearElasticity) = (σ = CauchyStress(),)
+# Now we can declare the constitutive law inputs, parameters, and outputs.
+constitutive_law_inputs(::IsotropicLinearElasticity) = (ε=InfinitesimalStrainTensor(),)
+constitutive_law_parameters(constitutive_law::IsotropicLinearElasticity) =
+    (bulk_modulus=constitutive_law.K, shear_modulus=constitutive_law.G)
+constitutive_law_outputs(::IsotropicLinearElasticity) = (σ=CauchyStress(),)
+# We can also declare the other properties of the constitutive law to ensure that the solver can exploit them.
 is_affine(::IsotropicLinearElasticity) = true
 tangent_depends_on_step(::IsotropicLinearElasticity) = false
 tangent_is_symmetric(::IsotropicLinearElasticity) = true
 
 
 function constitutive_update(
-    law::IsotropicLinearElasticity,
+    constitutive_law::IsotropicLinearElasticity,
     inputs,
     state_n,
-    step::TimeStep,
+    step::TimeStep
 )
     ε = inputs.ε
-    C = elasticity_tensor(law, ε)
+    # UP TO HERE, THIS SEEMS INEFFICIENT
+    C = elasticity_tensor(constitutive_law, ε)
     σ = C ⊡ ε
     return ((σ=σ,), (σ=(ε=C,),), nothing)
 end
 
 
 """
-    elasticity_tensor(law, ε)
+    elasticity_tensor(constitutive_law, ε)
 
-XXXX Return the elasticity tensor ``C = λ I ⊗ I + 2 μ \\mathbb{I}^\\text{sym}`` of
-`law`, of the
-dimension and number type of the strain `ε`.
+Return the elasticity tensor ``C^e = (K - 2G/3)I⊗I + 2*G\\mathbb{I}^\\text{sym}`` of
+`constitutive_law`,.
 """
 function elasticity_tensor(
-    law::IsotropicLinearElasticity,
+    constitutive_law::IsotropicLinearElasticity,
     ::SymmetricTensor{2,dim,T},
 ) where {dim,T}
     I = one(SymmetricTensor{2,dim,T})
-    C = law.λ * (I ⊗ I) + 2 * law.μ * one(SymmetricTensor{4,dim,T})
+    C =
+        (constitutive_law.K - (2*constitutive_law.G/3))*(I⊗I) +
+            2*constitutive_law.G*one(SymmetricTensor{4,dim,T})
     return C
 end

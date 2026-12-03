@@ -4,8 +4,9 @@ Problems.
 
 A problem gathers the fields, the equations and the boundary conditions (as a schedule of
 phases, see `schedules.jl`), the time integrator of each field that is integrated in time,
-together with the one declaration that everything else depends on: the kinematic
-assumption. It also records an optional user claim that the
+together with the two declarations that everything else depends on: the kinematic
+assumption, and the dimensional reduction by which the mesh sits in three-dimensional space
+(see `core/reductions.jl`). It also records an optional user claim that the
 problem is linear, which the formulation verification checks once against the structure of
 the formulation.
 =#
@@ -13,8 +14,8 @@ the formulation.
 
 """
     Problem(; fields, equations = (), boundary_conditions = (), schedule = nothing,
-              kinematics, time_integration = (;), linear = nothing,
-              strict_boundaries = false, template = NoTemplate())
+              kinematics, reduction = NoReduction(), time_integration = (;),
+              linear = nothing, strict_boundaries = false, template = NoTemplate())
 
 XXXX A formulation, ready to be verified and (eventually) compiled against a mesh.
 
@@ -27,6 +28,12 @@ XXXX A formulation, ready to be verified and (eventually) compiled against a mes
   single phase that never ends; giving both is an error.
 - `kinematics::K`: the [`AbstractKinematicAssumption`](@ref), either `SmallStrain()` or
   `FiniteStrain(motion = :u)`.
+- `reduction::R`: the [`AbstractDimensionalReduction`](@ref) by which the mesh sits in
+  three-dimensional space: `NoReduction()` (the default, for a three-dimensional grid),
+  `PlaneStrain()`, `Axisymmetric()` or `UniaxialStrain()`. Every quantity a field operator
+  produces is lifted into three dimensions accordingly, so that laws are written in three
+  dimensions alone. A grid of fewer dimensions than three must be given a reduction; that
+  is checked when the problem meets the grid.
 - `time_integration::TI`: a named tuple mapping field names to their
   [`AbstractTimeIntegrator`](@ref)s, such as
   `(u = Newmark(beta = 1/4, gamma = 1/2), T = BackwardEuler())`. A field left out has no
@@ -47,6 +54,7 @@ struct Problem{
     Es<:Tuple,
     S<:Schedule,
     K<:AbstractKinematicAssumption,
+    R<:AbstractDimensionalReduction,
     T<:AbstractFormulationTemplate,
     TI<:NamedTuple,
 }
@@ -54,6 +62,7 @@ struct Problem{
     equations::Es
     schedule::S
     kinematics::K
+    reduction::R
     linear::Union{Bool,Nothing}
     strict_boundaries::Bool
     template::T
@@ -67,6 +76,7 @@ function Problem(;
     boundary_conditions::Union{Tuple,Nothing}=nothing,
     schedule::Union{Schedule,Nothing}=nothing,
     kinematics::Union{AbstractKinematicAssumption,Nothing}=nothing,
+    reduction::AbstractDimensionalReduction=NoReduction(),
     time_integration::NamedTuple=(;),
     linear::Union{Bool,Nothing}=nothing,
     strict_boundaries::Bool=false,
@@ -116,6 +126,7 @@ function Problem(;
         equations,
         resolved_schedule,
         kinematics,
+        reduction,
         linear,
         strict_boundaries,
         template,
@@ -129,6 +140,7 @@ problem_fields(problem::Problem) = problem.fields
 problem_equations(problem::Problem) = problem.equations
 problem_schedule(problem::Problem) = problem.schedule
 kinematic_assumption(problem::Problem) = problem.kinematics
+dimensional_reduction(problem::Problem) = problem.reduction
 time_integration(problem::Problem) = problem.time_integration
 
 

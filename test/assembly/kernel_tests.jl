@@ -17,12 +17,12 @@ XXXX Isotropic linear elasticity that also counts, in its state, how many times 
 evaluated since the start of the analysis: a law whose new state depends on its state at
 ``t_n``.
 """
-struct CountingElasticity{L} <: Hamersley.AbstractLaw
+struct CountingElasticity{L} <: Hamersley.AbstractConstitutiveLaw
     elastic::L
 end
 
-Hamersley.law_inputs(::CountingElasticity) = (ε=InfinitesimalStrainTensor(),)
-Hamersley.law_outputs(::CountingElasticity) = (σ=CauchyStress(),)
+Hamersley.constitutive_law_inputs(::CountingElasticity) = (ε=InfinitesimalStrainTensor(),)
+Hamersley.constitutive_law_outputs(::CountingElasticity) = (σ=CauchyStress(),)
 Hamersley.initial_state(::CountingElasticity) = (evaluations=0,)
 
 # The step is left untyped on purpose: a law's own method must not be ambiguous with the
@@ -38,12 +38,12 @@ end
 
 XXXX A law that reads another law's output: ``s = c σ``.
 """
-struct Scale <: Hamersley.AbstractLaw
+struct Scale <: Hamersley.AbstractConstitutiveLaw
     c::Float64
 end
 
-Hamersley.law_inputs(::Scale) = (σ=CauchyStress(),)
-Hamersley.law_outputs(::Scale) = (s=CauchyStress(),)
+Hamersley.constitutive_law_inputs(::Scale) = (σ=CauchyStress(),)
+Hamersley.constitutive_law_outputs(::Scale) = (s=CauchyStress(),)
 Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     ((s=law.c * inputs.σ,), (s=(σ=law.c,),), nothing)
 
@@ -111,7 +111,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     end
 
     @testset "Inertia under Newmark" begin
-        newmark = Newmark(beta = 1/4, gamma = 1/2)
+        newmark = Newmark(beta=1/4, gamma=1/2)
         inertia = Constitutive(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
         problem = elastic_problem(;
             test=ε,
@@ -256,6 +256,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
                 NaturalBC(:T; on=:right, quantity=ReferenceNormalFlux(), value=3.0),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         heat_setup = KernelSetup(heat, grid)
         heat_residual, _ = assemble_dense(heat_setup, Hamersley.ResidualOnly())
@@ -332,6 +333,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             fields=(u,),
             equations=(Equation(:momentum, :u, terms...),),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         both = KernelSetup(problem_of(everywhere, on_left), restricted_grid)
         @test length(both.kernels) == 2
@@ -353,12 +355,13 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         # The library laws declare the parameters that may vary, and a copy with some of
         # them replaced keeps the law's type (an integer is converted to the type held).
         neo_hookean = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
-        @test Hamersley.law_parameters(neo_hookean) ==
+        @test Hamersley.constitutive_law_parameters(neo_hookean) ==
             (shear_modulus=1.0, first_lame_parameter=2.0)
         stiffer = Hamersley.with_parameters(neo_hookean, (shear_modulus=3,))
         @test stiffer isa typeof(neo_hookean)
         @test (stiffer.μ, stiffer.λ) == (3.0, 2.0)
-        @test Hamersley.law_parameters(LinearInertia(density=3.0)) == (density=3.0,)
+        @test Hamersley.constitutive_law_parameters(LinearInertia(density=3.0)) ==
+            (density=3.0,)
 
         # A shear modulus μ(X) = 1 + X₁², integrated at three points per triangle, against
         # the same stiffness written directly with Ferrite, with C evaluated at each point.
@@ -383,6 +386,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
                 ),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         @test passed(verification(graded_problem))
         setup = KernelSetup(graded_problem, grid)
@@ -454,6 +458,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
                 ),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         jump_problem = elastic_problem(; test=ε, flux=output(jump, :σ))
         jump_setup = KernelSetup(jump_problem, split_grid)
@@ -520,7 +525,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         @test any(
             contains(
                 "has no parameter youngs_modulus that may vary, please choose from: " *
-                "first_lame_parameter, shear_modulus",
+                    "first_lame_parameter, shear_modulus",
             ),
             Hamersley.issue_messages(report),
         )
@@ -558,6 +563,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             fields=(Field(:u, VectorField(), Lagrange, 1),),
             equations=(Equation(:momentum, :u, terms...),),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         on(binding, region) =
             Term(Variation(ε), output(binding, :σ), ReferenceVolume(); on=region)

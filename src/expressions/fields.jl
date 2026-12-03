@@ -69,7 +69,8 @@ interpolation_order(spec::FamilySpec) = spec.order
 # ---------------------------------------------------------------------------------------- #
 
 """
-    Field(name, shape, family, order; represents = nothing, element_local = false)
+    Field(name, shape, family, order; represents = nothing, element_local = false,
+          axes = nothing)
 
 XXXX An unknown field of the problem.
 
@@ -83,19 +84,31 @@ XXXX An unknown field of the problem.
 - `element_local::Bool`: whether the field's degrees of freedom belong to single
   elements, so that they can be statically condensed. Condensation is not yet
   implemented, and the formulation verification reports such fields.
+- `axes::A`: for a vector field, the physical axes its components lie along, in order
+  (a strictly increasing tuple of axes between 1 and 3), or `nothing` for the axes along
+  which the mesh's coordinates lie (see [`mesh_axes`](@ref) and [`field_axes`](@ref)).
+  Its value is lifted into three dimensions with zeros on the other axes. A field's
+  components are numbered in this order wherever a boundary condition selects some of
+  them.
 
 # Examples
 ```julia
 u = Field(:u, VectorField(), Lagrange, 2)
 T = Field(:T, ScalarField(), Lagrange, 1; represents = Temperature())
+
+# In plane strain: a displacement that also moves out of the plane, and the micro-rotation
+# of a Cosserat continuum, which turns about the out-of-plane axis alone.
+u = Field(:u, VectorField(), Lagrange, 2; axes = (1, 2, 3))
+ω = Field(:ω, VectorField(), Lagrange, 1; axes = (3,))
 ```
 """
-struct Field{S<:AbstractFieldShape,I<:FamilySpec,Q}
+struct Field{S<:AbstractFieldShape,I<:FamilySpec,Q,A<:Union{Nothing,Tuple}}
     name::Symbol
     shape::S
     interpolation::I
     represents::Q
     element_local::Bool
+    axes::A
 end
 
 
@@ -106,9 +119,24 @@ function Field(
     order::Integer;
     represents::Union{AbstractQuantity,Nothing}=nothing,
     element_local::Bool=false,
+    axes::Union{Tuple,Nothing}=nothing,
 )
+    # Only the components of a vector field lie along axes; a scalar has none, and the
+    # interpolation of tensor fields is not yet implemented.
+    if axes !== nothing
+        if !(shape isa VectorField)
+            throw(
+                ArgumentError(
+                    "only a VectorField lies along axes, but field $name is a " *
+                        "$(nameof(typeof(shape)))",
+                ),
+            )
+        end
+        check_axes(axes)
+        axes = Tuple(Int(axis) for axis in axes)
+    end
     spec = FamilySpec(family, order)
-    field = Field(name, shape, spec, represents, element_local)
+    field = Field(name, shape, spec, represents, element_local, axes)
     return field
 end
 
@@ -116,6 +144,39 @@ end
 field_name(field::Field) = field.name
 field_shape(field::Field) = field.shape
 field_interpolation(field::Field) = field.interpolation
+
+
+"""
+    field_axes(field, reduction)
+
+XXXX Return the physical axes that the components of `field` lie along under
+`reduction`: those
+it declares, or else, for a vector field, the axes of the mesh's coordinates
+([`mesh_axes`](@ref)). A scalar field lies along no axis, and has the empty tuple.
+"""
+field_axes(field::Field, reduction::AbstractDimensionalReduction) =
+    field_axes(field.shape, field.axes, reduction)
+
+field_axes(::VectorField, axes::Tuple, ::AbstractDimensionalReduction) = axes
+field_axes(::VectorField, ::Nothing, reduction::AbstractDimensionalReduction) =
+    mesh_axes(reduction)
+field_axes(::AbstractFieldShape, ::Nothing, ::AbstractDimensionalReduction) = ()
+
+
+"""
+    component_count(field, reduction)
+
+XXXX Return the number of components of `field` under `reduction`: one for a scalar, and
+one per
+axis that a vector field lies along.
+"""
+function component_count(field::Field, reduction::AbstractDimensionalReduction)
+    if field.shape isa ScalarField
+        return 1
+    end
+    count = length(field_axes(field, reduction))
+    return count
+end
 
 
 """

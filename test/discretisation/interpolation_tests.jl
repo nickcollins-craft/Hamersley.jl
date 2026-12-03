@@ -32,11 +32,24 @@ grid checks.
         u = Field(:u, VectorField(), Lagrange, 2)
         T = Field(:T, ScalarField(), Lagrange, 1)
 
-        # Scalar families are vectorised for vector fields only.
-        @test Hamersley.resolve_interpolation(u, Ferrite.RefTriangle, 2) ==
+        # Scalar families are vectorised for vector fields only, with one component per
+        # axis the field lies along under the reduction.
+        @test Hamersley.resolve_interpolation(u, Ferrite.RefTriangle, PlaneStrain()) ==
             Lagrange{Ferrite.RefTriangle,2}()^2
-        @test Hamersley.resolve_interpolation(T, Ferrite.RefHexahedron, 3) ==
+        @test Hamersley.resolve_interpolation(T, Ferrite.RefHexahedron, NoReduction()) ==
             Lagrange{Ferrite.RefHexahedron,1}()
+        out_of_plane = Field(:u, VectorField(), Lagrange, 1; axes=(1, 2, 3))
+        @test Hamersley.resolve_interpolation(
+            out_of_plane,
+            Ferrite.RefTriangle,
+            PlaneStrain(),
+        ) == Lagrange{Ferrite.RefTriangle,1}()^3
+        rotation = Field(:ω, VectorField(), Lagrange, 1; axes=(3,))
+        @test Hamersley.resolve_interpolation(
+            rotation,
+            Ferrite.RefTriangle,
+            PlaneStrain(),
+        ) == Lagrange{Ferrite.RefTriangle,1}()^1
     end
 
     @testset "Grids" begin
@@ -53,6 +66,7 @@ grid checks.
                 NaturalBC(:u; on=:lateral, quantity=ReferenceTraction(), value=(0.0, 1.0)),
             ),
             kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
         )
         @test_throws ArgumentError Hamersley.validate_grid(grid, missing_set)
 

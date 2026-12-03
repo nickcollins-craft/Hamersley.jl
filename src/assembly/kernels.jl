@@ -187,7 +187,8 @@ The kernel of one class of cells (or facets) of an integration group: those on w
 same terms are active. It holds what does not change while assembling, concretely typed:
 the terms and the laws they read, lowered into typed nodes (see `evaluation.jl`), each
 field's local degrees of freedom, the fields' histories, where the group's points are
-stored, and the cells or facets of the class. It holds nothing that assembly writes to,
+stored, how each field's quantities are lifted into three dimensions, and the cells or
+facets of the class. It holds nothing that assembly writes to,
 except through the law states it points to, one slot per point; so any number of tasks may
 use it at once, each with its own [`ClassScratch`](@ref), on different cells.
 
@@ -210,6 +211,9 @@ one field and one order of derivative alone, and writes no state.
   [`BlockDiagonalTangent`](@ref)).
 - `stores::W`: `Val(true)` when the laws write their new state into the iterate.
 - `histories::H`: each field's [`FieldLevels`](@ref).
+- `lifts::F`: each field's [`FieldLift`](@ref), under the problem's dimensional reduction.
+- `reduction::Rd`: the problem's [`AbstractDimensionalReduction`](@ref), which scales the
+  measure of every point (see [`measure_factor`](@ref)) and lifts the normals of facets.
 - `reads_history::Bool`: whether some term reads a rate or a previous value.
 - `points::P`: where the group's points are stored ([`GroupPoints`](@ref)).
 - `entities::Vector{E}`: the cells (or facets) of the class.
@@ -227,6 +231,8 @@ struct ClassKernel{
     B<:AbstractBlockSelection,
     W<:Val,
     H<:NamedTuple,
+    F<:NamedTuple,
+    Rd<:AbstractDimensionalReduction,
     P,
     E,
     G,
@@ -240,6 +246,8 @@ struct ClassKernel{
     blocks::B
     stores::W
     histories::H
+    lifts::F
+    reduction::Rd
     reads_history::Bool
     points::P
     entities::Vector{E}
@@ -335,7 +343,6 @@ function group_kernels(
     role::KernelRole=ordinary_role(),
 )
     kernels = ClassKernel[]
-    dimension = Ferrite.getspatialdim(Ferrite.get_grid(dofhandler))
     for (group_index, group) in enumerate(state.groups)
         # Only the terms this role integrates need to be evaluable.
         integrated = member -> integrates(role, member)
@@ -359,7 +366,6 @@ function group_kernels(
                 dofhandler,
                 active,
                 entities,
-                dimension,
                 role,
             )
             push!(kernels, kernel)
@@ -405,7 +411,7 @@ end
 
 
 """
-    class_kernel(problem, state, group_index, dofhandler, active, entities, dimension, role)
+    class_kernel(problem, state, group_index, dofhandler, active, entities, role)
 
 XXXX Lower the terms `active` of the group `group_index` that `role` integrates into
 the kernel
@@ -418,14 +424,13 @@ function class_kernel(
     dofhandler::Ferrite.DofHandler,
     active::Vector{Int},
     entities::Vector,
-    dimension::Int,
     role::KernelRole,
 )
     group = state.groups[group_index]
     members = filter(member -> integrates(role, member), group.terms[active])
 
     # Each term's sides are lowered, the laws they read collected in order.
-    lowering = Lowering(problem, state, group_index, dimension)
+    lowering = Lowering(problem, state, group_index)
     compiled = [
         CompiledTerm{member.test_field}(
             lower(term_test(member.term).vertex, lowering),
@@ -463,6 +468,8 @@ function class_kernel(
         role.blocks,
         Val(role.stores),
         histories,
+        field_lifts(problem),
+        dimensional_reduction(problem),
         reads_history,
         state.points[group_index],
         entities,
@@ -569,20 +576,25 @@ function element_kernel!(
     # `reference` to every type with a `getnquadpoints` method, which JET then reports.
     reference = first(scratch.values)::Union{Ferrite.CellValues,Ferrite.FacetValues}
     for point in 1:Ferrite.getnquadpoints(reference)
+        X = Ferrite.spatial_coordinate(reference, point, scratch.coordinates)
         context = PointContext(
             scratch.values,
             point,
             scratch.coefficients,
             scratch.history,
+            kernel.lifts,
             kernel.laws,
             (),
             step,
             entity,
-            Ferrite.spatial_coordinate(reference, point, scratch.coordinates),
-            point_normal(reference, point, entity),
+            X,
+            lift_normal(kernel.reduction, point_normal(reference, point, entity)),
         )
         context = evaluate_laws(kernel.laws, context, kernel.stores)
-        dΩ = Ferrite.getdetJdV(reference, point)
+
+        # The mesh's measure, scaled to the physical volume (or area) it stands for: by
+        # 2πr for a body of revolution, and by a unit thickness or section otherwise.
+        dΩ = Ferrite.getdetJdV(reference, point)*measure_factor(kernel.reduction, X)
         integrate_terms!(scratch, mode, context, dΩ, kernel)
     end
     return scratch
