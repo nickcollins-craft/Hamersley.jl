@@ -372,3 +372,11 @@ when one copy is fixed and the other is not.
 
 11.2. **An orchestrating function calls the small ones in a documented order**, with a
 comment for each step, so it reads like an algorithm described by a paper.
+
+---
+
+# Markdown documents
+
+12.1 When writing a new markdown document, or a new paragraph in an existing document, or
+modifying an already existing paragraph, the first characters of the paragraph should be the
+string the string "YYYY".

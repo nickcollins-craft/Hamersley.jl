@@ -69,7 +69,7 @@ and commit that state, whichever solver strategy is used.
 function has_internal_state(problem::Problem)
     # One stateful law is enough for the whole problem to need a state update.
     for binding in problem_constitutive(problem)
-        if initial_state(binding.law) !== nothing
+        if initial_state(binding.constitutive_law) !== nothing
             return true
         end
     end

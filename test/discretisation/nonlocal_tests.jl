@@ -15,8 +15,8 @@ value drives the damage of the stress law.
 function nonlocal_damage(; kernel=BellKernel(0.5))
     u = Field(:u, VectorField(), Lagrange, 1)
     ε = InfinitesimalStrain(:u)
-    equivalent = Constitutive(
-        PlaceholderLaw(
+    equivalent = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :equivalent_strain;
             inputs=(ε=InfinitesimalStrainTensor(),),
             outputs=(e=EquivalentStrain(),),
@@ -24,8 +24,8 @@ function nonlocal_damage(; kernel=BellKernel(0.5))
         (ε=ε,),
     )
     ẽ = NonlocalAverage(output(equivalent, :e); kernel=kernel)
-    damage = Constitutive(
-        PlaceholderLaw(
+    damage = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :damage;
             inputs=(ε=InfinitesimalStrainTensor(), ẽ=EquivalentStrain()),
             outputs=(σ=CauchyStress(),),
@@ -35,8 +35,14 @@ function nonlocal_damage(; kernel=BellKernel(0.5))
     )
     problem = Problem(;
         fields=(u,),
-        equations=(Equation(:momentum, :u, Term(Variation(ε), output(damage, :σ),
-            ReferenceVolume())),),
+        equations=(
+            Equation(
+                :momentum,
+                :u,
+                Term(Variation(ε), output(damage, :σ),
+                    ReferenceVolume())
+            ),
+        ),
         boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
         kinematics=SmallStrain(),
         reduction=PlaneStrain(),
@@ -92,38 +98,56 @@ end
         u = Field(:u, VectorField(), Lagrange, 1)
         averaged_strain =
             NonlocalAverage(InfinitesimalStrain(:u); kernel=BellKernel(0.5))
-        elasticity = Constitutive(
-            IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        elasticity = ConstitutiveClosure(
+            IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=InfinitesimalStrain(:u),),
         )
         varied = Problem(;
             fields=(u,),
-            equations=(Equation(:momentum, :u, Term(Variation(averaged_strain),
-                output(elasticity, :σ), ReferenceVolume())),),
+            equations=(
+                Equation(
+                    :momentum,
+                    :u,
+                    Term(Variation(averaged_strain),
+                        output(elasticity, :σ), ReferenceVolume())
+                ),
+            ),
             kinematics=SmallStrain(),
         )
         @test has_issue(verification(varied), "varies a nonlocal average")
-        nested = Constitutive(
-            IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        nested = ConstitutiveClosure(
+            IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=NonlocalAverage(averaged_strain; kernel=BellKernel(0.5)),),
         )
         twice = Problem(;
             fields=(u,),
-            equations=(Equation(:momentum, :u, Term(Variation(InfinitesimalStrain(:u)),
-                output(nested, :σ), ReferenceVolume())),),
+            equations=(
+                Equation(
+                    :momentum,
+                    :u,
+                    Term(Variation(InfinitesimalStrain(:u)),
+                        output(nested, :σ), ReferenceVolume())
+                ),
+            ),
             kinematics=SmallStrain(),
         )
         @test has_issue(verification(twice), "nested averages")
 
         # An average of an affine input is affine: Eringen's integral elasticity is linear.
-        eringen = Constitutive(
-            IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        eringen = ConstitutiveClosure(
+            IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=averaged_strain,),
         )
         integral_elasticity = Problem(;
             fields=(u,),
-            equations=(Equation(:momentum, :u, Term(Variation(InfinitesimalStrain(:u)),
-                output(eringen, :σ), ReferenceVolume())),),
+            equations=(
+                Equation(
+                    :momentum,
+                    :u,
+                    Term(Variation(InfinitesimalStrain(:u)),
+                        output(eringen, :σ), ReferenceVolume())
+                ),
+            ),
             kinematics=SmallStrain(),
         )
         @test passed(verification(integral_elasticity))
@@ -202,25 +226,34 @@ end
     @test !Hamersley.is_affine(problem)
     @test Hamersley.default_strategy(problem) isa NewtonStrategy
     @test length(Hamersley.evaluation_passes(problem)) == 3
-    @test Hamersley.law_state(PlaceholderLaw(:none; inputs=(;), outputs=(;))) == (;)
+    @test Hamersley.constitutive_law_state(
+        PlaceholderConstitutiveLaw(:none; inputs=(;), outputs=(;))
+    ) ==
+        (;)
 
     # Each way of naming the state wrongly is reported.
     @test has_issue(
-        verification(nonlocal_plasticity(;
-            state=StateOf(:elsewhere, :κ; quantity=EquivalentStrain()),
-        )),
+        verification(
+            nonlocal_plasticity(;
+                state=StateOf(:elsewhere, :κ; quantity=EquivalentStrain()),
+            )
+        ),
         "names a binding that the problem does not use",
     )
     @test has_issue(
-        verification(nonlocal_plasticity(;
-            state=StateOf(:plasticity, :α; quantity=EquivalentStrain()),
-        )),
+        verification(
+            nonlocal_plasticity(;
+                state=StateOf(:plasticity, :α; quantity=EquivalentStrain()),
+            )
+        ),
         "please choose from: κ",
     )
     @test has_issue(
-        verification(nonlocal_plasticity(;
-            state=StateOf(:plasticity, :κ; quantity=InfinitesimalStrainTensor()),
-        )),
+        verification(
+            nonlocal_plasticity(;
+                state=StateOf(:plasticity, :κ; quantity=InfinitesimalStrainTensor()),
+            )
+        ),
         "but law plasticity declares EquivalentStrain()",
     )
     @test has_issue(
@@ -238,18 +271,20 @@ end
     function two_region_plasticity(; names=nothing)
         ε = InfinitesimalStrain(:u)
         region_term(region, name) = begin
-            law = PlaceholderLaw(
+            law = PlaceholderConstitutiveLaw(
                 :plasticity;
                 inputs=(ε=InfinitesimalStrainTensor(), κ̃=EquivalentStrain()),
                 outputs=(σ=CauchyStress(),),
                 initial_state=(κ=region === :clay ? 0.0 : 0.1,),
                 state_quantities=(κ=EquivalentStrain(),),
             )
-            state = StateOf(something(name, :plasticity), :κ; quantity=EquivalentStrain())
+            state =
+                StateOf(something(name, :plasticity), :κ; quantity=EquivalentStrain())
             averaged = NonlocalAverage(state; kernel=BellKernel(0.5))
-            binding = name === nothing ?
-                Constitutive(law, (ε=ε, κ̃=averaged)) :
-                Constitutive(law, (ε=ε, κ̃=averaged); name=name)
+            binding =
+                name === nothing ?
+                ConstitutiveClosure(law, (ε=ε, κ̃=averaged)) :
+                ConstitutiveClosure(law, (ε=ε, κ̃=averaged); name=name)
             Term(Variation(ε), output(binding, :σ), ReferenceVolume(); on=region)
         end
         clay, sand = names === nothing ? (nothing, nothing) : names
@@ -292,8 +327,8 @@ end
     u = Field(:u, VectorField(), Lagrange, 2)
     κ̃ = Field(:κ̃, ScalarField(), Lagrange, 1)
     ε = InfinitesimalStrain(:u)
-    plasticity = Constitutive(
-        PlaceholderLaw(
+    plasticity = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :gradient_plasticity;
             inputs=(ε=InfinitesimalStrainTensor(), κ̃=FieldValue(ScalarField())),
             outputs=(σ=CauchyStress(), κ=ReferenceVolumeDensity(ScalarField())),
@@ -301,8 +336,8 @@ end
         ),
         (ε=ε, κ̃=Value(:κ̃)),
     )
-    diffusion = Constitutive(
-        PlaceholderLaw(
+    diffusion = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :internal_length;
             inputs=(g=MaterialGradient(ScalarField()),),
             outputs=(q=MaterialFlux(),),
@@ -313,8 +348,12 @@ end
     problem = Problem(;
         fields=(u, κ̃),
         equations=(
-            Equation(:momentum, :u, Term(Variation(ε), output(plasticity, :σ),
-                ReferenceVolume())),
+            Equation(
+                :momentum,
+                :u,
+                Term(Variation(ε), output(plasticity, :σ),
+                    ReferenceVolume())
+            ),
             Equation(
                 :nonlocal,
                 :κ̃,

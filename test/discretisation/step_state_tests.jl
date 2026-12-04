@@ -36,9 +36,9 @@ commit, roll back).
         @test Hamersley.point_slot(points, 2, 1) == 4
         @test length(state.bindings) == 1
         key = (1, 1)
-        @test length(state.history.law_states[key]) == 3 * ncells
-        @test first(state.history.law_states[key]).n == 0.3
-        @test isempty(state.lagged.law_states)
+        @test length(state.history.constitutive_law_states[key]) == 3 * ncells
+        @test first(state.history.constitutive_law_states[key]).n == 0.3
+        @test isempty(state.lagged.constitutive_law_states)
 
         # Newmark keeps the displacement, velocity and acceleration of every node.
         @test Hamersley.start_time(state) == 0.0
@@ -51,12 +51,12 @@ commit, roll back).
 
         # The history cannot be written through its views.
         @test_throws ArgumentError Hamersley.history_level(state, :u, 0)[1] = 1.0
-        @test_throws ArgumentError Hamersley.history_law_state(state, key)[1] =
+        @test_throws ArgumentError Hamersley.history_constitutive_law_state(state, key)[1] =
             (ε_p=zeros(6), n=0.5)
 
         # Data stored at points that a stateless problem does not have is not allocated.
         elastic = Hamersley.StepState(small_strain_elasticity(), grid)
-        @test isempty(elastic.history.law_states)
+        @test isempty(elastic.history.constitutive_law_states)
 
         # Facets are stored in the order of their cell and local index.
         facets = elastic.points[2].entities
@@ -88,52 +88,53 @@ commit, roll back).
         @test all(state.iterate.solution .≈ 1.0 + 0.5 * 2.0)
 
         # Writing the iterate's law state leaves the history alone.
-        Hamersley.iterate_law_state(state, key)[1] = (ε_p=ones(6), n=0.25)
-        @test first(Hamersley.history_law_state(state, key)).n == 0.3
+        Hamersley.iterate_constitutive_law_state(state, key)[1] = (ε_p=ones(6), n=0.25)
+        @test first(Hamersley.history_constitutive_law_state(state, key)).n == 0.3
 
         # A failed step returns to t_n.
         Hamersley.rollback!(state)
         @test all(state.iterate.solution .== 1.0)
-        @test first(Hamersley.iterate_law_state(state, key)).n == 0.3
+        @test first(Hamersley.iterate_constitutive_law_state(state, key)).n == 0.3
 
         # A converged step becomes the new history, with Newmark's rates.
         Hamersley.begin_step!(state, step)
         state.iterate.solution .= 2.0
-        Hamersley.iterate_law_state(state, key)[1] = (ε_p=ones(6), n=0.25)
+        Hamersley.iterate_constitutive_law_state(state, key)[1] = (ε_p=ones(6), n=0.25)
         Hamersley.commit!(state, step)
         @test Hamersley.start_time(state) == 1.5
-        newmark = Newmark(beta = 1/4, gamma = 1/2)
+        newmark = Newmark(beta=1/4, gamma=1/2)
         expected_acceleration = (2.0 - 1.0 - 0.5 * 2.0) / (newmark.β * 0.5^2)
         @test all(Hamersley.history_level(state, :u, 0) .== 2.0)
         @test all(Hamersley.history_level(state, :u, 2) .≈ expected_acceleration)
         @test all(
             Hamersley.history_level(state, :u, 1) .≈
-            2.0 + 0.5 * newmark.γ * expected_acceleration,
+                2.0 + 0.5 * newmark.γ * expected_acceleration,
         )
-        @test first(Hamersley.history_law_state(state, key)).n == 0.25
-        @test first(Hamersley.history_law_state(state, key)).ε_p !==
-            first(Hamersley.iterate_law_state(state, key)).ε_p
+        @test first(Hamersley.history_constitutive_law_state(state, key)).n == 0.25
+        @test first(Hamersley.history_constitutive_law_state(state, key)).ε_p !==
+            first(Hamersley.iterate_constitutive_law_state(state, key)).ε_p
     end
 
     @testset "Lagged state" begin
         # Integral nonlocal plasticity reads its own state as it stood when the iteration
         # began.
         state = Hamersley.StepState(nonlocal_plasticity(), grid)
-        key = only(keys(state.lagged.law_states))
+        key = only(keys(state.lagged.constitutive_law_states))
         step = TimeStep(t_n=0.0, dt=1.0)
         Hamersley.begin_step!(state, step)
 
         # Within an iteration, the lagged snapshot does not follow the iterate...
-        Hamersley.iterate_law_state(state, key)[1] = (κ=0.1,)
-        @test first(Hamersley.lagged_law_state(state, key)).κ == 0.0
+        Hamersley.iterate_constitutive_law_state(state, key)[1] = (κ=0.1,)
+        @test first(Hamersley.lagged_constitutive_law_state(state, key)).κ == 0.0
 
         # ... and the next iteration reads what the last one left.
         Hamersley.begin_iteration!(state)
-        @test first(Hamersley.lagged_law_state(state, key)).κ == 0.1
-        @test_throws ArgumentError Hamersley.lagged_law_state(state, key)[1] = (κ=0.2,)
+        @test first(Hamersley.lagged_constitutive_law_state(state, key)).κ == 0.1
+        @test_throws ArgumentError Hamersley.lagged_constitutive_law_state(state, key)[1] =
+            (κ=0.2,)
 
         # Rolling back returns the snapshot to t_n as well.
         Hamersley.rollback!(state)
-        @test first(Hamersley.lagged_law_state(state, key)).κ == 0.0
+        @test first(Hamersley.lagged_constitutive_law_state(state, key)).κ == 0.0
     end
 end

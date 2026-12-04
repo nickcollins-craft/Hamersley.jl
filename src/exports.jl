@@ -43,7 +43,7 @@ export FacetSet, EdgeSet, VertexSet, Normal, Tangential
 export Constant, Prescribed, SpatiallyVarying, Tabulated, Robin
 
 # Constitutive laws.
-export PlaceholderLaw, IsotropicLinearElasticity, NeoHookean, LinearInertia
+export PlaceholderConstitutiveLaw, IsotropicLinearElasticity, NeoHookean, LinearInertia
 
 # Fields and the graph. `Lagrange` is Ferrite's own family, re-exported for convenience.
 export Field, Lagrange
@@ -52,7 +52,7 @@ export DeformationGradient, GreenLagrangeStrain, InfinitesimalStrain, VolumeRati
 export KinematicMap
 export NonlocalAverage, BellKernel, GaussianKernel, Renormalised, Truncated, StateOf
 export PullBack, PushForward
-export Constitutive, output
+export ConstitutiveClosure, output
 
 # Formulation.
 export Term, Equation, split_by_test_field, EssentialBC, NaturalBC, Problem

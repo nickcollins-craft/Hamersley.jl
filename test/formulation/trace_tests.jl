@@ -12,8 +12,8 @@ infer their trace, of strict boundary checking, and of the report given by `expl
 
         # A second-gradient term leaves the value, the normal gradient and edge values.
         u = Field(:u, VectorField(), Lagrange, 2)
-        hyperstress = Constitutive(
-            PlaceholderLaw(
+        hyperstress = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :second_gradient;
                 inputs=(G=MaterialSecondGradient(),),
                 outputs=(T=HyperStress(),),

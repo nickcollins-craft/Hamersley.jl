@@ -30,7 +30,7 @@ function reduced_elasticity(
     G=1.0,
 )
     ε = InfinitesimalStrain(:u)
-    elasticity = Constitutive(
+    elasticity = ConstitutiveClosure(
         IsotropicLinearElasticity(bulk_modulus=K, shear_modulus=G),
         (ε=ε,),
     )

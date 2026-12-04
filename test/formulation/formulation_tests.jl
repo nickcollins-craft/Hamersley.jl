@@ -17,7 +17,7 @@ the mistakes it must catch.
         @test passed(verification(small_strain_elasticity()))
 
         # Finite-strain neo-Hookean, ∫ P : δF dv_0.
-        neo_hookean = Constitutive(
+        neo_hookean = ConstitutiveClosure(
             NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0),
             (F=F,),
         )
@@ -40,8 +40,8 @@ the mistakes it must catch.
 
         # Finite strains with S and δE, ∫ S : δE dv_0.
         E = GreenLagrangeStrain(:u)
-        saint_venant = Constitutive(
-            PlaceholderLaw(
+        saint_venant = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :saint_venant_kirchhoff;
                 inputs=(E=GreenLagrangeStrainTensor(),),
                 outputs=(S=SecondPiolaStress(),),
@@ -70,8 +70,8 @@ the mistakes it must catch.
     end
 
     @testset "Cauchy stress over the reference volume" begin
-        cauchy_law = Constitutive(
-            PlaceholderLaw(
+        cauchy_law = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :spatial;
                 inputs=(F=DeformationGradientTensor(),),
                 outputs=(σ=CauchyStress(),),
@@ -102,8 +102,8 @@ the mistakes it must catch.
     @testset "Test sides" begin
         # A term whose variation acts on a different field than the equation's.
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
-        source = Constitutive(
-            PlaceholderLaw(
+        source = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :source;
                 inputs=(T=Temperature(),),
                 outputs=(r=ReferenceVolumeDensity(ScalarField()),),
@@ -142,7 +142,7 @@ the mistakes it must catch.
     end
 
     @testset "Unknown outputs" begin
-        neo_hookean = Constitutive(
+        neo_hookean = ConstitutiveClosure(
             NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0),
             (F=F,),
         )
@@ -168,8 +168,8 @@ the mistakes it must catch.
         # A law whose stress output is declared to depend on no input leaves the momentum
         # equation without any unknown, so its rows of the tangent would be empty.
         function momentum_with(dependencies)
-            mechanics = Constitutive(
-                PlaceholderLaw(
+            mechanics = ConstitutiveClosure(
+                PlaceholderConstitutiveLaw(
                     :hyperelastic;
                     inputs=(F=DeformationGradientTensor(),),
                     outputs=(P=FirstPiolaStress(),),
@@ -210,7 +210,7 @@ the mistakes it must catch.
 
         # An unknown output is reported once, by rule 6, and not again as a missing
         # dependence.
-        neo_hookean = Constitutive(
+        neo_hookean = ConstitutiveClosure(
             NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0),
             (F=F,),
         )

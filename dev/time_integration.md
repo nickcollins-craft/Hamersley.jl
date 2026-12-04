@@ -102,7 +102,7 @@ order). Where the history lives depends on the vertex:
     a `PointHistory`, stored at the quadrature points.
 
 `explain(problem)` lists the result. This closes the second gap above.
-- **`StateOf(law, variable)`** is a lagged value refreshed every iteration. The runtime
+- **`StateOf(closure, variable)`** is a lagged value refreshed every iteration. The runtime
 copies the state into the lagged store when an iteration starts, so that the first pass
 reads a snapshot instead of depending on running before the third pass writes.
 
@@ -123,7 +123,7 @@ initial value: zero solution and rates, and every law at its initial state.
 struct StepState
     groups::Vector{IntegrationGroup}  # where point data lives
     points::Vector{GroupPoints}       # each group's cells (or facets) and points
-    bindings::Vector{Constitutive}    # the laws with state
+    bindings::Vector{ConstitutiveClosure}    # the laws with state
     state_points::Dict{StateKey,GroupPoints}  # where each law's state is stored
     history::StepHistory              # read-only during the step
     iterate::StepIterate              # replaced by Newton, discarded on a cut-back
@@ -221,7 +221,7 @@ is a loading parameter. The fallback method leaves the step untyped, so that a l
 method is never ambiguous with it whether it types the step or not; a law written only for a
 bare `Δt` is reported as not implemented for a `TimeStep`.
 
-`TimeStep` lives in `time/`, which now comes before `materials/` in the layers, since the
+`TimeStep` lives in `time/`, which now comes before `constitutive/` in the layers, since the
 law interface names it. `solve_step!` takes a `TimeStep` too.
 
 A law still integrates its own internal variables, usually by backward Euler in a return

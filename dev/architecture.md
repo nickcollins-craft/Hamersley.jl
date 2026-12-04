@@ -15,8 +15,8 @@ The source is organised in layers, each of which only uses the ones above it.
 | ----------------- | ------------------------------------------------------------------------- |
 | `core/`           | Configurations, kinematic assumptions, quantity tags, traces              |
 | `time/`           | Time steps, and the time integrators that problems assign to their fields |
-| `materials/`      | The constitutive law interface and the material library                   |
-| `expressions/`    | Fields, operators, kinematics, transforms and constitutive laws           |
+| `constitutive/`   | The constitutive law interface and the material library                   |
+| `expressions/`    | Fields, operators, kinematics, transforms and constitutive closures       |
 | `formulation/`    | Weak terms, equations, boundary conditions, problems and verification     |
 | `discretisation/` | Interpolations, grids, dofs, quadrature                                   |
 | `state/`          | Step state: history, iterate and lagged values per group                  |
@@ -75,25 +75,23 @@ problem is not zero, even though the out-of-plane total strain is).
 
 Lifting is the reason this is done at the field operators, rather than in a law or a
 kinematic map. The lift is linear, so the variation of a lifted quantity is the lift of the
-variation: the test side and the linearisation come out of the same functions as the
-values, and a stress paired with a lifted variation does no work through the components the
-mesh does not carry (`σ₃₃` is computed, can be output, and works against `δε₃₃ = 0`). The
-loads of natural conditions and the normals of facets are lifted the same way, so that they
-pair with the lifted test functions.
+variation: the test side and the linearisation come out of the same functions as the values,
+and a stress paired with a lifted variation does no work through the components the mesh
+does not carry (`σ₃₃` is computed, can be output, and works against `δε₃₃ = 0`). The loads
+of natural conditions and the normals of facets are lifted the same way, so that they pair
+with the lifted test functions.
 
 By default a vector field lies along the mesh's axes. A field may say otherwise with
 `axes = …`, which is how a plane mesh carries an out-of-plane displacement
-(`axes = (1, 2, 3)`), the micro-rotation of a plane Cosserat continuum
-(`axes = (3,)`), or the swirl of a body of revolution in torsion (`axes = (1, 2, 3)`
-under `Axisymmetric()`, whose second axis is the hoop direction). The field's components
-are numbered in the order of its axes, which is the numbering boundary conditions select
-from.
+(`axes = (1, 2, 3)`), the micro-rotation of a plane Cosserat continuum (`axes = (3,)`), or
+the swirl of a body of revolution in torsion (`axes = (1, 2, 3)` under `Axisymmetric()`,
+whose second axis is the hoop direction). The field's components are numbered in the order
+of its axes, which is the numbering boundary conditions select from.
 
 Integrals are per unit thickness in plane strain and per unit section in uniaxial strain;
 under axisymmetry they are over the whole body of revolution (`dV = 2π r dr dz`), so a
 prescribed traction acts all the way round. The automatic quadrature adds a degree for the
-radius, and gives the hoop terms the degree of the field's value (they are not
-polynomials).
+radius, and gives the hoop terms the degree of the field's value (they are not polynomials).
 
 Plane stress is not a reduction in this sense: its out-of-plane strain is unknown, and is
 fixed by the material through `σ₃₃ = 0`, so it would be a law (a wrapper around a
@@ -151,15 +149,15 @@ only the laws its own terms read, so a law is never evaluated where it does not 
 internal state is stored only at the points of the cells its own terms cover, with a layout
 of its own (`StepState.state_points`), and the kernel finds a law's slot by the point's
 cell. Two bindings of the same law (steel and aluminium, both linear elastic) are told apart
-by name, `Constitutive(…; name = :steel)`, which is how messages and a lagged `StateOf`
-refer to them. Against the grid, a cell that no volume term of an equation covers is an
+by name, `ConstitutiveClosure(…; name = :steel)`, which is how messages and a lagged
+`StateOf` refer to them. Against the grid, a cell that no volume term of an equation covers is an
 error (its rows would be empty), and materials given on overlapping cell sets are a warning,
 since a composite is written the same way.
 
 A material parameter that varies continuously (a graded modulus, a density that increases
 with depth) is given on the binding, not in the law:
-`Constitutive(law, inputs; parameters = (shear_modulus = SpatiallyVarying(X -> …),))`. A law
-declares which of its parameters may vary (`constitutive_law_parameters`), under ASCII
+`ConstitutiveClosure(law, inputs; parameters = (shear_modulus = SpatiallyVarying(X -> …),))`.
+A law declares which of its parameters may vary (`constitutive_law_parameters`), under ASCII
 names, and holds plain values, so its update still reads like the paper. At each point the
 kernel evaluates the prescriptions at the reference position, at the end of the step, and
 calls `constitutive_update` with a copy of the law holding those values (`with_parameters`),
@@ -171,8 +169,8 @@ as `SpatiallyVarying` is. The automatic quadrature counts a parameter given as a
 position as degree 1, added to the degree of the law's inputs.
 
 The initial state of a law varies through the body the same way:
-`Constitutive(law, inputs; initial_state = (κ = SpatiallyVarying(X -> …),))` names some of
-the variables of the law's own `initial_state`, and each is evaluated at the reference
+`ConstitutiveClosure(law, inputs; initial_state = (κ = SpatiallyVarying(X -> …),))` names
+some of the variables of the law's own `initial_state`, and each is evaluated at the reference
 position of every point when the `StepState` is built, converted to the type of the law's
 own value so that every point holds the same type. The variables not named keep the law's
 values.
@@ -339,8 +337,8 @@ the global Newton iteration itself).
      stays local; the field breaks the cycle, and Newton's method solves the coupling with a
      consistent tangent. This needs nothing new.
    - **as an integral model with lagged state**: the law declares the state variable that
-     may be averaged (`law_state`), and its binding reads
-     `NonlocalAverage(StateOf(:law, :κ; quantity = ...); kernel)`, the average of that
+     may be averaged (`constitutive_law_state`), and its binding reads
+     `NonlocalAverage(StateOf(:closure, :κ; quantity = ...); kernel)`, the average of that
      variable as it stood at the previous iteration. The lag keeps the graph acyclic within
      an iteration, so every check runs as before. The coupling is iterated together with the
      global Newton iteration, and a step converges only when the averaged state has also

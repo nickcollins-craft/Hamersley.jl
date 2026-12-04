@@ -148,9 +148,9 @@ function thermoelastic_problem(elastic; traction_on::Symbol=:right)
     u = Field(:u, VectorField(), Lagrange, 1)
     T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
     ε = InfinitesimalStrain(:u)
-    stress = Constitutive(ThermalStress(elastic, 0.7), (ε=ε, T=Value(:T)))
-    conduction = Constitutive(Conduction(2.0), (g=ReferenceGradient(:T),))
-    capacity = Constitutive(HeatCapacity(5.0), (Ṫ=Rate(Value(:T); order=1),))
+    stress = ConstitutiveClosure(ThermalStress(elastic, 0.7), (ε=ε, T=Value(:T)))
+    conduction = ConstitutiveClosure(Conduction(2.0), (g=ReferenceGradient(:T),))
+    capacity = ConstitutiveClosure(HeatCapacity(5.0), (Ṫ=Rate(Value(:T); order=1),))
     return Problem(;
         fields=(u, T),
         equations=(
@@ -183,10 +183,10 @@ end
 @testset "Global assembly" begin
     grid = Ferrite.generate_grid(Ferrite.Triangle, (3, 3))
     ε = InfinitesimalStrain(:u)
-    elastic = IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0)
-    stress = output(Constitutive(elastic, (ε=ε,)), :σ)
+    elastic = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0)
+    stress = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
     newmark = Newmark(beta=1/4, gamma=1/2)
-    inertia = Constitutive(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
+    inertia = ConstitutiveClosure(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
     mass_term = Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume())
     modes = (
         Hamersley.ResidualOnly(),
@@ -266,7 +266,7 @@ end
         @test all(piece -> piece.step_length == 0.1, assembly.pieces)
 
         # A law whose slope depends on the step has its piece rebuilt when it changes.
-        relaxing = output(Constitutive(RelaxingElasticity(elastic), (ε=ε,)), :σ)
+        relaxing = output(ConstitutiveClosure(RelaxingElasticity(elastic), (ε=ε,)), :σ)
         relaxing_problem = elastic_problem(; test=ε, flux=relaxing)
         relaxing_setup = KernelSetup(relaxing_problem, grid)
         relaxing_assembly = Hamersley.GlobalAssembly(
@@ -305,7 +305,7 @@ end
         material = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
         finite = elastic_problem(;
             test=F,
-            flux=output(Constitutive(material, (F=F,)), :P),
+            flux=output(ConstitutiveClosure(material, (F=F,)), :P),
             extra_terms=(mass_term,),
             kinematics=FiniteStrain(motion=:u),
             time_integration=(u=newmark,),
@@ -330,12 +330,12 @@ end
         # A modulus that varies in space alone keeps the stiffness cached; one that may
         # change in time puts it in the variable part. Either way the arrays are those of
         # the element kernels.
-        spatial = Constitutive(
+        spatial = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(shear_modulus=SpatiallyVarying(X -> 1.0 + 0.5 * X[1]),),
         )
-        ageing = Constitutive(
+        ageing = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(shear_modulus=Prescribed((X, t) -> 1.0 + t * X[2]^2),),
@@ -355,10 +355,10 @@ end
     end
 
     @testset "Building a piece leaves the state alone" begin
-        counting = output(Constitutive(AffineCounting(elastic), (ε=ε,)), :σ)
+        counting = output(ConstitutiveClosure(AffineCounting(elastic), (ε=ε,)), :σ)
         problem = elastic_problem(; test=ε, flux=counting)
         setup = KernelSetup(problem, grid)
-        key = only(keys(setup.state.history.law_states))
+        key = only(keys(setup.state.history.constitutive_law_states))
         assembly = Hamersley.GlobalAssembly(problem, setup.state, setup.dofhandler)
         residual = Hamersley.allocate_residual(assembly)
         tangent = Hamersley.allocate_tangent(assembly)
@@ -367,9 +367,15 @@ end
         tangent_only, residual_only = Hamersley.TangentOnly(), Hamersley.ResidualOnly()
         Hamersley.assemble!(nothing, tangent, tangent_only, assembly, state, step)
         @test only(assembly.pieces).built
-        @test all(s -> s.evaluations == 0, Hamersley.iterate_law_state(state, key))
+        @test all(
+            s -> s.evaluations == 0,
+            Hamersley.iterate_constitutive_law_state(state, key)
+        )
         Hamersley.assemble!(residual, nothing, residual_only, assembly, state, step)
-        @test all(s -> s.evaluations == 1, Hamersley.iterate_law_state(state, key))
+        @test all(
+            s -> s.evaluations == 1,
+            Hamersley.iterate_constitutive_law_state(state, key)
+        )
     end
 
     @testset "Block selection on a coupled problem" begin

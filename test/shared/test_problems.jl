@@ -22,8 +22,8 @@ loaded by a traction on `right`, on a plane mesh under `reduction`.
 """
 function small_strain_elasticity(; linear=nothing, reduction=PlaneStrain())
     u = Field(:u, VectorField(), Lagrange, 1)
-    elasticity = Constitutive(
-        IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+    elasticity = ConstitutiveClosure(
+        IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
         (ε=InfinitesimalStrain(:u),),
     )
     momentum = Equation(
@@ -59,8 +59,8 @@ function finite_strain_thermomechanics(; traction=ReferenceTraction())
     F = DeformationGradient(:u)
 
     # The mechanical law depends on both F and T, so momentum couples to temperature.
-    mechanics = Constitutive(
-        PlaceholderLaw(
+    mechanics = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :thermo_hyperelastic;
             inputs=(F=DeformationGradientTensor(), T=Temperature()),
             outputs=(P=FirstPiolaStress(),),
@@ -69,8 +69,8 @@ function finite_strain_thermomechanics(; traction=ReferenceTraction())
     )
 
     # The Fourier law is spatial, so its input is pushed forward and its output pulled back.
-    fourier = Constitutive(
-        PlaceholderLaw(
+    fourier = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :fourier;
             inputs=(g=SpatialGradient(ScalarField()),),
             outputs=(q=SpatialFlux(),),
@@ -132,16 +132,16 @@ function thermoviscous_problem(
 
     # Each further input enters the mechanical law carrying its own tag.
     input_tags = map(vertex -> Hamersley.quantity(vertex, (u, T)), inputs)
-    mechanics = Constitutive(
-        PlaceholderLaw(
+    mechanics = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :thermo_viscous;
             inputs=merge((ε=InfinitesimalStrainTensor(),), input_tags),
             outputs=(σ=CauchyStress(),),
         ),
         merge((ε=ε,), inputs),
     )
-    fourier = Constitutive(
-        PlaceholderLaw(
+    fourier = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :fourier;
             inputs=(g=SpatialGradient(ScalarField()),),
             outputs=(q=SpatialFlux(),),
@@ -181,8 +181,8 @@ end
 
 # A strain that depends on both the displacement and the temperature.
 const THERMAL_STRAIN = output(
-    Constitutive(
-        PlaceholderLaw(
+    ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :thermal_strain;
             inputs=(ε=InfinitesimalStrainTensor(), T=Temperature()),
             outputs=(ε_th=InfinitesimalStrainTensor(),),
@@ -206,8 +206,8 @@ function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), state
     u = Field(:u, VectorField(), Lagrange, 1)
     ε = InfinitesimalStrain(:u)
     acceleration = Rate(Value(:u); order=2)
-    plastic = Constitutive(
-        PlaceholderLaw(
+    plastic = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :plastic;
             inputs=(ε=InfinitesimalStrainTensor(),),
             outputs=(σ=CauchyStress(), n=FieldValue(ScalarField())),
@@ -215,8 +215,8 @@ function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), state
         ),
         (ε=ε,),
     )
-    inertia = Constitutive(
-        PlaceholderLaw(
+    inertia = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :inertia;
             inputs=(n=FieldValue(ScalarField()), a=Hamersley.quantity(acceleration, (u,))),
             outputs=(f=ReferenceVolumeDensity(VectorField()),),
@@ -241,7 +241,7 @@ function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), state
         boundary_conditions=(EssentialBC(:u; on=:left, value=(0.0, 0.0)),),
         kinematics=SmallStrain(),
         reduction=PlaneStrain(),
-        time_integration=(u=Newmark(beta = 1/4, gamma = 1/2),),
+        time_integration=(u=Newmark(beta=1/4, gamma=1/2),),
     )
     return problem
 end
@@ -270,8 +270,8 @@ function nonlocal_plasticity(;
     u = Field(:u, VectorField(), Lagrange, 1)
     ε = InfinitesimalStrain(:u)
     κ̃ = averaged ? NonlocalAverage(state; kernel=BellKernel(0.5)) : state
-    plasticity = Constitutive(
-        PlaceholderLaw(
+    plasticity = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             name;
             inputs=(ε=InfinitesimalStrainTensor(), κ̃=EquivalentStrain()),
             outputs=(σ=CauchyStress(),),

@@ -136,14 +136,18 @@ end
         # Malformed tables and wrongly shaped values are reported.
         @test !isempty(Hamersley.table_issues(Tabulated((1.0, 0.0), (0.0, 1.0))))
         @test !isempty(Hamersley.table_issues(Tabulated((0.0, 1.0), (0.0,))))
-        @test isempty(Hamersley.prescription_shape_issues(
-            Constant((1.0, 2.0)),
-            Hamersley.VectorValue(2),
-        ))
-        @test !isempty(Hamersley.prescription_shape_issues(
-            Constant(1.0),
-            Hamersley.VectorValue(nothing),
-        ))
+        @test isempty(
+            Hamersley.prescription_shape_issues(
+                Constant((1.0, 2.0)),
+                Hamersley.VectorValue(2),
+            )
+        )
+        @test !isempty(
+            Hamersley.prescription_shape_issues(
+                Constant(1.0),
+                Hamersley.VectorValue(nothing),
+            )
+        )
     end
 
     @testset "Checks on single conditions" begin
@@ -159,15 +163,21 @@ end
         )
 
         # A selected component may be given as a number, and must have the right length.
-        @test passed(verification(with_conditions(
-            elasticity,
-            (EssentialBC(:u; on=:left, value=0.0, components=2),),
-        )))
+        @test passed(
+            verification(
+                with_conditions(
+                    elasticity,
+                    (EssentialBC(:u; on=:left, value=0.0, components=2),),
+                )
+            )
+        )
         @test has_issue(
-            verification(with_conditions(
-                elasticity,
-                (EssentialBC(:u; on=:left, value=(0.0, 0.0), components=2),),
-            )),
+            verification(
+                with_conditions(
+                    elasticity,
+                    (EssentialBC(:u; on=:left, value=(0.0, 0.0), components=2),),
+                )
+            ),
             "needs a tuple of 1 numbers",
         )
 
@@ -215,8 +225,8 @@ end
         # A follower pressure makes finite strains nonlinear and couples to the motion.
         pressure = NaturalBC(:u; on=:right, quantity=SpatialPressure(), value=1.0)
         u = Field(:u, VectorField(), Lagrange, 1)
-        linear_piola = Constitutive(
-            PlaceholderLaw(
+        linear_piola = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :linear_piola;
                 inputs=(F=DeformationGradientTensor(),),
                 outputs=(P=FirstPiolaStress(),),
@@ -285,8 +295,10 @@ end
         @test Hamersley.prescribed_value(convection.value, nothing, 0.0; trace=303.15) ≈
             105.0
         support = Robin(-2.0; reference=(0.0, 1.0))
-        @test all(Hamersley.prescribed_value(support, nothing, 0.0; trace=(1.0, 1.0)) .≈
-            (-2.0, 0.0))
+        @test all(
+            Hamersley.prescribed_value(support, nothing, 0.0; trace=(1.0, 1.0)) .≈
+                (-2.0, 0.0)
+        )
 
         # Being natural, it shares a face with neither another natural condition nor an
         # essential one.
@@ -303,10 +315,12 @@ end
 
         # Only natural conditions take Robin values, and Robin parts cannot nest.
         @test has_issue(
-            verification(with_conditions(
-                thermomechanics,
-                (EssentialBC(:T; on=:outer, value=Robin(1.0)),),
-            )),
+            verification(
+                with_conditions(
+                    thermomechanics,
+                    (EssentialBC(:T; on=:outer, value=Robin(1.0)),),
+                )
+            ),
             "only a natural condition may have",
         )
         nested = NaturalBC(
@@ -347,8 +361,8 @@ end
 
         # A boundary term written in an equation also loads its trace.
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
-        fourier = Constitutive(
-            PlaceholderLaw(
+        fourier = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :fourier;
                 inputs=(g=MaterialGradient(ScalarField()),),
                 outputs=(q=MaterialFlux(),),
@@ -356,8 +370,8 @@ end
             ),
             (g=ReferenceGradient(:T),),
         )
-        radiation = Constitutive(
-            PlaceholderLaw(
+        radiation = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :radiation;
                 inputs=(T=Temperature(),),
                 outputs=(q=ReferenceNormalFlux(),),
@@ -419,9 +433,12 @@ end
             (EssentialBC(:u; on=:right, value=0.0, components=Normal()),),
         )
         @test passed(verification(sliding))
-        @test Hamersley.imposition(only(Hamersley.phase_conditions(sliding)), first(
-            elasticity.fields,
-        )) isa Hamersley.AffineImposition
+        @test Hamersley.imposition(
+            only(Hamersley.phase_conditions(sliding)),
+            first(
+                elasticity.fields,
+            )
+        ) isa Hamersley.AffineImposition
         text = explain(sliding)
         @test occursin("right: u ValueTrace() [normal component] — Prescribed", text)
         @test occursin("right: u ValueTrace() [tangential components] — DefaultedToZero",
@@ -480,9 +497,12 @@ end
         # A conflict in one phase names the phase.
         conflicting = Schedule(
             Phase(:first; conditions=(clamp, traction), until=AtTime(1.0)),
-            Phase(:second; conditions=(EssentialBC(:u; on=:left, value=0.0, components=1),
-                NaturalBC(:u; on=:left, quantity=ReferenceTraction(), value=1.0,
-                    components=1))),
+            Phase(
+                :second;
+                conditions=(EssentialBC(:u; on=:left, value=0.0, components=1),
+                    NaturalBC(:u; on=:left, quantity=ReferenceTraction(), value=1.0,
+                        components=1))
+            ),
         )
         @test has_issue(verification(with_schedule(elasticity, conflicting)),
             "in phase second, trace ValueTrace() of field u on left")
@@ -499,8 +519,8 @@ end
 
     @testset "Linearity per phase" begin
         u = Field(:u, VectorField(), Lagrange, 1)
-        linear_piola = Constitutive(
-            PlaceholderLaw(
+        linear_piola = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :linear_piola;
                 inputs=(F=DeformationGradientTensor(),),
                 outputs=(P=FirstPiolaStress(),),
@@ -557,10 +577,15 @@ end
         @test all(claim -> claim.status isa Hamersley.PrescribedTrace, claims)
         traction = NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0))
         @test !isempty(Hamersley.verification_conflicts(elasticity, [tie, traction]))
-        @test isempty(Hamersley.verification_conflicts(
-            elasticity,
-            [tie, NaturalBC(:u; on=:top, quantity=ReferenceTraction(), value=(1.0, 0.0))],
-        ))
+        @test isempty(
+            Hamersley.verification_conflicts(
+                elasticity,
+                [
+                    tie,
+                    NaturalBC(:u; on=:top, quantity=ReferenceTraction(), value=(1.0, 0.0))
+                ],
+            )
+        )
 
         # Replacing components on one region restricts the pair as a whole, and releasing
         # either region removes it.
@@ -574,8 +599,10 @@ end
             Phase(:released; conditions=(Release(:u; on=:left),)),
         )
         problem = with_schedule(elasticity, schedule)
-        partly = only(filter(bc -> bc isa TwoRegionTie,
-            Hamersley.phase_conditions(problem, :partly)))
+        partly = only(
+            filter(bc -> bc isa TwoRegionTie,
+                Hamersley.phase_conditions(problem, :partly))
+        )
         @test Hamersley.bc_components(partly) == Hamersley.AllComponentsExcept((1,))
         released = Hamersley.phase_conditions(problem, :released)
         @test !any(bc -> bc isa TwoRegionTie, released)

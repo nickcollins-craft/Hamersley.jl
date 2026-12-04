@@ -6,7 +6,7 @@ A boundary condition says *what* is prescribed (a trace, or the quantity conjuga
 *where* (a region and a selection of components), and *how much*: the value, as a
 function of the reference position ``X`` and the time ``t``. This file defines the last of
 these. The same prescriptions give the material parameters of a law that vary through the
-body (see [`Constitutive`](@ref)).
+body (see [`ConstitutiveClosure`](@ref)).
 
 A prescribed value only ever enters the right-hand side (the constrained values of an
 essential condition, or the load of a natural one) unless it declares a dependence on the

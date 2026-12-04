@@ -45,13 +45,13 @@ Tests of the dataflow graph: vertex tags, field dependencies, transforms, and af
 
     @testset "Per-output dependencies" begin
         # The flux depends only on the gradient, so it never couples to the value.
-        law = PlaceholderLaw(
+        law = PlaceholderConstitutiveLaw(
             :transport;
             inputs=(g=MaterialGradient(ScalarField()), J=JacobianDeterminant()),
             outputs=(Q=MaterialFlux(), m=ReferenceVolumeDensity(ScalarField())),
             dependencies=(Q=(:g,), m=(:J,)),
         )
-        binding = Constitutive(law, (g=ReferenceGradient(:p), J=VolumeRatio(:u)))
+        binding = ConstitutiveClosure(law, (g=ReferenceGradient(:p), J=VolumeRatio(:u)))
         @test Hamersley.vertex_fields(output(binding, :Q), finite) == [:p]
         @test Hamersley.vertex_fields(output(binding, :m), finite) == [:u]
     end

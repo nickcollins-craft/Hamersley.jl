@@ -1,13 +1,14 @@
 #=
 YYYY
-Constitutive vertices.
+Constitutive closures.
 
-A `Constitutive` binding connects a law (which declares the tags of its inputs and
-outputs) to the vertices that feed each input. Each output of the binding is then a vertex
-of
-its own, `output(binding, :name)`, which can appear in weak terms, be pulled back, or feed
-another law. Separating the law from its binding keeps materials independent of any
-particular formulation.
+The balance laws of a problem do not determine its fields until constitutive equations
+close them: their weak terms need fluxes (a stress, a heat flux) that only a law can give in
+terms of the fields. A `ConstitutiveClosure` binds a law (which declares the tags of its
+inputs and outputs) to the vertices that feed each input, and so supplies them. Each output
+of the binding is then a vertex of its own, `output(binding, :name)`, which can appear in
+weak terms, be pulled back, or feed another law. Separating the law from its binding keeps
+materials independent of any particular formulation.
 
 The binding is also where a law meets a particular body, so it is where material
 parameters that vary through that body are given: as prescriptions of the reference
@@ -19,33 +20,34 @@ when several bindings use the same law.
 
 
 """
-    Constitutive(law, inputs; name = law_name(law), parameters = (;), initial_state = (;))
+    ConstitutiveClosure(constitutive_law, inputs; name = constitutive_law_name(constitutive_law), parameters = (;), initial_state = (;))
 
-XXXX The binding of `law` to the vertices that provide its inputs, with the material
-parameters that vary through the body and the initial values of its internal state.
+XXXX The constitutive closure that binds `constitutive_law` to the vertices that provide its
+inputs, with the material parameters that vary through the body and the initial values of
+its internal state.
 
 `name` identifies the binding in messages and to a [`StateOf`](@ref). It defaults to the
-law's name, so it need only be given when two bindings of a problem use the same law
-(steel and aluminium as two `IsotropicLinearElasticity` bindings, say).
+law's name, so it need only be given when two bindings of a problem use the same law (steel
+and aluminium as two `IsotropicLinearElasticity` bindings, say).
 
-`parameters` names some of the parameters the law declares ([`constitutive_law_parameters`](@ref)) and
-gives each a value prescribed in space: a [`SpatiallyVarying`](@ref) function of the
-reference position ``X``, or any other prescription (a [`Prescribed`](@ref) function of
-``(X, t)`` for a parameter that also changes in time, a [`Tabulated`](@ref) history). At
-each quadrature point the law is evaluated with these values in place of its own (see
-[`with_parameters`](@ref)), at the end of the step. A parameter may not depend on the
-current position, which would make it depend on the unknowns, nor be a [`Robin`](@ref)
-value.
+`parameters` names some of the parameters the law declares
+([`constitutive_law_parameters`](@ref)) and gives each a value prescribed in space: a
+[`SpatiallyVarying`](@ref) function of the reference position ``X``, or any other
+prescription (a [`Prescribed`](@ref) function of ``(X, t)`` for a parameter that also
+changes in time, a [`Tabulated`](@ref) history). At each quadrature point the law is
+evaluated with these values in place of its own (see [`with_parameters`](@ref)), at the end
+of the step. A parameter may not depend on the current position, which would make it depend
+on the unknowns, nor be a [`Robin`](@ref) value.
 
 `initial_state` names some of the variables of the law's internal state (the keys of the
 named tuple its [`initial_state`](@ref) returns) and gives each an initial value prescribed
-in space, in the same way: an initial porosity or preconsolidation pressure that varies
-with depth, say. Each is evaluated at the reference position of every quadrature point at
-the initial time, and the variables not named keep the law's own initial values.
+in space, in the same way: an initial porosity or preconsolidation pressure that varies with
+depth, say. Each is evaluated at the reference position of every quadrature point at the
+initial time, and the variables not named keep the law's own initial values.
 
 # Fields
-- `law::L`: the constitutive law, holding the parameters that do not vary.
-- `inputs::I`: a named tuple with one vertex per input slot of `law`.
+- `constitutive_law::L`: the constitutive law, holding the parameters that do not vary.
+- `inputs::I`: a named tuple with one vertex per input slot of `constitutive_law`.
 - `name::Symbol`: the binding's name.
 - `parameters::P`: a named tuple of the parameters that vary, each an
   [`AbstractPrescription`](@ref) (numbers and functions are converted, see
@@ -55,26 +57,28 @@ the initial time, and the variables not named keep the law's own initial values.
 
 # Examples
 ```julia
-mechanics = Constitutive(
+mechanics = ConstitutiveClosure(
     NeoHookean(shear_modulus = 1.0, first_lame_parameter = 2.0),
     (F = DeformationGradient(:u),),
 )
 P = output(mechanics, :P)
 
 # A shear modulus that grows linearly with depth below the surface y = 0.
-graded = Constitutive(
+graded = ConstitutiveClosure(
     NeoHookean(shear_modulus = 1.0, first_lame_parameter = 2.0),
     (F = DeformationGradient(:u),);
     parameters = (shear_modulus = SpatiallyVarying(X -> 1.0 - 0.5*X[2]),),
 )
 
 # Two materials of the same law, told apart by name.
-steel = Constitutive(elastic_steel, (ε = ε,); name = :steel)
-aluminium = Constitutive(elastic_aluminium, (ε = ε,); name = :aluminium)
+steel = ConstitutiveClosure(elastic_steel, (ε = ε,); name = :steel)
+aluminium = ConstitutiveClosure(elastic_aluminium, (ε = ε,); name = :aluminium)
 ```
 """
-struct Constitutive{L<:AbstractConstitutiveLaw,I<:NamedTuple,P<:NamedTuple,S<:NamedTuple}
-    law::L
+struct ConstitutiveClosure{
+    L<:AbstractConstitutiveLaw,I<:NamedTuple,P<:NamedTuple,S<:NamedTuple,
+}
+    constitutive_law::L
     inputs::I
     name::Symbol
     parameters::P
@@ -82,14 +86,14 @@ struct Constitutive{L<:AbstractConstitutiveLaw,I<:NamedTuple,P<:NamedTuple,S<:Na
 end
 
 
-Constitutive(
-    law::AbstractConstitutiveLaw,
+ConstitutiveClosure(
+    constitutive_law::AbstractConstitutiveLaw,
     inputs::NamedTuple;
-    name::Symbol=law_name(law),
+    name::Symbol=constitutive_law_name(constitutive_law),
     parameters::NamedTuple=NamedTuple(),
     initial_state::NamedTuple=NamedTuple(),
-) = Constitutive(
-    law,
+) = ConstitutiveClosure(
+    constitutive_law,
     inputs,
     name,
     map(prescription, parameters),
@@ -100,32 +104,32 @@ Constitutive(
 """
     binding_name(constitutive)
 
-XXXX Return the name of the binding `constitutive`: the one it was given, or its law's name.
+XXXX Return the name of the binding `constitutive`: the one it was given, or its constitutive law's name.
 """
-binding_name(constitutive::Constitutive) = constitutive.name
+binding_name(constitutive::ConstitutiveClosure) = constitutive.name
 
 
 """
     binding_description(constitutive)
 
-XXXX Return how messages refer to the binding `constitutive`: `law NeoHookean` when it
+XXXX Return how messages refer to the binding `constitutive`: `constitutive law NeoHookean` when it
 goes by
-its law's name, and `binding rubber (law NeoHookean)` when it has a name of its own.
+its constitutive law's name, and `binding rubber (constitutive law NeoHookean)` when it has a name of its own.
 """
-function binding_description(constitutive::Constitutive)
-    law = law_name(constitutive.law)
+function binding_description(constitutive::ConstitutiveClosure)
+    constitutive_law = constitutive_law_name(constitutive.constitutive_law)
     name = binding_name(constitutive)
-    if name === law
-        return "law $law"
+    if name === constitutive_law
+        return "constitutive law $constitutive_law"
     end
-    return "binding $name (law $law)"
+    return "binding $name (constitutive law $constitutive_law)"
 end
 
 
 """
     ConstitutiveOutput(constitutive, name)
 
-XXXX The vertex carrying the output `name` of a [`Constitutive`](@ref) binding.
+XXXX The vertex carrying the output `name` of a [`ConstitutiveClosure`](@ref) binding.
 Construct it with
 [`output`](@ref).
 
@@ -133,7 +137,7 @@ Construct it with
 - `constitutive::C`: the binding.
 - `name::Symbol`: the name of the output.
 """
-struct ConstitutiveOutput{C<:Constitutive} <: AbstractVertex
+struct ConstitutiveOutput{C<:ConstitutiveClosure} <: AbstractVertex
     constitutive::C
     name::Symbol
 end
@@ -144,10 +148,11 @@ end
 
 XXXX Return the vertex carrying the output `name` of `constitutive`.
 """
-output(constitutive::Constitutive, name::Symbol) = ConstitutiveOutput(constitutive, name)
+output(constitutive::ConstitutiveClosure, name::Symbol) =
+    ConstitutiveOutput(constitutive, name)
 
 
-constitutive_law(vertex::ConstitutiveOutput) = vertex.constitutive.law
+constitutive_law(vertex::ConstitutiveOutput) = vertex.constitutive.constitutive_law
 
 
 function quantity(vertex::ConstitutiveOutput, ::Tuple)
@@ -170,7 +175,8 @@ declaration leaves out depends on every input). Unknown outputs or input slots c
 nothing (the formulation verification reports them separately).
 """
 function dependency_inputs(vertex::ConstitutiveOutput)
-    # An output the law does not have depends on nothing.
+    # An output the constitutive law does not have depends on nothing. (We call the law
+    # `law` here, since a local named `constitutive_law` would shadow the accessor.)
     law = constitutive_law(vertex)
     if !haskey(constitutive_law_outputs(law), vertex.name)
         return AbstractVertex[]
@@ -204,11 +210,13 @@ end
 
 
 function is_affine(vertex::ConstitutiveOutput, assumption::AbstractKinematicAssumption)
-    # An output is affine when the law is affine and every input it depends on is affine.
-    law_is_affine = is_affine(constitutive_law(vertex))
+    # An output is affine when the constitutive law is affine and every input it depends on
+    # is affine.
+    law = constitutive_law(vertex)
+    constitutive_law_is_affine = is_affine(law)
     inputs_are_affine =
         all(input -> is_affine(input, assumption), dependency_inputs(vertex))
-    return law_is_affine && inputs_are_affine
+    return constitutive_law_is_affine && inputs_are_affine
 end
 
 
@@ -219,25 +227,28 @@ subvertices(vertex::ConstitutiveOutput) = Tuple(values(vertex.constitutive.input
     binding_issues(constitutive, fields)
 
 XXXX Return a vector of messages describing every way in which the inputs bound in
-`constitutive` fail to match the law's declared input slots.
+`constitutive` fail to match the constitutive law's declared input slots.
 """
-function binding_issues(constitutive::Constitutive, fields::Tuple)
+function binding_issues(constitutive::ConstitutiveClosure, fields::Tuple)
     issues = String[]
-    law = constitutive.law
-    expected = constitutive_law_inputs(law)
+    constitutive_law = constitutive.constitutive_law
+    expected = constitutive_law_inputs(constitutive_law)
     bound = constitutive.inputs
 
     # Every declared slot must be bound, to a vertex carrying the expected tag.
     for slot in keys(expected)
         if !haskey(bound, slot)
-            push!(issues, "law $(law_name(law)) input $slot is not bound to any vertex")
+            push!(
+                issues,
+                "constitutive law $(constitutive_law_name(constitutive_law)) input $slot is not bound to any vertex"
+            )
             continue
         end
         supplied = quantity(bound[slot], fields)
         if supplied !== nothing && supplied != expected[slot]
             push!(
                 issues,
-                "law $(law_name(law)) input $slot expects $(expected[slot]) " *
+                "constitutive law $(constitutive_law_name(constitutive_law)) input $slot expects $(expected[slot]) " *
                     "but is bound to a vertex carrying $supplied",
             )
         end
@@ -249,7 +260,7 @@ function binding_issues(constitutive::Constitutive, fields::Tuple)
             valid = join(string.(keys(expected)), ", ")
             push!(
                 issues,
-                "law $(law_name(law)) has no input $slot, please choose from: $valid",
+                "constitutive law $(constitutive_law_name(constitutive_law)) has no input $slot, please choose from: $valid",
             )
         end
     end
@@ -267,17 +278,17 @@ XXXX Return a vector of messages describing every parameter given on `constituti
 law does not declare as one that may vary, or whose value is not a prescription of the
 reference position and time alone.
 """
-function parameter_issues(constitutive::Constitutive)
+function parameter_issues(constitutive::ConstitutiveClosure)
     issues = String[]
-    law = constitutive.law
-    declared = constitutive_law_parameters(law)
+    constitutive_law = constitutive.constitutive_law
+    declared = constitutive_law_parameters(constitutive_law)
     for (name, value) in pairs(constitutive.parameters)
         # The parameter must be one the law lets vary.
         if !haskey(declared, name)
             valid = isempty(declared) ? "none" : join(string.(keys(declared)), ", ")
             push!(
                 issues,
-                "law $(law_name(law)) has no parameter $name that may vary, please " *
+                "constitutive law $(constitutive_law_name(constitutive_law)) has no parameter $name that may vary, please " *
                     "choose from: $valid",
             )
             continue
@@ -288,14 +299,14 @@ function parameter_issues(constitutive::Constitutive)
         if depends_on_current_position(value)
             push!(
                 issues,
-                "parameter $name of law $(law_name(law)) depends on the current " *
+                "parameter $name of constitutive law $(constitutive_law_name(constitutive_law)) depends on the current " *
                     "position; a material parameter may depend on the reference " *
                     "position and the time only",
             )
         elseif depends_on_trace(value)
             push!(
                 issues,
-                "parameter $name of law $(law_name(law)) is a Robin value; a material " *
+                "parameter $name of constitutive law $(constitutive_law_name(constitutive_law)) is a Robin value; a material " *
                     "parameter may depend on the reference position and the time only",
             )
         end
@@ -308,24 +319,24 @@ end
     initial_state_issues(constitutive)
 
 XXXX Return a vector of messages describing every initial value given on `constitutive` that
-does not name a variable of its law's internal state, or that is not a prescription of
-the reference position and time alone.
+does not name a variable of its constitutive law's internal state, or that is not a
+prescription of the reference position and time alone.
 """
-function initial_state_issues(constitutive::Constitutive)
+function initial_state_issues(constitutive::ConstitutiveClosure)
     issues = String[]
-    law = constitutive.law
+    constitutive_law = constitutive.constitutive_law
     if isempty(constitutive.initial_state)
         return issues
     end
 
-    # Initial values replace entries of the law's own initial state, which must therefore
+    # Initial values replace entries of the constitutive law's own initial state, which must therefore
     # exist and be a named tuple.
-    default = initial_state(law)
+    default = initial_state(constitutive_law)
     if !(default isa NamedTuple)
         push!(
             issues,
-            "binding $(binding_name(constitutive)) gives initial values, but law " *
-                "$(law_name(law)) has no internal state held as a named tuple",
+            "binding $(binding_name(constitutive)) gives initial values, but constitutive law " *
+                "$(constitutive_law_name(constitutive_law)) has no internal state held as a named tuple",
         )
         return issues
     end
@@ -334,7 +345,7 @@ function initial_state_issues(constitutive::Constitutive)
             valid = join(string.(keys(default)), ", ")
             push!(
                 issues,
-                "law $(law_name(law)) has no state variable $variable, please choose " *
+                "constitutive law $(constitutive_law_name(constitutive_law)) has no state variable $variable, please choose " *
                     "from: $valid",
             )
         elseif depends_on_current_position(value) || depends_on_trace(value)
@@ -357,5 +368,5 @@ XXXX Return `true` when some parameter given on `constitutive` may change in tim
 [`depends_on_time`](@ref)), so that a tangent built with it cannot be kept from one step to
 the next.
 """
-parameters_depend_on_time(constitutive::Constitutive) =
+parameters_depend_on_time(constitutive::ConstitutiveClosure) =
     any(depends_on_time, values(constitutive.parameters))

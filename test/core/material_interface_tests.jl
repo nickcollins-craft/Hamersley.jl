@@ -7,8 +7,8 @@ Tests of the constitutive law interface and the library declarations.
 @testset "Material interface" begin
     @testset "Library declarations" begin
         elasticity =
-            IsotropicLinearElasticity(first_lame_parameter=1, shear_modulus=2.0)
-        @test elasticity.λ === 1.0
+            IsotropicLinearElasticity(bulk_modulus=1, shear_modulus=2.0)
+        @test elasticity.K === 1.0
         @test Hamersley.constitutive_law_inputs(elasticity) ==
             (ε=InfinitesimalStrainTensor(),)
         @test Hamersley.constitutive_law_outputs(elasticity) == (σ=CauchyStress(),)
@@ -26,17 +26,17 @@ Tests of the constitutive law interface and the library declarations.
     end
 
     @testset "Placeholder laws" begin
-        law = PlaceholderLaw(
+        law = PlaceholderConstitutiveLaw(
             :coupled;
             inputs=(F=DeformationGradientTensor(), T=Temperature()),
             outputs=(P=FirstPiolaStress(),),
         )
         @test Hamersley.output_dependencies(law) == (P=(:F, :T),)
-        @test Hamersley.law_name(law) === :coupled
+        @test Hamersley.constitutive_law_name(law) === :coupled
 
         # An output the declaration leaves out depends on every input, and only an
         # explicit empty tuple makes it depend on none.
-        partial = PlaceholderLaw(
+        partial = PlaceholderConstitutiveLaw(
             :partial;
             inputs=(F=DeformationGradientTensor(), T=Temperature()),
             outputs=(P=FirstPiolaStress(), r=ReferenceVolumeDensity(ScalarField())),
@@ -44,7 +44,7 @@ Tests of the constitutive law interface and the library declarations.
         )
         @test Hamersley.declared_dependencies(partial, :P) == (:F, :T)
         @test Hamersley.declared_dependencies(partial, :r) == (:T,)
-        constant = PlaceholderLaw(
+        constant = PlaceholderConstitutiveLaw(
             :constant;
             inputs=(F=DeformationGradientTensor(),),
             outputs=(P=FirstPiolaStress(),),
@@ -69,14 +69,14 @@ Tests of the constitutive law interface and the library declarations.
         neo_hookean = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
 
         # A binding with the right tag has no issues.
-        good = Constitutive(neo_hookean, (F=DeformationGradient(:u),))
+        good = ConstitutiveClosure(neo_hookean, (F=DeformationGradient(:u),))
         @test isempty(Hamersley.binding_issues(good, (u,)))
 
         # A binding with the wrong tag, or an unknown slot, is reported.
-        wrong_tag = Constitutive(neo_hookean, (F=GreenLagrangeStrain(:u),))
+        wrong_tag = ConstitutiveClosure(neo_hookean, (F=GreenLagrangeStrain(:u),))
         @test length(Hamersley.binding_issues(wrong_tag, (u,))) == 1
         unknown_slot =
-            Constitutive(neo_hookean, (F=DeformationGradient(:u), E=Value(:u)))
+            ConstitutiveClosure(neo_hookean, (F=DeformationGradient(:u), E=Value(:u)))
         @test length(Hamersley.binding_issues(unknown_slot, (u,))) == 1
     end
 

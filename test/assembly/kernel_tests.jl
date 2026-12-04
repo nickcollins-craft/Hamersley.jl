@@ -48,11 +48,21 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     ((s=law.c * inputs.σ,), (s=(σ=law.c,),), nothing)
 
 
+"""
+    in_plane(C)
+
+XXXX Return the in-plane block of the three-dimensional elasticity tensor `C` (its entries
+``C_{ijkl}`` with every index 1 or 2): the plane-strain stiffness that the hand-written
+two-dimensional Ferrite assembly below pairs with its shape gradients.
+"""
+in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
+
+
 @testset "Element kernels" begin
     grid = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
     ε = InfinitesimalStrain(:u)
-    elastic = IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0)
-    C = Hamersley.elasticity_tensor(elastic, zero(Ferrite.SymmetricTensor{2,2}))
+    elastic = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0)
+    C = in_plane(Hamersley.elasticity_tensor(elastic))
 
     @testset "Linear elasticity against Ferrite" begin
         # Small-strain elasticity, with a traction (1, 0) on `right`.
@@ -112,10 +122,13 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
 
     @testset "Inertia under Newmark" begin
         newmark = Newmark(beta=1/4, gamma=1/2)
-        inertia = Constitutive(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
+        inertia = ConstitutiveClosure(
+            LinearInertia(density=3.0),
+            (a=Rate(Value(:u); order=2),),
+        )
         problem = elastic_problem(;
             test=ε,
-            flux=output(Constitutive(elastic, (ε=ε,)), :σ),
+            flux=output(ConstitutiveClosure(elastic, (ε=ε,)), :σ),
             extra_terms=(
                 Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume()),
             ),
@@ -174,7 +187,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         material = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
         problem = elastic_problem(;
             test=F,
-            flux=output(Constitutive(material, (F=F,)), :P),
+            flux=output(ConstitutiveClosure(material, (F=F,)), :P),
             kinematics=FiniteStrain(motion=:u),
         )
         setup = KernelSetup(problem, grid)
@@ -187,7 +200,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     end
 
     @testset "Load signs" begin
-        stiffness = output(Constitutive(elastic, (ε=ε,)), :σ)
+        stiffness = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
         right_x_total(problem) = begin
             setup = KernelSetup(problem, grid)
             residual, _ = assemble_dense(setup, Hamersley.ResidualOnly())
@@ -235,8 +248,8 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
 
         # A normal flux leaves the body, so it enters with a plus sign.
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
-        conduction = Constitutive(
-            PlaceholderLaw(
+        conduction = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :conduction;
                 inputs=(g=MaterialGradient(ScalarField()),),
                 outputs=(q=MaterialFlux(),),
@@ -286,16 +299,22 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     end
 
     @testset "Laws with state" begin
-        counting = Constitutive(CountingElasticity(elastic), (ε=ε,))
+        counting = ConstitutiveClosure(CountingElasticity(elastic), (ε=ε,))
         problem = elastic_problem(; test=ε, flux=output(counting, :σ))
         setup = KernelSetup(problem, grid)
-        key = only(keys(setup.state.history.law_states))
+        key = only(keys(setup.state.history.constitutive_law_states))
 
         # Each evaluation starts from t_n and writes only the iterate.
         assemble_dense(setup, Hamersley.ResidualOnly())
         assemble_dense(setup, Hamersley.ResidualOnly())
-        @test all(s -> s.evaluations == 1, Hamersley.iterate_law_state(setup.state, key))
-        @test all(s -> s.evaluations == 0, Hamersley.history_law_state(setup.state, key))
+        @test all(
+            s -> s.evaluations == 1,
+            Hamersley.iterate_constitutive_law_state(setup.state, key)
+        )
+        @test all(
+            s -> s.evaluations == 0,
+            Hamersley.history_constitutive_law_state(setup.state, key)
+        )
         @test kernels_are_typed(setup)
 
         # Once committed, the next step starts from there.
@@ -305,13 +324,16 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         next_setup =
             KernelSetup(problem, setup.dofhandler, setup.state, setup.kernels, next)
         assemble_dense(next_setup, Hamersley.ResidualOnly())
-        @test all(s -> s.evaluations == 2, Hamersley.iterate_law_state(setup.state, key))
+        @test all(
+            s -> s.evaluations == 2,
+            Hamersley.iterate_constitutive_law_state(setup.state, key)
+        )
     end
 
     @testset "Laws reading laws, and classes of cells" begin
         # A law that reads another law's output: the stress scaled by 2.5.
-        stress = output(Constitutive(elastic, (ε=ε,)), :σ)
-        scaled = output(Constitutive(Scale(2.5), (σ=stress,)), :s)
+        stress = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        scaled = output(ConstitutiveClosure(Scale(2.5), (σ=stress,)), :s)
         _, plain = assemble_dense(
             KernelSetup(elastic_problem(; test=ε, flux=stress), grid),
             Hamersley.TangentOnly(),
@@ -363,13 +385,13 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         @test Hamersley.constitutive_law_parameters(LinearInertia(density=3.0)) ==
             (density=3.0,)
 
-        # A shear modulus μ(X) = 1 + X₁², integrated at three points per triangle, against
+        # A shear modulus G(X) = 1 + X₁², integrated at three points per triangle, against
         # the same stiffness written directly with Ferrite, with C evaluated at each point.
-        μ_of(X) = 1.0 + X[1]^2
-        graded = Constitutive(
+        G_of(X) = 1.0 + X[1]^2
+        graded = ConstitutiveClosure(
             elastic,
             (ε=ε,);
-            parameters=(shear_modulus=SpatiallyVarying(μ_of),),
+            parameters=(shear_modulus=SpatiallyVarying(G_of),),
         )
         graded_problem = Problem(;
             fields=(Field(:u, VectorField(), Lagrange, 1),),
@@ -402,12 +424,9 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             dofs = Ferrite.celldofs(cell)
             for q in 1:Ferrite.getnquadpoints(cellvalues)
                 X = Ferrite.spatial_coordinate(cellvalues, q, Ferrite.getcoordinates(cell))
-                local_law = IsotropicLinearElasticity(
-                    first_lame_parameter=1.0,
-                    shear_modulus=μ_of(X),
-                )
-                zero_strain = zero(Ferrite.SymmetricTensor{2,2})
-                C_X = Hamersley.elasticity_tensor(local_law, zero_strain)
+                local_law =
+                    IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=G_of(X))
+                C_X = in_plane(Hamersley.elasticity_tensor(local_law))
                 dΩ = Ferrite.getdetJdV(cellvalues, q)
                 for i in 1:6, j in 1:6
                     δε = Ferrite.shape_symmetric_gradient(cellvalues, q, i)
@@ -423,7 +442,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         # degree: the strain of linear triangles is constant, so the stiffness becomes
         # degree 1.
         automatic(binding) = Term(Variation(ε), output(binding, :σ), ReferenceVolume())
-        uniform = Constitutive(elastic, (ε=ε,))
+        uniform = ConstitutiveClosure(elastic, (ε=ε,))
         degree_of(binding) = Hamersley.term_degree(
             automatic(binding),
             elastic_problem(; test=ε, flux=output(binding, :σ)),
@@ -436,8 +455,8 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         split_grid = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
         Ferrite.addcellset!(split_grid, "left", x -> x[1] <= 0.0)
         Ferrite.addcellset!(split_grid, "right", x -> x[1] >= 0.0)
-        stiff = IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=3.0)
-        jump = Constitutive(
+        stiff = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=3.0)
+        jump = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(shear_modulus=SpatiallyVarying(X -> X[1] < 0.0 ? 1.0 : 3.0),),
@@ -451,7 +470,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
                     Term(Variation(ε), output(uniform, :σ), ReferenceVolume(); on=:left),
                     Term(
                         Variation(ε),
-                        output(Constitutive(stiff, (ε=ε,)), :σ),
+                        output(ConstitutiveClosure(stiff, (ε=ε,)), :σ),
                         ReferenceVolume();
                         on=:right,
                     ),
@@ -473,7 +492,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         # A neo-Hookean body with a graded shear modulus: the tangent is still that of the
         # residual, since a parameter does not depend on the unknowns.
         F = DeformationGradient(:u)
-        graded_rubber = Constitutive(
+        graded_rubber = ConstitutiveClosure(
             neo_hookean,
             (F=F,);
             parameters=(shear_modulus=SpatiallyVarying(X -> 1.0 + 0.5 * X[1]),),
@@ -492,20 +511,23 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         @test kernels_are_typed(rubber_setup)
 
         # A parameter of (X, t) is evaluated at the end of the step: from t_n = 0 over
-        # Δt = 0.1, μ = 1 + t is 1.1.
-        ageing = Constitutive(
+        # Δt = 0.1, g = 1 + t is 1.1.
+        ageing = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(shear_modulus=Prescribed((X, t) -> 1.0 + t),),
         )
-        aged = IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.1)
+        aged = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.1)
         _, ageing_tangent = assemble_dense(
             KernelSetup(elastic_problem(; test=ε, flux=output(ageing, :σ)), grid),
             Hamersley.TangentOnly(),
         )
         _, aged_tangent = assemble_dense(
             KernelSetup(
-                elastic_problem(; test=ε, flux=output(Constitutive(aged, (ε=ε,)), :σ)),
+                elastic_problem(;
+                    test=ε,
+                    flux=output(ConstitutiveClosure(aged, (ε=ε,)), :σ),
+                ),
                 grid,
             ),
             Hamersley.TangentOnly(),
@@ -514,7 +536,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
 
         # A parameter the law does not let vary, or one that depends on the unknowns, is
         # reported by the verification and refused when the kernel is built.
-        misnamed = Constitutive(
+        misnamed = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(youngs_modulus=SpatiallyVarying(X -> 1.0),),
@@ -525,7 +547,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         @test any(
             contains(
                 "has no parameter youngs_modulus that may vary, please choose from: " *
-                    "first_lame_parameter, shear_modulus",
+                    "bulk_modulus, shear_modulus",
             ),
             Hamersley.issue_messages(report),
         )
@@ -536,7 +558,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             state,
             dofhandler,
         )
-        following = Constitutive(
+        following = ConstitutiveClosure(
             elastic,
             (ε=ε,);
             parameters=(
@@ -571,20 +593,24 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         # A law with state on the left and a stateless one on the right share a group,
         # but the state is stored only at the left's points (one per triangle), and every
         # stored state is the one its own point updates.
-        counting = Constitutive(CountingElasticity(elastic), (ε=ε,); name=:soil)
-        plain = Constitutive(elastic, (ε=ε,); name=:rock)
+        counting = ConstitutiveClosure(CountingElasticity(elastic), (ε=ε,); name=:soil)
+        plain = ConstitutiveClosure(elastic, (ε=ε,); name=:rock)
         two_regions = momentum(on(counting, :left), on(plain, :right))
         setup = KernelSetup(two_regions, regions_grid)
         @test length(setup.state.groups) == 1
-        key = only(keys(setup.state.history.law_states))
-        @test length(Hamersley.history_law_state(setup.state, key)) == left_cells
+        key = only(keys(setup.state.history.constitutive_law_states))
+        @test length(Hamersley.history_constitutive_law_state(setup.state, key)) ==
+            left_cells
         assemble_dense(setup, Hamersley.ResidualOnly())
-        @test all(s -> s.evaluations == 1, Hamersley.iterate_law_state(setup.state, key))
+        @test all(
+            s -> s.evaluations == 1,
+            Hamersley.iterate_constitutive_law_state(setup.state, key)
+        )
         @test kernels_are_typed(setup)
 
         # An initial state that varies with depth is evaluated at each point, converted to
         # the type of the law's own (an integer count here), and evolves from there.
-        layered = Constitutive(
+        layered = ConstitutiveClosure(
             CountingElasticity(elastic),
             (ε=ε,);
             initial_state=(evaluations=SpatiallyVarying(X -> X[2] < 0.0 ? 10.0 : 20.0),),
@@ -593,8 +619,8 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             elastic_problem(; test=ε, flux=output(layered, :σ)),
             regions_grid,
         )
-        layered_key = only(keys(layered_setup.state.history.law_states))
-        initial = Hamersley.history_law_state(layered_setup.state, layered_key)
+        layered_key = only(keys(layered_setup.state.history.constitutive_law_states))
+        initial = Hamersley.history_constitutive_law_state(layered_setup.state, layered_key)
         positions = Hamersley.point_positions(
             only(layered_setup.state.groups),
             layered_setup.state.state_points[layered_key],
@@ -604,12 +630,12 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
         @test [s.evaluations for s in initial] == [X[2] < 0.0 ? 10 : 20 for X in positions]
         @test sort(unique([s.evaluations for s in initial])) == [10, 20]
         assemble_dense(layered_setup, Hamersley.ResidualOnly())
-        evolved = Hamersley.iterate_law_state(layered_setup.state, layered_key)
+        evolved = Hamersley.iterate_constitutive_law_state(layered_setup.state, layered_key)
         @test [s.evaluations for s in evolved] == [s.evaluations + 1 for s in initial]
 
         # Initial values for a variable the law does not have, or for a law without state,
         # are reported; the label names what varies.
-        misnamed = Constitutive(
+        misnamed = ConstitutiveClosure(
             CountingElasticity(elastic),
             (ε=ε,);
             initial_state=(porosity=SpatiallyVarying(X -> 0.3),),
@@ -618,7 +644,7 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
             contains("has no state variable porosity, please choose from: evaluations"),
             Hamersley.binding_issues(misnamed, ()),
         )
-        stateless = Constitutive(elastic, (ε=ε,); initial_state=(evaluations=1,))
+        stateless = ConstitutiveClosure(elastic, (ε=ε,); initial_state=(evaluations=1,))
         @test any(
             contains("has no internal state"),
             Hamersley.binding_issues(stateless, ()),
@@ -647,14 +673,14 @@ Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     @testset "What cannot yet be evaluated" begin
         # A test side whose variation depends on the solution.
         E = GreenLagrangeStrain(:u)
-        material = PlaceholderLaw(
+        material = PlaceholderConstitutiveLaw(
             :saint_venant;
             inputs=(E=GreenLagrangeStrainTensor(),),
             outputs=(S=SecondPiolaStress(),),
         )
         nonlinear_test = elastic_problem(;
             test=E,
-            flux=output(Constitutive(material, (E=E,)), :S),
+            flux=output(ConstitutiveClosure(material, (E=E,)), :S),
             kinematics=FiniteStrain(motion=:u),
         )
         dofhandler = Hamersley.build_dofhandler(nonlinear_test, grid)

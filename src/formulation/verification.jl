@@ -1,14 +1,13 @@
 #=
-YYYY
-The formulation verification.
+YYYY The formulation verification.
 
-Before anything is discretised, we check that a problem makes sense as a formulation:
-that its fields exist, that every weak term pairs work-conjugate quantities over the right
-configuration, that every law is bound correctly, that boundary conditions target traces
-that actually exist, and that a claim of linearity is true. The formulation verification
-reports every issue
-it finds rather than stopping at the first, and it never repairs a problem (for example
-by inserting a pull-back): where a fix is obvious, the message suggests it.
+Before anything is discretised, we check that a problem makes sense as a formulation: that
+its fields exist, that every weak term pairs work-conjugate quantities over the right
+configuration, that every constitutive law is bound correctly, that boundary conditions
+target traces that actually exist, and that a claim of linearity is true. The formulation
+verification reports every issue it finds rather than stopping at the first, and it never
+repairs a problem (for example by inserting a pull-back): where a fix is obvious, the
+message suggests it.
 
 The rules, in the order they are applied:
 
@@ -17,22 +16,22 @@ The rules, in the order they are applied:
 3. The test side and flux of each term are work-conjugate under the kinematic assumption.
 4. The flux of each term is measured per unit of the configuration it is integrated over.
 5. Under finite strains, the motion field exists and is a vector field.
-6. Each constitutive binding matches its law's declared inputs and outputs.
+6. Each constitutive binding matches its constitutive law's declared inputs and outputs.
 7. Each field's interpolation family is supported and regular enough for the operators
    applied to it, and element-local fields are reported.
-8. Boundary conditions target derived traces, with conjugate quantities, and can be
-   imposed; in strict mode, no non-standard trace is left defaulted.
+8. Boundary conditions target derived traces, with conjugate quantities, and can be imposed;
+   in strict mode, no non-standard trace is left defaulted.
 9. A claim that the problem is linear agrees with its structure.
 10. Every equation's residual depends on at least one unknown, since otherwise its rows of
     the tangent are empty and the system is singular.
 11. Nonlocal averages are not nested, and every lagged state variable they average is
-    declared by its law, with the same tag, and is averaged.
+    declared by its constitutive law, with the same tag, and is averaged.
 12. Every time integrator is assigned to a declared field, every rate is integrated by
     exactly one integrator, which defines its order, and every previous value depends on
     some field.
-13. Everything stored at quadrature points (the state of a law, a nonlocal average, a
-    stored history) is integrated with one quadrature, so that it lives at one set of
-    points.
+13. Everything stored at quadrature points (the state of a constitutive law, a nonlocal
+    average, a stored history) is integrated with one quadrature, so that it lives at one
+    set of points.
 =#
 
 
@@ -239,7 +238,7 @@ function verification_test_side(problem::Problem, equation::Equation, term::Term
         push!(
             messages,
             "equation $name varies a nonlocal average; averages may only appear on the " *
-                "flux side of a term (as inputs to laws)",
+                "flux side of a term (as inputs to constitutive laws)",
         )
         return messages
     end
@@ -426,15 +425,16 @@ end
 """
     binding_label(binding)
 
-XXXX Return the name of `binding` (with its law's, when it has a name of its own),
-followed by
-the parameters and initial state that vary through the body, if any:
+XXXX Return the name of `binding` (with its constitutive law's, when it has a name of its
+own), followed by the parameters and initial state that vary through the body, if any:
 `NeoHookean (varying shear_modulus)`, `rubber: NeoHookean (varying initial κ)`.
 """
-function binding_label(binding::Constitutive)
-    law = string(law_name(binding.law))
+function binding_label(binding::ConstitutiveClosure)
+    constitutive_law = string(constitutive_law_name(binding.constitutive_law))
     name = binding_name(binding)
-    label = name === law_name(binding.law) ? law : "$name: $law"
+    label =
+        name === constitutive_law_name(binding.constitutive_law) ? constitutive_law :
+        "$name: $constitutive_law"
     varying = String[string(parameter) for parameter in keys(binding.parameters)]
     append!(varying, ["initial $variable" for variable in keys(binding.initial_state)])
     if isempty(varying)
@@ -447,20 +447,20 @@ end
 """
     verification_constitutive(problem)
 
-XXXX Rule 6: return a message for every binding whose inputs do not match its law's declared
-slots, every inconsistent dependency declaration, and every output vertex that names an
-output its law does not have.
+XXXX Rule 6: return a message for every binding whose inputs do not match its constitutive
+law's declared slots, every inconsistent dependency declaration, and every output vertex
+that names an output its constitutive law does not have.
 """
 function verification_constitutive(problem::Problem)
     messages = String[]
 
-    # Each binding must match its law's declared input slots.
+    # Each binding must match its constitutive law's declared input slots.
     for binding in problem_constitutive(problem)
         append!(messages, binding_issues(binding, problem.fields))
-        append!(messages, dependency_issues(binding.law))
+        append!(messages, dependency_issues(binding.constitutive_law))
     end
 
-    # Each output vertex must name an output the law has.
+    # Each output vertex must name an output the constitutive law has.
     for (equation, term) in problem_terms(problem)
         for vertex in collect_vertices(term_flux(term))
             if vertex isa ConstitutiveOutput
@@ -470,7 +470,7 @@ function verification_constitutive(problem::Problem)
                     push!(
                         messages,
                         "equation $(equation_name(equation)) uses output " *
-                            "$(vertex.name) of law $(law_name(
+                            "$(vertex.name) of constitutive law $(constitutive_law_name(
                                 constitutive_law(vertex),
                             )); " *
                             "please choose from: " *
@@ -498,8 +498,8 @@ function dependency_issues(law::AbstractConstitutiveLaw)
         if !haskey(outputs, output_name)
             push!(
                 messages,
-                "law $(law_name(law)) declares dependencies for unknown output " *
-                    "$output_name",
+                "law $(constitutive_law_name(law)) declares dependencies for unknown " *
+                    "output $output_name",
             )
         end
 
@@ -508,8 +508,8 @@ function dependency_issues(law::AbstractConstitutiveLaw)
             if !haskey(inputs, slot)
                 push!(
                     messages,
-                    "law $(law_name(law)) output $output_name depends on unknown " *
-                        "input $slot",
+                    "law $(constitutive_law_name(law)) output $output_name depends on " *
+                        "unknown input $slot",
                 )
             end
         end
@@ -525,9 +525,8 @@ end
 """
     verification_interpolations(problem)
 
-XXXX Rule 7: return a message for every field whose interpolation family is not
-supported, for
-every element-local field (whose static condensation is not yet written), and for every
+XXXX Rule 7: return a message for every field whose interpolation family is not supported,
+for every element-local field (whose static condensation is not yet written), and for every
 operator applied to a field whose interpolation is not regular enough for it (see
 [`verification_regularity`](@ref)).
 """
@@ -555,11 +554,10 @@ end
 """
     verification_regularity(problem)
 
-XXXX Rule 7: return a message for every operator (or kinematic vertex) applied, on
-either side
-of a weak term, to a field of a supported family whose conformity is too weak for it (see
-[`supports_operator`](@ref)), such as a second gradient of a ``C^0`` Lagrange field. Each
-field and kind of operator is reported once.
+XXXX Rule 7: return a message for every operator (or kinematic vertex) applied, on either
+side of a weak term, to a field of a supported family whose conformity is too weak for it
+(see [`supports_operator`](@ref)), such as a second gradient of a ``C^0`` Lagrange field.
+Each field and kind of operator is reported once.
 """
 function verification_regularity(problem::Problem)
     messages = String[]
@@ -621,8 +619,8 @@ end
 XXXX Rule 8: return the messages of [`verification_schedule`](@ref), of
 [`verification_boundary_condition`](@ref) for every condition as written, and, phase by
 phase, of [`verification_conflicts`](@ref) and (in strict mode) one for every non-standard
-trace that is left defaulted to zero. When the problem has several phases, the messages
-that belong to one phase name it.
+trace that is left defaulted to zero. When the problem has several phases, the messages that
+belong to one phase name it.
 """
 function verification_boundary_conditions(problem::Problem)
     messages = String[]
@@ -736,11 +734,10 @@ end
     verification_boundary_condition(problem, bc)
 
 XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it
-cannot
-act on; targets a trace that the weak form does not produce; pairs a quantity with a trace
-it is not conjugate to; cannot be imposed by the field's interpolation; selects components
-badly; has a value of the wrong shape; or depends on the solution in a way its category
-does not allow.
+cannot act on; targets a trace that the weak form does not produce; pairs a quantity with a
+trace it is not conjugate to; cannot be imposed by the field's interpolation; selects
+components badly; has a value of the wrong shape; or depends on the solution in a way its
+category does not allow.
 """
 function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryCondition)
     messages = String[]
@@ -815,10 +812,9 @@ end
     verification_condition_value(bc, target, location)
 
 XXXX Return a message for every badly formed component selection of `bc`, every value of the
-wrong shape for the field `target` it is written on, a dependence on the current position
-by anything but a follower load, and a [`Robin`](@ref) value on anything but a natural
-condition.
-`location` names the regions in the messages.
+wrong shape for the field `target` it is written on, a dependence on the current position by
+anything but a follower load, and a [`Robin`](@ref) value on anything but a natural
+condition. `location` names the regions in the messages.
 """
 function verification_condition_value(
     bc::AbstractBoundaryCondition,
@@ -869,11 +865,10 @@ end
     verification_conflicts(problem, conditions)
 
 XXXX Return a message for every pair of claims (by `conditions`, or by boundary terms
-written in
-the equations) on overlapping components of the same trace on the same region that cannot
-both hold: anything together with an essential condition, or two natural conditions. A
-natural condition and boundary terms written in the equations may share components, since
-the terms are part of the weak form and their sum is explicit there.
+written in the equations) on overlapping components of the same trace on the same region
+that cannot both hold: anything together with an essential condition, or two natural
+conditions. A natural condition and boundary terms written in the equations may share
+components, since the terms are part of the weak form and their sum is explicit there.
 """
 function verification_conflicts(problem::Problem, conditions)
     messages = String[]
@@ -1000,24 +995,26 @@ function verification_dependence(problem::Problem)
             continue
         end
 
-        # We gather every unknown the equation's terms depend on, and the laws they use.
+        # We gather every unknown the equation's terms depend on, and the constitutive laws they use.
         dependencies = Symbol[]
-        laws = Symbol[]
+        constitutive_laws = Symbol[]
         for term in terms
             for field in term_dependencies(term, assumption)
                 push_unique!(dependencies, field)
             end
             for binding in collect_constitutive(term_flux(term))
-                push_unique!(laws, law_name(binding.law))
+                law_label = constitutive_law_name(binding.constitutive_law)
+                push_unique!(constitutive_laws, law_label)
             end
         end
 
         # Undeclared fields were reported by rule 1, so only declared ones count here.
         if !any(field -> field in unknowns, dependencies)
-            hint = if isempty(laws)
+            hint = if isempty(constitutive_laws)
                 ""
             else
-                "; check the dependency declarations of " * join(string.(laws), ", ")
+                "; check the dependency declarations of " *
+                    join(string.(constitutive_laws), ", ")
             end
             push!(
                 messages,
@@ -1038,20 +1035,20 @@ end
     verification_nonlocal(problem)
 
 XXXX Rule 11: return a message for every nonlocal average of another average, and the
-messages
-of [`verification_lagged_state`](@ref).
+messages of [`verification_lagged_state`](@ref).
 
-Assembly evaluates the inputs of every average first, then the averages, then the laws
-that read them (see `assembly/kernels.jl`); a nested average would need a further pass.
+Assembly evaluates the inputs of every average first, then the averages, then the
+constitutive laws that read them (see `assembly/kernels.jl`); a nested average would need a
+further pass.
 
-When the averaged quantity depends only on the current global iterate (the equivalent
-strain of nonlocal damage, say), each point's local update stays local. When it is produced
-by the local update that reads it (the plastic strain of nonlocal plasticity), the local
-problems are coupled across the neighbourhood. A law cannot read an average of its own
+When the averaged quantity depends only on the current global iterate (the equivalent strain
+of nonlocal damage, say), each point's local update stays local. When it is produced by the
+local update that reads it (the plastic strain of nonlocal plasticity), the local problems
+are coupled across the neighbourhood. A constitutive law cannot read an average of its own
 current outputs (the graph cannot express the cycle, since a binding's inputs exist before
 its outputs), but it can read an average of its own *lagged* state, through
-[`StateOf`](@ref): the coupling is then iterated together with the global Newton
-iteration, and checked here like any other vertex.
+[`StateOf`](@ref): the coupling is then iterated together with the global Newton iteration,
+and checked here like any other vertex.
 """
 function verification_nonlocal(problem::Problem)
     messages = String[]
@@ -1074,54 +1071,57 @@ end
 """
     verification_lagged_state(problem)
 
-XXXX Rule 11: return a message for every [`StateOf`](@ref) vertex that names a law no
-binding
-of `problem` uses (or that several use), a state variable its law does not declare (see
-[`law_state`](@ref)), a tag other than the declared one, or a law without internal state,
-and for every one that is not beneath a nonlocal average, where alone the lag means
-something.
+XXXX Rule 11: return a message for every [`StateOf`](@ref) vertex that names a constitutive
+law no binding of `problem` uses (or that several use), a state variable its law does not
+declare (see [`constitutive_law_state`](@ref)), a tag other than the declared one, or a
+constitutive law without internal state, and for every one that is not beneath a nonlocal
+average, where alone the lag means something.
 """
 function verification_lagged_state(problem::Problem)
     messages = String[]
     bindings = problem_constitutive(problem)
 
-    # Every lagged state must resolve, by name, to exactly one binding, whose law declares
-    # it. A binding goes by its law's name unless it is given one of its own.
+    # Every lagged state must resolve, by name, to exactly one binding, whose constitutive
+    # law declares it. A binding goes by its constitutive law's name unless it is given one of its own.
     for vertex in problem_vertices(problem)
         if !(vertex isa StateOf)
             continue
         end
-        label = "StateOf($(repr(vertex.law)), $(repr(vertex.variable)))"
-        matches = filter(binding -> binding_name(binding) === vertex.law, bindings)
+        label = "StateOf($(repr(vertex.closure)), $(repr(vertex.variable)))"
+        matches =
+            filter(binding -> binding_name(binding) === vertex.closure, bindings)
         if isempty(matches)
             push!(messages, "$label names a binding that the problem does not use")
             continue
         elseif length(matches) > 1
             push!(
                 messages,
-                "$label is ambiguous: several bindings are called $(vertex.law); give " *
-                    "them distinct names with Constitutive(…; name = …)",
+                "$label is ambiguous: several bindings are called $(vertex.closure); " *
+                    "give them distinct names with ConstitutiveClosure(…; name = …)",
             )
             continue
         end
-        law = only(matches).law
-        declared = law_state(law)
+        constitutive_law = only(matches).constitutive_law
+        declared = constitutive_law_state(constitutive_law)
         if !haskey(declared, vertex.variable)
             valid = isempty(declared) ? "none" : join(string.(keys(declared)), ", ")
             push!(
                 messages,
-                "$label names a state variable that law $(vertex.law) does not declare, " *
-                    "please choose from: $valid",
+                "$label names a state variable that law $(vertex.closure) does not " *
+                    "declare, please choose from: $valid",
             )
         elseif declared[vertex.variable] != vertex.quantity
             push!(
                 messages,
-                "$label carries $(vertex.quantity), but law $(vertex.law) declares " *
+                "$label carries $(vertex.quantity), but law $(vertex.closure) declares " *
                     "$(declared[vertex.variable])",
             )
         end
-        if initial_state(law) === nothing
-            push!(messages, "$label reads law $(vertex.law), which carries no state")
+        if initial_state(constitutive_law) === nothing
+            push!(
+                messages,
+                "$label reads law $(vertex.closure), which carries no state"
+            )
         end
     end
 
@@ -1130,8 +1130,9 @@ function verification_lagged_state(problem::Problem)
         if vertex isa StateOf
             push!(
                 messages,
-                "StateOf($(repr(vertex.law)), $(repr(vertex.variable))) is not beneath a " *
-                    "nonlocal average; a law reads its own state directly",
+                "StateOf($(repr(vertex.closure)), $(repr(vertex.variable))) is not " *
+                    "beneath a nonlocal average; a constitutive law reads its own state " *
+                    "directly",
             )
         end
     end
@@ -1162,8 +1163,7 @@ end
     vertices_outside_averages(problem)
 
 XXXX Return every distinct vertex of `problem` that can be reached from a term without
-passing
-through a nonlocal average.
+passing through a nonlocal average.
 """
 function vertices_outside_averages(problem::Problem)
     vertices = AbstractVertex[]
@@ -1200,12 +1200,11 @@ end
 """
     verification_time_integration(problem)
 
-XXXX Rule 12: return a message for every entry of the `time_integration` of `problem`
-that names
-an undeclared field, the messages of [`rate_issues`](@ref) for every [`Rate`](@ref), and a
-message for every [`Previous`](@ref) of a vertex that depends on no field (lagged state, or
-a law output that depends on no input), whose value at the start of the step is not
-something the history can hold.
+XXXX Rule 12: return a message for every entry of the `time_integration` of `problem` that
+names an undeclared field, the messages of [`rate_issues`](@ref) for every [`Rate`](@ref),
+and a message for every [`Previous`](@ref) of a vertex that depends on no field (lagged
+state, or a constitutive law output that depends on no input), whose value at the start of
+the step is not something the history can hold.
 """
 function verification_time_integration(problem::Problem)
     messages = String[]
@@ -1243,9 +1242,8 @@ end
 """
     rate_issues(problem, rate)
 
-XXXX Return a message when `rate` depends on no field; names, through its `field`, a
-field that
-its vertex does not depend on; is integrated by a declared field without an integrator;
+XXXX Return a message when `rate` depends on no field; names, through its `field`, a field
+that its vertex does not depend on; is integrated by a declared field without an integrator;
 depends on fields with different integrators without naming one; or has an order that its
 integrator does not define. Undeclared fields are left to rule 1.
 """
@@ -1329,9 +1327,9 @@ end
 
 XXXX Rule 13: return a message for everything stored at quadrature points that the terms of
 `problem` integrate with different rules on some reference shape (see
-[`point_data_items`](@ref)). Such data lives at the points of one rule: a law with state
-read by a stiffness at one point and by an inertia at three would carry two unrelated
-histories. It is never transferred between rules, so the terms must share their
+[`point_data_items`](@ref)). Such data lives at the points of one rule: a constitutive law
+with state read by a stiffness at one point and by an inertia at three would carry two
+unrelated histories. It is never transferred between rules, so the terms must share their
 quadrature. Automatic terms already do (see [`term_degree`](@ref)), so what is reported is
 an explicit degree that disagrees, or data read both in the volume and on facets.
 """
@@ -1380,13 +1378,11 @@ end
 """
     explain(problem)
 
-XXXX Return a human-readable summary of `problem`: its kinematic assumption, its
-dimensional
-reduction, its fields (with the physical axes each vector field lies along), its
-equations,
-laws, whether it is linear, the time integrator of each field, the history kept from one
-step to the next, how each term is integrated, and, phase by phase, the status of every
-derived boundary trace and the discrete conditions (at points and along edges).
+XXXX Return a human-readable summary of `problem`: its kinematic assumption, its dimensional
+reduction, its fields (with the physical axes each vector field lies along), its equations,
+constitutive laws, whether it is linear, the time integrator of each field, the history kept
+from one step to the next, how each term is integrated, and, phase by phase, the status of
+every derived boundary trace and the discrete conditions (at points and along edges).
 """
 function explain(problem::Problem)
     lines = String["Problem under $(kinematic_assumption(problem))"]
@@ -1406,10 +1402,15 @@ function explain(problem::Problem)
         )
     end
 
-    # Equations and laws.
+    # Equations and constitutive laws.
     push!(lines, "  equations: " * join(string.(equation_names(problem)), ", "))
-    law_names = [binding_label(binding) for binding in problem_constitutive(problem)]
-    push!(lines, "  laws: " * (isempty(law_names) ? "none" : join(law_names, ", ")))
+    constitutive_law_names =
+        [binding_label(binding) for binding in problem_constitutive(problem)]
+    push!(
+        lines,
+        "  constitutive_laws: " *
+            (isempty(constitutive_law_names) ? "none" : join(constitutive_law_names, ", "))
+    )
     push!(lines, "  linear (inferred): $(is_affine(problem))")
 
     # The time integrator of every field that has one.
@@ -1445,8 +1446,7 @@ end
     explain_phase(problem, phase, indent)
 
 XXXX Return the lines of [`explain`](@ref) for the phase `phase`: the status of every
-derived
-trace, and the discrete conditions, indented by `indent`.
+derived trace, and the discrete conditions, indented by `indent`.
 """
 function explain_phase(problem::Problem, phase, indent::String)
     lines = String[]

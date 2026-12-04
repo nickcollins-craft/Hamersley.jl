@@ -43,8 +43,8 @@ function small_strain_cosserat(; affine=true)
         affine=affine,
     )
     κ = ReferenceGradient(:ω)
-    law = Constitutive(
-        PlaceholderLaw(
+    law = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :cosserat_elasticity;
             inputs=(ε=CosseratStrainTensor(), κ=MaterialGradient(VectorField())),
             outputs=(σ=CosseratStress(), m=CoupleStress()),
@@ -127,8 +127,8 @@ end
 
         # A constitutive output beneath a kinematic map is still not allowed on the test
         # side.
-        law = Constitutive(
-            PlaceholderLaw(
+        law = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :strain_law;
                 inputs=(G=MaterialGradient(VectorField()),),
                 outputs=(E=CosseratStrainTensor(),),
@@ -140,8 +140,8 @@ end
             inputs=(E=output(law, :E),),
             quantity=CosseratStrainTensor(),
         )
-        stress = Constitutive(
-            PlaceholderLaw(
+        stress = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :stress;
                 inputs=(ε=CosseratStrainTensor(),),
                 outputs=(σ=CosseratStress(),),
@@ -172,8 +172,8 @@ end
             affine=true,
             name=:relative_strain,
         )
-        law = Constitutive(
-            PlaceholderLaw(
+        law = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :micromorphic;
                 inputs=(e=RelativeStrainTensor(),),
                 outputs=(s=RelativeStress(),),
@@ -202,8 +202,8 @@ end
             inputs=(G=ReferenceGradient(:u), ω=Value(:ω)),
             quantity=CosseratStrainTensor(),
         )
-        σ = Constitutive(
-            PlaceholderLaw(
+        σ = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :law;
                 inputs=(ε=CosseratStrainTensor(),),
                 outputs=(σ=CosseratStress(),),
@@ -263,8 +263,8 @@ function micromorphic_second_gradient(conditions; template=AuxiliaryGradientTemp
         affine=true,
         name=:relative_strain,
     )
-    law = Constitutive(
-        PlaceholderLaw(
+    law = ConstitutiveClosure(
+        PlaceholderConstitutiveLaw(
             :micromorphic_second_gradient;
             inputs=(e=RelativeStrainTensor(), K=MaterialGradient(TensorField())),
             outputs=(s=RelativeStress(), T=HyperStress()),

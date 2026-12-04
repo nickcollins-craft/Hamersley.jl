@@ -14,7 +14,7 @@ XXXX A grid of one quadrilateral and two triangles over ``[0, 2] × [0, 1]``, wi
 function mixed_grid()
     nodes = [
         Ferrite.Node(Ferrite.Vec{2}((x, y))) for (x, y) in
-        ((0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0), (1.0, 1.0), (2.0, 1.0))
+            ((0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (0.0, 1.0), (1.0, 1.0), (2.0, 1.0))
     ]
     cells = Union{Ferrite.Quadrilateral,Ferrite.Triangle}[
         Ferrite.Quadrilateral((1, 2, 5, 4)),
@@ -90,8 +90,8 @@ points_of(group) = Hamersley.points_per_entity(group)
         grid = mixed_grid()
         u = Field(:u, VectorField(), Lagrange, 1)
         ε = InfinitesimalStrain(:u)
-        elasticity = Constitutive(
-            IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        elasticity = ConstitutiveClosure(
+            IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=ε,),
         )
         stiffness = Term(Variation(ε), output(elasticity, :σ), ReferenceVolume())

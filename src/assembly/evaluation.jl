@@ -255,12 +255,12 @@ struct Lowering
     problem::Problem
     state::StepState
     group_index::Int
-    bindings::Vector{Constitutive}
+    bindings::Vector{ConstitutiveClosure}
     nodes::Vector{Any}
 end
 
 Lowering(problem::Problem, state::StepState, group_index::Int) =
-    Lowering(problem, state, group_index, Constitutive[], Any[])
+    Lowering(problem, state, group_index, ConstitutiveClosure[], Any[])
 
 
 """
@@ -310,9 +310,10 @@ function lower(vertex::ConstitutiveOutput, lowering::Lowering)
 
         # The inputs first, so that the laws they read come earlier.
         inputs = map(input -> lower(input, lowering), binding.inputs)
-        states = law_states(binding, lowering)
+        states = constitutive_law_states(binding, lowering)
         push!(lowering.bindings, binding)
-        push!(lowering.nodes, LawNode(binding.law, inputs, binding.parameters, states))
+        node = LawNode(binding.constitutive_law, inputs, binding.parameters, states)
+        push!(lowering.nodes, node)
         position = length(lowering.bindings)
     end
     return LawOutputNode{position,vertex.name}()
@@ -355,26 +356,26 @@ end
 
 
 """
-    law_states(binding, lowering)
+    constitutive_law_states(binding, lowering)
 
 XXXX Return the state vectors of the law of `binding` in the group being lowered, at
 ``t_n`` and
 in the iterate, with the [`GroupPoints`](@ref) that lays them out (the points of the cells
 its terms cover), or `nothing` for a law without state.
 """
-function law_states(binding::Constitutive, lowering::Lowering)
-    if initial_state(binding.law) === nothing
+function constitutive_law_states(binding::ConstitutiveClosure, lowering::Lowering)
+    if initial_state(binding.constitutive_law) === nothing
         return nothing
     end
     index = findfirst(known -> isequal(known, binding), lowering.state.bindings)
     key = (lowering.group_index, something(index, 0))
-    if !haskey(lowering.state.history.law_states, key)
+    if !haskey(lowering.state.history.constitutive_law_states, key)
         description = binding_description(binding)
         throw(ArgumentError("$description has no state stored in this group"))
     end
     return (
-        lowering.state.history.law_states[key],
-        lowering.state.iterate.law_states[key],
+        lowering.state.history.constitutive_law_states[key],
+        lowering.state.iterate.constitutive_law_states[key],
         lowering.state.state_points[key],
     )
 end
@@ -505,7 +506,7 @@ node_value(::PreviousNode{F,Op,Order}, context::PointContext) where {F,Op,Order}
         context.lifts[F],
         context.values[F],
         context.point,
-        context.history[F][Order + 1],
+        context.history[F][Order+1],
         Order,
         context.position,
     )
@@ -911,18 +912,24 @@ end
 XXXX Return why `vertex` cannot yet be evaluated under `assumption`, or `nothing` when
 it can.
 """
-vertex_issue(vertex::AbstractVertex, ::AbstractKinematicAssumption) =
-    "a $(nameof(typeof(vertex))) vertex"
+vertex_issue(
+    vertex::AbstractVertex,
+    ::AbstractKinematicAssumption
+) = "a $(nameof(typeof(vertex))) vertex"
 vertex_issue(::FieldLevelOperator, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::ConstitutiveOutput, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Rate{<:FieldLevelOperator}, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Previous{<:FieldLevelOperator}, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Previous{<:Rate{<:FieldLevelOperator}}, ::AbstractKinematicAssumption) =
     nothing
-vertex_issue(vertex::Rate, ::AbstractKinematicAssumption) =
-    "$(rate_label(vertex)), a rate of a derived quantity"
-vertex_issue(vertex::Previous, ::AbstractKinematicAssumption) =
-    "$(previous_label(vertex)), a previous value of a derived quantity"
+vertex_issue(
+    vertex::Rate,
+    ::AbstractKinematicAssumption
+) = "$(rate_label(vertex)), a rate of a derived quantity"
+vertex_issue(
+    vertex::Previous,
+    ::AbstractKinematicAssumption
+) = "$(previous_label(vertex)), a previous value of a derived quantity"
 
 function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumption)
     quantity = load.quantity
@@ -941,7 +948,7 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
     elseif depends_on_current_position(load.value) && assumption isa FiniteStrain
         return "a load that depends on the current position"
     elseif quantity isa Union{ReferencePressure,SpatialPressure} &&
-           (!selects_all(load.components) || load.value isa Robin)
+        (!selects_all(load.components) || load.value isa Robin)
         return "a pressure on some components, or with a Robin value"
     elseif !(load.components isa Union{AllComponents,SomeComponents,AllComponentsExcept})
         return "a load on $(nameof(typeof(load.components))) components"

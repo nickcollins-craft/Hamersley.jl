@@ -33,7 +33,7 @@ makedocs(;
         "Reference" => [
             "Core vocabulary" => "reference/core.md",
             "Time steps and integrators" => "reference/time.md",
-            "Materials" => "reference/materials.md",
+            "Constitutive laws" => "reference/constitutive.md",
             "Expressions" => "reference/expressions.md",
             "Formulation" => "reference/formulation.md",
             "Discretisation" => "reference/discretisation.md",

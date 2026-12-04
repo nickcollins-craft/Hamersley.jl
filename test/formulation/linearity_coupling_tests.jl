@@ -32,8 +32,8 @@ solver strategy, and the field coupling matrix.
         u = Field(:u, VectorField(), Lagrange, 1)
         ε = InfinitesimalStrain(:u)
         function maxwell(; affine, linear=nothing)
-            law = Constitutive(
-                PlaceholderLaw(
+            law = ConstitutiveClosure(
+                PlaceholderConstitutiveLaw(
                     :maxwell;
                     inputs=(
                         ε=InfinitesimalStrainTensor(),
@@ -100,8 +100,8 @@ solver strategy, and the field coupling matrix.
         u = Field(:u, VectorField(), Lagrange, 2)
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
         F = DeformationGradient(:u)
-        linear_piola = Constitutive(
-            PlaceholderLaw(
+        linear_piola = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :linear_piola;
                 inputs=(F=DeformationGradientTensor(),),
                 outputs=(P=FirstPiolaStress(),),
@@ -114,8 +114,8 @@ solver strategy, and the field coupling matrix.
             :u,
             Term(Variation(F), output(linear_piola, :P), ReferenceVolume()),
         )
-        fourier = Constitutive(
-            PlaceholderLaw(
+        fourier = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :fourier;
                 inputs=(g=MaterialGradient(ScalarField()),),
                 outputs=(q=MaterialFlux(),),
@@ -139,8 +139,8 @@ solver strategy, and the field coupling matrix.
         end
 
         # A source r = c T per unit current volume: ∫ δT c T dv = ∫ δT c T J dv_0.
-        source = Constitutive(
-            PlaceholderLaw(
+        source = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :source;
                 inputs=(T=Temperature(),),
                 outputs=(r=SpatialVolumeDensity(ScalarField()),),
@@ -163,8 +163,8 @@ solver strategy, and the field coupling matrix.
         @test Hamersley.coupling_matrix(small) == [true false; false true]
 
         # Over the reference volume the measure is fixed.
-        reference_source = Constitutive(
-            PlaceholderLaw(
+        reference_source = ConstitutiveClosure(
+            PlaceholderConstitutiveLaw(
                 :source;
                 inputs=(T=Temperature(),),
                 outputs=(r=ReferenceVolumeDensity(ScalarField()),),

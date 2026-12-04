@@ -485,9 +485,9 @@ vertex whose history is stored at quadrature points (see [`history_requirements`
 function point_data_items(problem::Problem)
     items = Tuple{String,Function}[]
     for binding in problem_constitutive(problem)
-        if initial_state(binding.law) !== nothing
+        if initial_state(binding.constitutive_law) !== nothing
             name = binding_name(binding)
-            reads = vertex -> reads_law_state(vertex, binding, name)
+            reads = vertex -> reads_constitutive_law_state(vertex, binding, name)
             push!(items, ("the state of $(binding_description(binding))", reads))
         end
     end
@@ -510,19 +510,23 @@ XXXX Return `true` when some vertex of the test side or flux of `term` satisfies
 """
 term_reads(term::Term, reads) =
     any(reads, collect_vertices(term_test(term))) ||
-    any(reads, collect_vertices(term_flux(term)))
+        any(reads, collect_vertices(term_flux(term)))
 
 
 """
-    reads_law_state(vertex, binding, name)
+    reads_constitutive_law_state(vertex, binding, name)
 
 XXXX Return `true` when `vertex` reads the state of the law of `binding`, called `name` (see
 [`binding_name`](@ref)): as one of its outputs, or as lagged state.
 """
-reads_law_state(vertex::ConstitutiveOutput, binding::Constitutive, ::Symbol) =
-    isequal(vertex.constitutive, binding)
-reads_law_state(vertex::StateOf, ::Constitutive, name::Symbol) = vertex.law === name
-reads_law_state(::AbstractVertex, ::Constitutive, ::Symbol) = false
+reads_constitutive_law_state(
+    vertex::ConstitutiveOutput,
+    binding::ConstitutiveClosure,
+    ::Symbol,
+) = isequal(vertex.constitutive, binding)
+reads_constitutive_law_state(vertex::StateOf, ::ConstitutiveClosure, name::Symbol) =
+    vertex.closure === name
+reads_constitutive_law_state(::AbstractVertex, ::ConstitutiveClosure, ::Symbol) = false
 
 
 """
@@ -642,8 +646,10 @@ function quadrature_summary(term::Term, problem::Problem)
     if choice isa AutomaticQuadrature
         used = [term_degree(term, problem, shape) for shape in QUADRATURE_SHAPES]
         degrees = join(
-            ["$degree on $(shape_label(shape))" for
-             (degree, shape) in zip(used, QUADRATURE_SHAPES)],
+            [
+                "$degree on $(shape_label(shape))" for
+                (degree, shape) in zip(used, QUADRATURE_SHAPES)
+            ],
             ", ",
         )
         summary = "automatic, degree $degrees"

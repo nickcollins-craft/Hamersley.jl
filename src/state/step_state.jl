@@ -1,26 +1,29 @@
 #=
-YYYY
-The state of a step.
+YYYY The state of a step.
 
 While a step from ``t_n`` to ``t_{n+1}`` is solved, every value the assembly reads has one
 of three roles (see the time-integration design page):
 
 - **history**: the converged past (each field's value at ``t_n`` and whichever rates its
-  integrator keeps, and the internal state of every law at ``t_n``). It is fixed for the
-  whole step, read through views that cannot be written, and changed only by `commit!`.
-- **iterate**: what Newton's method replaces (the solution vector, and the law states that
-  the current solution implies). Every derivative is taken with respect to it alone.
+  integrator keeps, and the internal state of every constitutive law at ``t_n``). It is
+  fixed for the whole step, read through views that cannot be written, and changed only by
+  `commit!`.
+- **iterate**: what Newton's method replaces (the solution vector, and the constitutive law
+  states that the current solution implies). Every derivative is taken with respect to it
+  alone.
 - **lagged**: copies of the iterate held fixed while it changes, and refreshed outside the
-  Newton iteration (the law states that `StateOf` reads, refreshed every iteration).
+  Newton iteration (the constitutive law states that `StateOf` reads, refreshed every
+  iteration).
 
 A cut-back discards the iterate and the lagged values and leaves the history alone, so
 rolling back never has to restore anything.
 
-Law states live at the points of one integration group (see `integration_groups.jl`), and
-are indexed by group, by cell (or facet) and by point. A group may hold the points of
-several materials (terms restricted to different cell sets), so each law's states are
-stored only at the points of the cells its own terms cover, with a layout of their own.
-The verification makes sure that each law with state is read by one group per subdomain.
+Constitutive law states live at the points of one integration group (see
+`integration_groups.jl`), and are indexed by group, by cell (or facet) and by point. A group
+may hold the points of several materials (terms restricted to different cell sets), so each
+constitutive law's states are stored only at the points of the cells its own terms cover,
+with a layout of their own. The verification makes sure that each constitutive law with
+state is read by one group per subdomain.
 =#
 
 
@@ -65,9 +68,8 @@ end
 """
     GroupPoints(entities, position, points)
 
-XXXX Where the quadrature points of one integration group are stored: every cell (or
-facet) that
-some term of the group covers, and the number of points on each.
+XXXX Where the quadrature points of one integration group are stored: every cell (or facet)
+that some term of the group covers, and the number of points on each.
 
 # Fields
 - `entities::Vector{E}`: the cells (`Int`) or facets (`Ferrite.FacetIndex`), in order.
@@ -117,17 +119,16 @@ point_count(points::GroupPoints) = length(points.entities) * points.points
 """
     FieldLevels(field, integrator, dofs, levels)
 
-XXXX The history of one field: its value at ``t_n`` and the rates its integrator keeps,
-over its
-own degrees of freedom.
+XXXX The history of one field: its value at ``t_n`` and the rates its integrator keeps, over
+its own degrees of freedom.
 
 # Fields
 - `field::Symbol`: the name of the field.
-- `integrator::AbstractTimeIntegrator`: the field's integrator (`QuasiStatic()` for a
-  field without one, whose history is its value alone).
+- `integrator::AbstractTimeIntegrator`: the field's integrator (`QuasiStatic()` for a field
+  without one, whose history is its value alone).
 - `dofs::Vector{Int}`: the field's global degrees of freedom.
-- `levels::Vector{Vector{Float64}}`: `levels[k + 1]` is the time derivative of order
-  ``k`` at ``t_n``, over `dofs`.
+- `levels::Vector{Vector{Float64}}`: `levels[k + 1]` is the time derivative of order ``k``
+  at ``t_n``, over `dofs`.
 """
 struct FieldLevels
     field::Symbol
@@ -140,8 +141,9 @@ end
 """
     StateKey
 
-The key of the states of one law in one group: `(group, binding)`, the positions of the
-integration group and of the binding among the stateful bindings of the problem.
+XXXX The key of the states of one constitutive law in one group: `(group, binding)`, the
+positions of the integration group and of the binding among the stateful bindings of the
+problem.
 """
 const StateKey = Tuple{Int,Int}
 
@@ -151,50 +153,50 @@ const StateKey = Tuple{Int,Int}
 # ---------------------------------------------------------------------------------------- #
 
 """
-    StepHistory(t_n, fields, law_states)
+    StepHistory(t_n, fields, constitutive_law_states)
 
 XXXX The converged state at the start of the step.
 
 # Fields
 - `t_n::Base.RefValue{Float64}`: the time at the start of the step.
 - `fields::Vector{FieldLevels}`: the history of every field, in declaration order.
-- `law_states::Dict{StateKey,Vector}`: the state of every law with state, per group, at
-  every point.
+- `constitutive_law_states::Dict{StateKey,Vector}`: the state of every constitutive law with state, per
+  group, at every point.
 """
 struct StepHistory
     t_n::Base.RefValue{Float64}
     fields::Vector{FieldLevels}
-    law_states::Dict{StateKey,Vector}
+    constitutive_law_states::Dict{StateKey,Vector}
 end
 
 
 """
-    StepIterate(solution, law_states)
+    StepIterate(solution, constitutive_law_states)
 
 XXXX The current Newton iterate.
 
 # Fields
 - `solution::Vector{Float64}`: the global solution vector at the end of the step.
-- `law_states::Dict{StateKey,Vector}`: the law states the current solution implies,
-  written by the laws as they are evaluated.
+- `constitutive_law_states::Dict{StateKey,Vector}`: the constitutive law states the current
+  solution implies, written by the constitutive laws as they are evaluated.
 """
 struct StepIterate
     solution::Vector{Float64}
-    law_states::Dict{StateKey,Vector}
+    constitutive_law_states::Dict{StateKey,Vector}
 end
 
 
 """
-    StepLagged(law_states)
+    StepLagged(constitutive_law_states)
 
 XXXX Copies of the iterate held fixed while it changes.
 
 # Fields
-- `law_states::Dict{StateKey,Vector}`: the states of the laws that a [`StateOf`](@ref)
-  reads, as they stood when the current iteration began.
+- `constitutive_law_states::Dict{StateKey,Vector}`: the states of the constitutive laws that a
+  [`StateOf`](@ref) reads, as they stood when the current iteration began.
 """
 struct StepLagged
-    law_states::Dict{StateKey,Vector}
+    constitutive_law_states::Dict{StateKey,Vector}
 end
 
 
@@ -202,24 +204,25 @@ end
     StepState(problem, grid; dofhandler = build_dofhandler(problem, grid), t_0 = 0.0)
 
 XXXX The state of a step of `problem` on `grid`, set to its initial value at the time `t_0`:
-zero solution and rates, and every law at its [`initial_state`](@ref), with the variables
-its binding gives initial values for evaluated at each point (see [`Constitutive`](@ref)).
-How initial values and rates of the fields are declared is not yet decided (see the
-time-integration design page).
+zero solution and rates, and every constitutive law at its [`initial_state`](@ref), with the
+variables its binding gives initial values for evaluated at each point (see
+[`ConstitutiveClosure`](@ref)). How initial values and rates of the fields are declared is
+not yet decided (see the time-integration design page).
 
 # Fields
 - `groups::Vector{IntegrationGroup}`: the integration groups of the problem on the grid.
 - `points::Vector{GroupPoints}`: where each group's points are stored.
-- `bindings::Vector{Constitutive}`: the bindings of laws with state.
-- `state_points::Dict{StateKey,GroupPoints}`: where the states of each law are stored in
-  each group: the points of the cells (or facets) that the law's terms cover, which is
-  all of the group's points only when the law acts everywhere the group does.
+- `bindings::Vector{ConstitutiveClosure}`: the bindings of constitutive laws with state.
+- `state_points::Dict{StateKey,GroupPoints}`: where the states of each constitutive law are
+  stored in each group: the points of the cells (or facets) that the constitutive law's
+  terms cover, which is all of the group's points only when the constitutive law acts
+  everywhere the group does.
 - `history::StepHistory`, `iterate::StepIterate`, `lagged::StepLagged`: the three roles.
 """
 struct StepState
     groups::Vector{IntegrationGroup}
     points::Vector{GroupPoints}
-    bindings::Vector{Constitutive}
+    bindings::Vector{ConstitutiveClosure}
     state_points::Dict{StateKey,GroupPoints}
     history::StepHistory
     iterate::StepIterate
@@ -238,25 +241,25 @@ function StepState(
     if !isempty(requirements.points)
         not_yet_implemented(
             "storing the history of derived quantities at quadrature points " *
-            "(PointHistory), which needs the value types of the compiled kernels",
+                "(PointHistory), which needs the value types of the compiled kernels",
         )
     end
 
     groups = integration_groups(problem, grid)
     points = GroupPoints[GroupPoints(group) for group in groups]
-    bindings = Constitutive[
+    bindings = ConstitutiveClosure[
         binding for binding in problem_constitutive(problem) if
-        initial_state(binding.law) !== nothing
+        initial_state(binding.constitutive_law) !== nothing
     ]
 
-    # Every law with state gets its initial state at every point of the cells (or facets)
+    # Every constitutive law with state gets its initial state at every point of the cells (or facets)
     # that its own terms cover in each group that reads it.
     history_states = Dict{StateKey,Vector}()
     state_points = Dict{StateKey,GroupPoints}()
     for (group_index, group) in enumerate(groups)
         for (binding_index, binding) in enumerate(bindings)
             name = binding_name(binding)
-            reads = vertex -> reads_law_state(vertex, binding, name)
+            reads = vertex -> reads_constitutive_law_state(vertex, binding, name)
             readers = filter(member -> term_reads(member.term, reads), group.terms)
             if isempty(readers)
                 continue
@@ -268,9 +271,9 @@ function StepState(
         end
     end
 
-    # The lag only concerns laws whose state some StateOf reads.
+    # The lag only concerns constitutive laws whose state some StateOf reads.
     lagged_names = Symbol[
-        vertex.law for vertex in problem_vertices(problem) if vertex isa StateOf
+        vertex.closure for vertex in problem_vertices(problem) if vertex isa StateOf
     ]
     lagged_keys = [
         key for key in keys(history_states) if
@@ -295,20 +298,19 @@ end
 """
     initial_states(binding, group, points, grid, t_0)
 
-XXXX Return the initial state of the law of `binding` at every point of `points` (in
-the order
-of [`point_slot`](@ref)), in the integration group `group` of `grid`, at the time `t_0`:
-the law's [`initial_state`](@ref) everywhere, with the variables the binding gives initial
-values for evaluated at each point's reference position.
+XXXX Return the initial state of the constitutive law of `binding` at every point of
+`points` (in the order of [`point_slot`](@ref)), in the integration group `group` of `grid`,
+at the time `t_0`: the constitutive law's [`initial_state`](@ref) everywhere, with the
+variables the binding gives initial values for evaluated at each point's reference position.
 """
 function initial_states(
-    binding::Constitutive,
+    binding::ConstitutiveClosure,
     group::IntegrationGroup,
     points::GroupPoints,
     grid::Ferrite.AbstractGrid,
     t_0::Float64,
 )
-    default = initial_state(binding.law)
+    default = initial_state(binding.constitutive_law)
     if isempty(binding.initial_state)
         return [deepcopy(default) for _ in 1:point_count(points)]
     end
@@ -331,8 +333,7 @@ end
     point_positions(group, points, grid)
 
 XXXX Return the reference position of every point of `points` in the integration group
-`group`
-of `grid`, in the order of [`point_slot`](@ref).
+`group` of `grid`, in the order of [`point_slot`](@ref).
 """
 function point_positions(
     group::IntegrationGroup,
@@ -422,41 +423,41 @@ function history_level(state::StepState, field::Symbol, order::Integer)
         throw(
             ArgumentError(
                 "the history of field $field keeps orders 0 to " *
-                "$(length(entry.levels) - 1), not $order",
+                    "$(length(entry.levels) - 1), not $order",
             ),
         )
     end
-    return ReadOnlyArray(entry.levels[order + 1])
+    return ReadOnlyArray(entry.levels[order+1])
 end
 
 
 """
-    history_law_state(state, key)
+    history_constitutive_law_state(state, key)
 
-XXXX Return, read-only, the states at ``t_n`` of the law and group of `key`.
+XXXX Return, read-only, the states at ``t_n`` of the constitutive law and group of `key`.
 """
-history_law_state(state::StepState, key::StateKey) =
-    ReadOnlyArray(state.history.law_states[key])
-
-
-"""
-    iterate_law_state(state, key)
-
-XXXX Return the states of the law and group of `key` in the current iterate, which the law
-overwrites as it is evaluated.
-"""
-iterate_law_state(state::StepState, key::StateKey) = state.iterate.law_states[key]
+history_constitutive_law_state(state::StepState, key::StateKey) =
+    ReadOnlyArray(state.history.constitutive_law_states[key])
 
 
 """
-    lagged_law_state(state, key)
+    iterate_constitutive_law_state(state, key)
 
-XXXX Return, read-only, the states of the law and group of `key` as they stood when the
-current
-iteration began, as a [`StateOf`](@ref) reads them.
+XXXX Return the states of the constitutive law and group of `key` in the current iterate,
+which the constitutive law overwrites as it is evaluated.
 """
-lagged_law_state(state::StepState, key::StateKey) =
-    ReadOnlyArray(state.lagged.law_states[key])
+iterate_constitutive_law_state(state::StepState, key::StateKey) =
+    state.iterate.constitutive_law_states[key]
+
+
+"""
+    lagged_constitutive_law_state(state, key)
+
+XXXX Return, read-only, the states of the constitutive law and group of `key` as they stood
+when the current iteration began, as a [`StateOf`](@ref) reads them.
+"""
+lagged_constitutive_law_state(state::StepState, key::StateKey) =
+    ReadOnlyArray(state.lagged.constitutive_law_states[key])
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -492,8 +493,8 @@ end
     begin_step!(state, step)
 
 XXXX Start solving `step`: fill each field of the iterate with its integrator's
-[`predictor!`](@ref), restart every law from its state at ``t_n``, and take the lagged
-snapshots from it. Essential values at ``t_{n+1}`` are applied to the iterate by the
+[`predictor!`](@ref), restart every constitutive law from its state at ``t_n``, and take the
+lagged snapshots from it. Essential values at ``t_{n+1}`` are applied to the iterate by the
 constraint handler, which is not yet built.
 """
 function begin_step!(state::StepState, step::TimeStep)
@@ -502,8 +503,14 @@ function begin_step!(state::StepState, step::TimeStep)
         solution = view(state.iterate.solution, entry.dofs)
         predictor!(solution, entry.integrator, entry.levels, step)
     end
-    copy_states!(state.iterate.law_states, state.history.law_states)
-    copy_states!(state.lagged.law_states, state.iterate.law_states)
+    copy_states!(
+        state.iterate.constitutive_law_states,
+        state.history.constitutive_law_states
+    )
+    copy_states!(
+        state.lagged.constitutive_law_states,
+        state.iterate.constitutive_law_states
+    )
     return state
 end
 
@@ -511,13 +518,15 @@ end
 """
     begin_iteration!(state)
 
-XXXX Start a Newton iteration: refresh the lagged snapshots from the current iterate,
-so that a
-[`StateOf`](@ref) reads the states of the previous iteration (and, at the first, those of
-``t_n``), however the passes of the assembly are ordered.
+XXXX Start a Newton iteration: refresh the lagged snapshots from the current iterate, so
+that a [`StateOf`](@ref) reads the states of the previous iteration (and, at the first,
+those of ``t_n``), however the passes of the assembly are ordered.
 """
 function begin_iteration!(state::StepState)
-    copy_states!(state.lagged.law_states, state.iterate.law_states)
+    copy_states!(
+        state.lagged.constitutive_law_states,
+        state.iterate.constitutive_law_states,
+    )
     return state
 end
 
@@ -526,8 +535,8 @@ end
     commit!(state, step)
 
 XXXX Accept the converged iterate as the end of `step`: update each field's history with its
-integrator ([`update_history!`](@ref)), take the law states of the iterate as those of the
-new ``t_n``, and advance the time to the end of the step.
+integrator ([`update_history!`](@ref)), take the constitutive law states of the iterate as
+those of the new ``t_n``, and advance the time to the end of the step.
 """
 function commit!(state::StepState, step::TimeStep)
     check_step_start(state, step)
@@ -535,7 +544,10 @@ function commit!(state::StepState, step::TimeStep)
         converged = state.iterate.solution[entry.dofs]
         update_history!(entry.integrator, entry.levels, converged, step)
     end
-    copy_states!(state.history.law_states, state.iterate.law_states)
+    copy_states!(
+        state.history.constitutive_law_states,
+        state.iterate.constitutive_law_states
+    )
     state.history.t_n[] = end_time(step)
     return state
 end
@@ -544,17 +556,22 @@ end
 """
     rollback!(state)
 
-XXXX Discard the iterate and the lagged values after a failed step: each field returns
-to its
-value at ``t_n``, and every law to its state there. The history is untouched, since nothing
-writes to it during a step.
+XXXX Discard the iterate and the lagged values after a failed step: each field returns to
+its value at ``t_n``, and every constitutive law to its state there. The history is
+untouched, since nothing writes to it during a step.
 """
 function rollback!(state::StepState)
     for entry in state.history.fields
         view(state.iterate.solution, entry.dofs) .= first(entry.levels)
     end
-    copy_states!(state.iterate.law_states, state.history.law_states)
-    copy_states!(state.lagged.law_states, state.history.law_states)
+    copy_states!(
+        state.iterate.constitutive_law_states,
+        state.history.constitutive_law_states
+    )
+    copy_states!(
+        state.lagged.constitutive_law_states,
+        state.history.constitutive_law_states
+    )
     return state
 end
 
@@ -570,7 +587,7 @@ function check_step_start(state::StepState, step::TimeStep)
         throw(
             ArgumentError(
                 "the step starts at t = $(start_time(step)), but the converged state is " *
-                "at t = $(start_time(state))",
+                    "at t = $(start_time(state))",
             ),
         )
     end

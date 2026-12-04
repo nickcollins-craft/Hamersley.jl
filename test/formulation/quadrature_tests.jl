@@ -235,7 +235,7 @@ struct UnknownVertex <: Hamersley.AbstractVertex end
         )
         @test length(messages) == 1
         @test occursin(
-            "the state of law plastic is stored at quadrature points",
+            "the state of constitutive law plastic is stored at quadrature points",
             only(messages),
         )
         @test occursin("on triangles", only(messages))

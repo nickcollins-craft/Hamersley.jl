@@ -216,9 +216,9 @@ configuration.
 
 # Examples
 ```julia
-equivalent = Constitutive(equivalent_strain_law, (ε = InfinitesimalStrain(:u),))
+equivalent = ConstitutiveClosure(equivalent_strain_law, (ε = InfinitesimalStrain(:u),))
 ẽ = NonlocalAverage(output(equivalent, :e); kernel = BellKernel(0.01))
-damage = Constitutive(damage_law, (ε = InfinitesimalStrain(:u), ẽ = ẽ))
+damage = ConstitutiveClosure(damage_law, (ε = InfinitesimalStrain(:u), ẽ = ẽ))
 ```
 """
 struct NonlocalAverage{
@@ -254,11 +254,11 @@ subvertices(average::NonlocalAverage) = (average.vertex,)
 # ---------------------------------------------------------------------------------------- #
 
 """
-    StateOf(law, variable; quantity)
+    StateOf(closure, variable; quantity)
 
-XXXX The internal state variable `variable` of the law of the binding called `law` (see
-[`binding_name`](@ref): the law's own name, unless the binding was given another), as it
-stood at the *previous* global iteration, tagged `quantity`.
+XXXX The internal state variable `variable` of the law of the [`ConstitutiveClosure`](@ref)
+called `closure` (see [`binding_name`](@ref): the law's own name, unless the closure was
+given another), as it stood at the *previous* global iteration, tagged `quantity`.
 
 This is how an integral-type model averages a quantity that its own local update produces,
 as nonlocal plasticity averages its plastic strain: the yield function at a point reads
@@ -273,29 +273,29 @@ dependence on its inputs carries the coupling).
 The binding is named rather than given, because its inputs, which contain the average,
 must exist before it does. When two bindings use the same law (nonlocal plasticity with
 different parameters in two regions, say), each is given a name of its own,
-`Constitutive(…; name = :clay)`, and `StateOf(:clay, :κ; …)` refers to it. The formulation
-verification resolves the name, and checks that the law declares the variable with this
-tag (see [`law_state`](@ref)), that it carries internal state, and that the vertex is
-averaged.
+`ConstitutiveClosure(…; name = :clay)`, and `StateOf(:clay, :κ; …)` refers to it. The
+formulation verification resolves the name, and checks that the law declares the variable
+with this tag (see [`constitutive_law_state`](@ref)), that it carries internal state, and
+that the vertex is averaged.
 
 The implicit-gradient form, with the nonlocal plastic strain as a field of its own,
 needs none of this: the field breaks the cycle, and Newton's method solves the coupling
 with a consistent tangent.
 
 # Fields
-- `law::Symbol`: the name of the binding (see [`binding_name`](@ref)).
+- `closure::Symbol`: the name of the constitutive closure (see [`binding_name`](@ref)).
 - `variable::Symbol`: the name of the state variable.
 - `quantity::Q`: the quantity tag of the state variable.
 """
 struct StateOf{Q<:AbstractQuantity} <: AbstractVertex
-    law::Symbol
+    closure::Symbol
     variable::Symbol
     quantity::Q
 end
 
 
-StateOf(law::Symbol, variable::Symbol; quantity::AbstractQuantity) =
-    StateOf(law, variable, quantity)
+StateOf(closure::Symbol, variable::Symbol; quantity::AbstractQuantity) =
+    StateOf(closure, variable, quantity)
 
 
 # The lagged state carries its declared tag, depends on no field of the current iterate,

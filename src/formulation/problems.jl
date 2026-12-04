@@ -361,10 +361,10 @@ problem_terms(problem::Problem, phase) = vcat(
 """
     problem_constitutive(problem)
 
-XXXX Return the distinct [`Constitutive`](@ref) bindings used anywhere in `problem`.
+XXXX Return the distinct [`ConstitutiveClosure`](@ref) bindings used anywhere in `problem`.
 """
 function problem_constitutive(problem::Problem)
-    bindings = Constitutive[]
+    bindings = ConstitutiveClosure[]
     for (_, term) in problem_terms(problem)
         # A binding may feed several terms, so each one is only reported once.
         for vertex in (term_test(term), term_flux(term))

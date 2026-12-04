@@ -39,10 +39,11 @@ end
 """
     collect_constitutive(vertex)
 
-XXXX Return the distinct [`Constitutive`](@ref) bindings used anywhere beneath `vertex`.
+XXXX Return the distinct [`ConstitutiveClosure`](@ref) bindings used anywhere beneath
+`vertex`.
 """
 function collect_constitutive(vertex::AbstractVertex)
-    bindings = Constitutive[]
+    bindings = ConstitutiveClosure[]
     for subvertex in collect_vertices(vertex)
         # Several outputs of the same binding should only report it once.
         if subvertex isa ConstitutiveOutput

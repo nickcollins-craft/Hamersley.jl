@@ -7,7 +7,7 @@ The package is organised in layers, each of which only uses the ones above it:
 
 - `core/`: the vocabulary (configurations, kinematic assumptions, quantity tags, traces,
   regions and prescribed values);
-- `materials/`: the constitutive law interface and the material library;
+- `constitutive/`: the constitutive law interface and the material library;
 - `expressions/`: the dataflow graph of a formulation (fields, operators, kinematics,
   pull-backs, constitutive bindings);
 - `formulation/`: weak terms, equations, boundary conditions, problems and the formulation
@@ -50,12 +50,12 @@ include("time/integrators.jl")
 
 # Constitutive laws only refer to quantity tags and time steps, so they come before the
 # graph.
-include("materials/interface.jl")
-include("materials/placeholder.jl")
-include("materials/local_solve.jl")
-include("materials/library/isotropic_linear_elasticity.jl")
-include("materials/library/neo_hookean.jl")
-include("materials/library/linear_inertia.jl")
+include("constitutive/interface.jl")
+include("constitutive/placeholder.jl")
+include("constitutive/local_solve.jl")
+include("constitutive/library/isotropic_linear_elasticity.jl")
+include("constitutive/library/neo_hookean.jl")
+include("constitutive/library/linear_inertia.jl")
 
 # The dataflow graph of a formulation.
 include("expressions/fields.jl")
@@ -64,7 +64,7 @@ include("expressions/kinematics.jl")
 include("expressions/transforms.jl")
 include("expressions/kinematic_maps.jl")
 include("expressions/nonlocal.jl")
-include("expressions/constitutive.jl")
+include("expressions/closures.jl")
 include("expressions/boundary_vertices.jl")
 include("expressions/traversal.jl")
 

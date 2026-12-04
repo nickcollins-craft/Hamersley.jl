@@ -317,7 +317,7 @@ also check that every kernel is inferred and allocates nothing per cell.
 ## Kernel generation
 
 The formulation graph is concretely typed already (a `Term` of a `Variation` of an
-`InfinitesimalStrain`, paired with the output of a `Constitutive` binding of an
+`InfinitesimalStrain`, paired with the output of a `ConstitutiveClosure` binding of an
 `IsotropicLinearElasticity`, is one concrete type), but two things keep a kernel that walks
 it from being type-stable: the terms are reached through abstract fields, and a field's name
 is a value (`Value(:u).field`), so whether a vertex varies along a field can only be known

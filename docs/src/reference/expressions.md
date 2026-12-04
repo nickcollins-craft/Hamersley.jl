@@ -16,7 +16,7 @@ Pages = [
     "expressions/transforms.jl",
     "expressions/kinematic_maps.jl",
     "expressions/nonlocal.jl",
-    "expressions/constitutive.jl",
+    "expressions/closures.jl",
     "expressions/boundary_vertices.jl",
     "expressions/traversal.jl",
 ]

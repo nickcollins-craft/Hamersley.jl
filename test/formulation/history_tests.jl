@@ -42,7 +42,7 @@ const EXPANSION = KinematicMap(
 @testset "History" begin
     ε = InfinitesimalStrain(:u)
     backward_euler = (u=BackwardEuler(), T=BackwardEuler())
-    newmark = Newmark(beta = 1/4, gamma = 1/2)
+    newmark = Newmark(beta=1/4, gamma=1/2)
     mixed = (u=newmark, T=BackwardEuler())
     fields = (Field(:u, VectorField(), Lagrange, 1),)
 
@@ -78,8 +78,9 @@ const EXPANSION = KinematicMap(
             thermoviscous_problem((κ_n=lagged,)),
         )
         @test any(
-            message -> occursin("Previous(", message) &&
-                occursin("depends on no field; Previous only applies", message),
+            message ->
+                occursin("Previous(", message) &&
+                    occursin("depends on no field; Previous only applies", message),
             messages,
         )
 
@@ -97,8 +98,8 @@ const EXPANSION = KinematicMap(
 
         # The test side cannot be a previous value.
         u = Field(:u, VectorField(), Lagrange, 1)
-        elasticity = Constitutive(
-            IsotropicLinearElasticity(first_lame_parameter=1.0, shear_modulus=1.0),
+        elasticity = ConstitutiveClosure(
+            IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=ε,),
         )
         varied_previous = Problem(;
