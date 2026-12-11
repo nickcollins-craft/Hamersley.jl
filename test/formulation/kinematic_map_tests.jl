@@ -26,27 +26,49 @@ cosserat_strain(values) = values.G
 
 
 """
+    cosserat_relation(; affine = true)
+
+XXXX The small-strain Cosserat strain as a kinematic relation of the displacement gradient
+and the micro-rotation: linear, unless `affine` is `false`, when it stands for a strain of
+finite rotations.
+"""
+cosserat_relation(; affine=true) = KinematicRelation(
+    cosserat_strain;
+    inputs=(G=MaterialGradient(Displacement()), ω=MicroRotation()),
+    quantity=CosseratStrainTensor(),
+    linearity=affine ? :linear : :nonlinear,
+)
+
+
+"""
+    offset_thermal_strain(values)
+
+XXXX The thermal strain ``ε - α (T - T_0) I``, with ``α = 10^{-5}`` and ``T_0 = 293``:
+affine in the strain and the temperature, but not linear.
+"""
+offset_thermal_strain(values) = values.ε - 1.0e-5 * (values.T - 293.0) * one(values.ε)
+
+
+"""
     small_strain_cosserat(; affine = true)
 
 XXXX Small-strain Cosserat elasticity, written once as a virtual work and split into the
 momentum and moment equations.
 """
 function small_strain_cosserat(; affine=true)
-    u = Field(:u, VectorField(), Lagrange, 2)
-    ω = Field(:ω, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+    ω = Field(:ω, VectorField(), Lagrange, 1; represents=MicroRotation())
 
     # The strain is shared by both fields; the wryness is the gradient of ω.
     ε = KinematicMap(
-        cosserat_strain;
-        inputs=(G=ReferenceGradient(:u), ω=Value(:ω)),
-        quantity=CosseratStrainTensor(),
-        affine=affine,
+        cosserat_relation(; affine=affine),
+        (G=ReferenceGradient(:u), ω=Value(:ω)),
     )
     κ = ReferenceGradient(:ω)
     law = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
             :cosserat_elasticity;
-            inputs=(ε=CosseratStrainTensor(), κ=MaterialGradient(VectorField())),
+            inputs=(ε=CosseratStrainTensor(), κ=MaterialGradient(MicroRotation())),
             outputs=(σ=CosseratStress(), m=CoupleStress()),
             dependencies=(σ=(:ε,), m=(:κ,)),
             affine=true,
@@ -99,18 +121,111 @@ end
         @test Hamersley.coupling_matrix(finite) == [true true; true true]
     end
 
-    @testset "Partial variations" begin
-        ε = KinematicMap(
-            cosserat_strain;
-            inputs=(G=ReferenceGradient(:u), ω=Value(:ω)),
-            quantity=CosseratStrainTensor(),
-            affine=true,
+    @testset "Rates of linear relations" begin
+        fields = (
+            Field(:u, VectorField(), Lagrange, 2; represents=Displacement()),
+            Field(:v, VectorField(), Lagrange, 2; represents=Velocity()),
+            Field(:ω, VectorField(), Lagrange, 1; represents=MicroRotation()),
         )
+        cosserat = cosserat_relation()
+        ε = KinematicMap(cosserat, (G=ReferenceGradient(:u), ω=Value(:ω)))
+        @test Hamersley.binding_rate_order(ε, fields) == 0
+        @test Hamersley.quantity(ε, fields) === CosseratStrainTensor()
+
+        # The strain rate ∇v - E ⋅ ω̇ is the same relation of the rates, and carries the
+        # same tag as the rate of the strain, whichever field is the unknown.
+        ε_dot = KinematicMap(cosserat, (G=ReferenceGradient(:v), ω=Rate(Value(:ω))))
+        rate = Hamersley.RateOf(CosseratStrainTensor())
+        @test Hamersley.binding_rate_order(ε_dot, fields) == 1
+        @test Hamersley.quantity(ε_dot, fields) === rate
+        @test Hamersley.quantity(Rate(ε), fields) === rate
+        @test isempty(Hamersley.kinematic_binding_issues(ε_dot, fields))
+        lifted = KinematicMap(cosserat, (G=Rate(ReferenceGradient(:u)), ω=Rate(Value(:ω))))
+        @test Hamersley.quantity(lifted, fields) === rate
+
+        # The second rate, from ∇a = (∇v)˙ and ω̈.
+        ε_ddot = KinematicMap(
+            cosserat,
+            (G=Rate(ReferenceGradient(:v)), ω=Rate(Value(:ω); order=2)),
+        )
+        @test Hamersley.quantity(ε_ddot, fields) === Hamersley.RateOf(rate)
+
+        # Inputs at different orders do not make a rate of anything.
+        mixed = KinematicMap(cosserat, (G=ReferenceGradient(:v), ω=Value(:ω)))
+        @test Hamersley.binding_rate_order(mixed, fields) === nothing
+        issues = Hamersley.kinematic_binding_issues(mixed, fields)
+        @test any(contains("input G expects"), issues)
+        @test any(contains("every input must be a rate of the same order"), issues)
+
+        # An affine relation that is not linear is not lifted: the rate of ε - α (T - T_0)
+        # is not ε̇ - α (Ṫ - T_0).
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+        fields_T = (fields[2], T)
+        thermal = KinematicRelation(
+            offset_thermal_strain;
+            inputs=(ε=InfinitesimalStrainTensor(), T=Temperature()),
+            quantity=InfinitesimalStrainTensor(),
+            linearity=:affine,
+        )
+        @test !Hamersley.is_linear(thermal)
+        thermal_rate =
+            KinematicMap(thermal, (ε=InfinitesimalStrain(:v), T=Rate(Value(:T))))
+        @test Hamersley.binding_rate_order(thermal_rate, fields_T) === nothing
+        @test any(
+            contains("only if the relation is linear"),
+            Hamersley.kinematic_binding_issues(thermal_rate, fields_T),
+        )
+
+        # A linear relation is affine, and a linearity outside the three is an error.
+        @test Hamersley.is_affine(cosserat)
+        @test Hamersley.is_affine(thermal)
+        @test_throws ArgumentError KinematicRelation(
+            cosserat_strain;
+            inputs=(G=MaterialGradient(Displacement()), ω=MicroRotation()),
+            quantity=CosseratStrainTensor(),
+            linearity=:bilinear,
+        )
+
+        # The rate of a pattern is the pattern of its rates.
+        pattern = AbstractFieldValue{ScalarField}
+        @test Hamersley.tag_matches(
+            Hamersley.rate_of(pattern),
+            Hamersley.RateOf(Temperature()),
+        )
+    end
+
+    @testset "Partial variations" begin
+        ε = KinematicMap(cosserat_relation(), (G=ReferenceGradient(:u), ω=Value(:ω)))
         @test Hamersley.varied_fields(ε) == [:u, :ω]
         @test Hamersley.vertex_fields(ε, SmallStrain()) == [:u, :ω]
         @test Hamersley.boundary_traces(ε, :u) == (ValueTrace(),)
         @test Hamersley.boundary_traces(ε, :ω) == ()
-        @test ε.name === :cosserat_strain
+        @test Hamersley.map_name(ε) === :cosserat_strain
+
+        # A map is checked against its relation: the gradient of the micro-rotation is not
+        # the gradient of the displacement, even though the two have the same shape.
+        fields = (
+            Field(:u, VectorField(), Lagrange, 2; represents=Displacement()),
+            Field(:ω, VectorField(), Lagrange, 1; represents=MicroRotation()),
+        )
+        @test isempty(Hamersley.kinematic_binding_issues(ε, fields))
+        swapped = KinematicMap(cosserat_relation(), (G=ReferenceGradient(:ω), ω=Value(:ω)))
+        @test only(Hamersley.kinematic_binding_issues(swapped, fields)) ==
+            "kinematic relation cosserat_strain input G expects " *
+            "$(MaterialGradient(Displacement())) but is bound to a vertex carrying " *
+            "$(MaterialGradient(MicroRotation()))"
+        unbound = KinematicMap(cosserat_relation(), (G=ReferenceGradient(:u),))
+        @test any(
+            contains("input ω is not bound to any vertex"),
+            Hamersley.kinematic_binding_issues(unbound, fields),
+        )
+
+        # The couple stress pairs with ∇δω, and no longer with ∇δu.
+        small = SmallStrain()
+        ∇ω, ∇u = MaterialGradient(MicroRotation()), MaterialGradient(Displacement())
+        @test Hamersley.are_conjugate(small, ∇ω, CoupleStress())
+        @test !Hamersley.are_conjugate(small, ∇u, CoupleStress())
+        @test !Hamersley.are_conjugate(small, ∇ω, CauchyStress())
 
         # A term varying the strain in an equation of a third field is rejected.
         base = small_strain_cosserat()
@@ -130,15 +245,18 @@ end
         law = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :strain_law;
-                inputs=(G=MaterialGradient(VectorField()),),
+                inputs=(G=MaterialGradient(Displacement()),),
                 outputs=(E=CosseratStrainTensor(),),
             ),
             (G=ReferenceGradient(:u),),
         )
         through_law = KinematicMap(
-            identity;
-            inputs=(E=output(law, :E),),
-            quantity=CosseratStrainTensor(),
+            KinematicRelation(
+                identity;
+                inputs=(E=CosseratStrainTensor(),),
+                quantity=CosseratStrainTensor(),
+            ),
+            (E=output(law, :E),),
         )
         stress = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
@@ -149,7 +267,7 @@ end
             (ε=through_law,),
         )
         varied_law = Problem(;
-            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
             equations=(
                 Equation(
                     :momentum,
@@ -163,14 +281,17 @@ end
     end
 
     @testset "Micromorphic relative strain" begin
-        u = Field(:u, VectorField(), Lagrange, 2)
-        χ = Field(:χ, TensorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+        χ = Field(:χ, TensorField(), Lagrange, 1; represents=FieldValue(TensorField()))
         relative = KinematicMap(
-            (values) -> values.G - values.χ;
-            inputs=(G=ReferenceGradient(:u), χ=Value(:χ)),
-            quantity=RelativeStrainTensor(),
-            affine=true,
-            name=:relative_strain,
+            KinematicRelation(
+                (values) -> values.G - values.χ;
+                inputs=(G=MaterialGradient(Displacement()), χ=FieldValue(TensorField())),
+                quantity=RelativeStrainTensor(),
+                linearity=:affine,
+                name=:relative_strain,
+            ),
+            (G=ReferenceGradient(:u), χ=Value(:χ)),
         )
         law = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
@@ -198,9 +319,8 @@ end
 
     @testset "Splitting by test field" begin
         ε = KinematicMap(
-            cosserat_strain;
-            inputs=(G=ReferenceGradient(:u), ω=Value(:ω)),
-            quantity=CosseratStrainTensor(),
+            cosserat_relation(; affine=false),
+            (G=ReferenceGradient(:u), ω=Value(:ω)),
         )
         σ = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
@@ -254,19 +374,25 @@ coupled energetically to ``∇u``: the relative strain ``ψ - ∇u`` and the gra
 written once and split by test field.
 """
 function micromorphic_second_gradient(conditions; template=AuxiliaryGradientTemplate())
-    u = Field(:u, VectorField(), Lagrange, 2)
-    ψ = Field(:ψ, TensorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+    ψ = Field(:ψ, TensorField(), Lagrange, 1; represents=FieldValue(TensorField()))
     relative = KinematicMap(
-        (values) -> values.ψ - values.G;
-        inputs=(ψ=Value(:ψ), G=ReferenceGradient(:u)),
-        quantity=RelativeStrainTensor(),
-        affine=true,
-        name=:relative_strain,
+        KinematicRelation(
+            (values) -> values.ψ - values.G;
+            inputs=(ψ=FieldValue(TensorField()), G=MaterialGradient(Displacement())),
+            quantity=RelativeStrainTensor(),
+            linearity=:affine,
+            name=:relative_strain,
+        ),
+        (ψ=Value(:ψ), G=ReferenceGradient(:u)),
     )
     law = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
             :micromorphic_second_gradient;
-            inputs=(e=RelativeStrainTensor(), K=MaterialGradient(TensorField())),
+            inputs=(
+                e=RelativeStrainTensor(),
+                K=MaterialGradient(FieldValue(TensorField())),
+            ),
             outputs=(s=RelativeStress(), T=HyperStress()),
             dependencies=(s=(:e,), T=(:K,)),
             affine=true,

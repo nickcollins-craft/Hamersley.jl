@@ -32,8 +32,8 @@ pull-back tables and the conjugacy table.
     @testset "Pull-backs and push-forwards" begin
         @test Hamersley.pulled_back(CauchyStress()) === FirstPiolaStress()
         @test Hamersley.pulled_back(SpatialFlux()) === MaterialFlux()
-        @test Hamersley.pushed_forward(MaterialGradient(ScalarField())) ===
-              SpatialGradient(ScalarField())
+        @test Hamersley.pushed_forward(MaterialGradient(Temperature())) ===
+              SpatialGradient(Temperature())
         @test Hamersley.pulled_back(SecondPiolaStress()) === nothing
         @test Hamersley.transformation_rule(SpatialFlux()) isa Hamersley.PiolaVectorRule
         @test Hamersley.transformation_rule(SpatialTraction()) isa Hamersley.NansonRule

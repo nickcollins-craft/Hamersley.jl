@@ -11,11 +11,11 @@ infer their trace, of strict boundary checking, and of the report given by `expl
         @test Hamersley.derived_traces(problem, :u) == [ValueTrace()]
 
         # A second-gradient term leaves the value, the normal gradient and edge values.
-        u = Field(:u, VectorField(), Lagrange, 2)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
         hyperstress = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :second_gradient;
-                inputs=(G=MaterialSecondGradient(),),
+                inputs=(G=MaterialSecondGradient(Displacement()),),
                 outputs=(T=HyperStress(),),
             ),
             (G=SecondGradient(:u),),
@@ -84,7 +84,7 @@ infer their trace, of strict boundary checking, and of the report given by `expl
             value=(0.0, 0.0),
             trace=NormalGradientTrace(),
         )
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         @test Hamersley.imposition(strong_gradient, u) isa Hamersley.WeakImposition
     end
 

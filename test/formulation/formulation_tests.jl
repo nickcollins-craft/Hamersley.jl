@@ -8,7 +8,7 @@ the mistakes it must catch.
 
 
 @testset "Formulation verification" begin
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     F = DeformationGradient(:u)
     finite = FiniteStrain(motion=:u)
 
@@ -139,6 +139,80 @@ the mistakes it must catch.
     @testset "Motion field" begin
         problem = Problem(; fields=(u,), kinematics=FiniteStrain(motion=:v))
         @test has_issue(verification(problem), "motion field v is not declared")
+
+        # The motion of a finite-strain problem is the displacement, F = I + ∇_0 u.
+        v = Field(:v, VectorField(), Lagrange, 1; represents=Velocity())
+        velocity_motion = Problem(; fields=(v,), kinematics=FiniteStrain(motion=:v))
+        @test has_issue(
+            verification(velocity_motion),
+            "motion field v must represent Displacement(), but represents Velocity()",
+        )
+    end
+
+    @testset "Kinematic vertices" begin
+        # A strain of a field that is not the motion is reported, naming the field.
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+        v = Field(:v, VectorField(), Lagrange, 1; represents=Velocity())
+        heat_strain = Problem(;
+            fields=(u, T),
+            equations=(
+                Equation(
+                    :momentum,
+                    :u,
+                    Term(
+                        Variation(InfinitesimalStrain(:u)),
+                        InfinitesimalStrain(:T),
+                        ReferenceVolume(),
+                    ),
+                ),
+            ),
+            kinematics=SmallStrain(),
+        )
+        @test has_issue(
+            verification(heat_strain),
+            "InfinitesimalStrain(:T) must be built from a field representing the motion",
+        )
+
+        # A deformation gradient of a velocity is not Ḟ, and the message says what is.
+        velocity_gradient = Problem(;
+            fields=(v,),
+            equations=(
+                Equation(
+                    :momentum,
+                    :v,
+                    Term(
+                        Variation(ReferenceGradient(:v)),
+                        output(
+                            ConstitutiveClosure(
+                                NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0),
+                                (F=DeformationGradient(:v),),
+                            ),
+                            :P,
+                        ),
+                        ReferenceVolume(),
+                    ),
+                ),
+            ),
+            kinematics=SmallStrain(),
+        )
+        @test has_issue(
+            verification(velocity_gradient),
+            "Ḟ = ∇_0 v is ReferenceGradient(:v)",
+        )
+
+        # A viscous law asking for the strain rate accepts it from either unknown.
+        viscous = PlaceholderConstitutiveLaw(
+            :viscous;
+            inputs=(ε_dot=RateOf(InfinitesimalStrainTensor()),),
+            outputs=(σ=CauchyStress(),),
+        )
+        from_displacement =
+            ConstitutiveClosure(viscous, (ε_dot=Rate(InfinitesimalStrain(:u)),))
+        from_velocity = ConstitutiveClosure(viscous, (ε_dot=InfinitesimalStrain(:v),))
+        @test isempty(Hamersley.binding_issues(from_displacement, (u,)))
+        @test isempty(Hamersley.binding_issues(from_velocity, (v,)))
+        from_strain = ConstitutiveClosure(viscous, (ε_dot=InfinitesimalStrain(:u),))
+        @test length(Hamersley.binding_issues(from_strain, (u,))) == 1
     end
 
     @testset "Unknown outputs" begin

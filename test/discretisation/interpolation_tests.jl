@@ -7,8 +7,14 @@ grid checks.
 
 @testset "Interpolations" begin
     @testset "The gate" begin
-        lagrange = Field(:u, VectorField(), Lagrange, 2)
-        serendipity = Field(:u, VectorField(), Ferrite.Serendipity, 2)
+        lagrange = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+        serendipity = Field(
+            :u,
+            VectorField(),
+            Ferrite.Serendipity,
+            2;
+            represents=Displacement(),
+        )
         @test Hamersley.is_supported_family(lagrange.interpolation)
         @test !Hamersley.is_supported_family(serendipity.interpolation)
         @test_throws ArgumentError Hamersley.check_supported_family(serendipity)
@@ -29,8 +35,8 @@ grid checks.
     end
 
     @testset "Resolution" begin
-        u = Field(:u, VectorField(), Lagrange, 2)
-        T = Field(:T, ScalarField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
 
         # Scalar families are vectorised for vector fields only, with one component per
         # axis the field lies along under the reduction.
@@ -38,13 +44,27 @@ grid checks.
             Lagrange{Ferrite.RefTriangle,2}()^2
         @test Hamersley.resolve_interpolation(T, Ferrite.RefHexahedron, NoReduction()) ==
             Lagrange{Ferrite.RefHexahedron,1}()
-        out_of_plane = Field(:u, VectorField(), Lagrange, 1; axes=(1, 2, 3))
+        out_of_plane = Field(
+            :u,
+            VectorField(),
+            Lagrange,
+            1;
+            represents=Displacement(),
+            axes=(1, 2, 3),
+        )
         @test Hamersley.resolve_interpolation(
             out_of_plane,
             Ferrite.RefTriangle,
             PlaneStrain(),
         ) == Lagrange{Ferrite.RefTriangle,1}()^3
-        rotation = Field(:ω, VectorField(), Lagrange, 1; axes=(3,))
+        rotation = Field(
+            :ω,
+            VectorField(),
+            Lagrange,
+            1;
+            represents=MicroRotation(),
+            axes=(3,),
+        )
         @test Hamersley.resolve_interpolation(
             rotation,
             Ferrite.RefTriangle,

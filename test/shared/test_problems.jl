@@ -21,7 +21,7 @@ XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamp
 loaded by a traction on `right`, on a plane mesh under `reduction`.
 """
 function small_strain_elasticity(; linear=nothing, reduction=PlaneStrain())
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     elasticity = ConstitutiveClosure(
         IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
         (ε=InfinitesimalStrain(:u),),
@@ -54,7 +54,7 @@ XXXX Finite-strain thermo-mechanics: ``∫ P(F, T) : δF \\, \\mathrm{d}v_0`` fo
 Fourier law in ``∇_x T = F^{-T} ∇_0 T``.
 """
 function finite_strain_thermomechanics(; traction=ReferenceTraction())
-    u = Field(:u, VectorField(), Lagrange, 2)
+    u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
     T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
     F = DeformationGradient(:u)
 
@@ -72,7 +72,7 @@ function finite_strain_thermomechanics(; traction=ReferenceTraction())
     fourier = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
             :fourier;
-            inputs=(g=SpatialGradient(ScalarField()),),
+            inputs=(g=SpatialGradient(Temperature()),),
             outputs=(q=SpatialFlux(),),
         ),
         (g=PushForward(ReferenceGradient(:T)),),
@@ -126,7 +126,7 @@ function thermoviscous_problem(
     time_integration::NamedTuple=(;),
     kinematics::Hamersley.AbstractKinematicAssumption=SmallStrain(),
 )
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
     ε = InfinitesimalStrain(:u)
 
@@ -143,7 +143,7 @@ function thermoviscous_problem(
     fourier = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
             :fourier;
-            inputs=(g=SpatialGradient(ScalarField()),),
+            inputs=(g=SpatialGradient(Temperature()),),
             outputs=(q=SpatialFlux(),),
         ),
         (g=PushForward(ReferenceGradient(:T)),),
@@ -203,7 +203,7 @@ reads that porosity and the acceleration. The stiffness is integrated with
 `stiffness_quadrature`, the inertia automatically.
 """
 function inertial_plasticity(; stiffness_quadrature=AutomaticQuadrature(), stateful=true)
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     ε = InfinitesimalStrain(:u)
     acceleration = Rate(Value(:u); order=2)
     plastic = ConstitutiveClosure(
@@ -267,7 +267,7 @@ function nonlocal_plasticity(;
     name=:plasticity,
     averaged=true,
 )
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     ε = InfinitesimalStrain(:u)
     κ̃ = averaged ? NonlocalAverage(state; kernel=BellKernel(0.5)) : state
     plasticity = ConstitutiveClosure(
@@ -317,7 +317,7 @@ function elastic_problem(;
     time_integration=(;),
     order=1,
 )
-    u = Field(:u, VectorField(), Lagrange, order)
+    u = Field(:u, VectorField(), Lagrange, order; represents=Displacement())
     return Problem(;
         fields=(u,),
         equations=(

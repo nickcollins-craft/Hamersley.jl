@@ -32,10 +32,13 @@ kinematic quantity of both fields.
 thermal_expansion(values) = values.ε - 1.0e-5 * values.T * one(values.ε)
 
 const EXPANSION = KinematicMap(
-    thermal_expansion;
-    inputs=(ε=InfinitesimalStrain(:u), T=Value(:T)),
-    quantity=InfinitesimalStrainTensor(),
-    affine=true,
+    KinematicRelation(
+        thermal_expansion;
+        inputs=(ε=InfinitesimalStrainTensor(), T=Temperature()),
+        quantity=InfinitesimalStrainTensor(),
+        linearity=:affine,
+    ),
+    (ε=InfinitesimalStrain(:u), T=Value(:T)),
 )
 
 
@@ -44,7 +47,7 @@ const EXPANSION = KinematicMap(
     backward_euler = (u=BackwardEuler(), T=BackwardEuler())
     newmark = Newmark(beta=1/4, gamma=1/2)
     mixed = (u=newmark, T=BackwardEuler())
-    fields = (Field(:u, VectorField(), Lagrange, 1),)
+    fields = (Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),)
 
     @testset "Previous values" begin
         # A previous value carries its vertex's tag but depends on no field of the iterate.
@@ -97,7 +100,7 @@ const EXPANSION = KinematicMap(
         )
 
         # The test side cannot be a previous value.
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         elasticity = ConstitutiveClosure(
             IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
             (ε=ε,),

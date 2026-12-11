@@ -29,7 +29,7 @@ solver strategy, and the field coupling matrix.
 
     @testset "Viscoelasticity" begin
         # Linear Maxwell viscoelasticity, a law of ε and its rate carrying σ_n as state.
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         ε = InfinitesimalStrain(:u)
         function maxwell(; affine, linear=nothing)
             law = ConstitutiveClosure(
@@ -97,7 +97,7 @@ solver strategy, and the field coupling matrix.
         # An affine momentum equation in u alone, and heat conduction (affine) plus a term
         # integrated over a given measure, so that only the measure can make the heat
         # equation nonlinear or couple it to u.
-        u = Field(:u, VectorField(), Lagrange, 2)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
         T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
         F = DeformationGradient(:u)
         linear_piola = ConstitutiveClosure(
@@ -117,7 +117,7 @@ solver strategy, and the field coupling matrix.
         fourier = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :fourier;
-                inputs=(g=MaterialGradient(ScalarField()),),
+                inputs=(g=MaterialGradient(Temperature()),),
                 outputs=(q=MaterialFlux(),),
                 affine=true,
             ),
@@ -194,7 +194,7 @@ solver strategy, and the field coupling matrix.
         @test Hamersley.coupling_matrix(thermomechanics) == [true true; true true]
 
         # A displacement–pressure saddle point: the pressure equation does not depend on p.
-        u = Field(:u, VectorField(), Lagrange, 2)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
         p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure())
         incompressibility = Equation(
             :incompressibility,

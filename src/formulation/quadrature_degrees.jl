@@ -299,7 +299,7 @@ function vertex_degree(vertex::KinematicMap, problem::Problem, shape::RefShape)
     degrees = Int[vertex_degree(input, problem, shape) for input in values(vertex.inputs)]
     if isempty(degrees)
         return 0
-    elseif vertex.affine
+    elseif is_affine(kinematic_relation(vertex))
         return maximum(degrees)
     else
         return sum(degrees)

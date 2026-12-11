@@ -11,7 +11,13 @@ and
 configurations on tags alone.
 
 This file defines the tags, their configurations, the pull-back and push-forward tables,
-how tags collapse under small strains, and which pairs of tags are work-conjugate.
+how tags collapse under small strains, which pairs of tags are work-conjugate, and which
+tags a constitutive law's input slot accepts.
+
+Every field declares the tag its value carries, so that every binding of a field to a law
+is checked. The vocabulary is open: a field whose meaning the library does not name (a
+concentration, a phase field) carries a tag that the user defines as a subtype of
+[`AbstractFieldValue`](@ref).
 =#
 
 
@@ -30,9 +36,18 @@ abstract type AbstractQuantity end
 """
     AbstractFieldValue{S}
 
-Tags for the point value of a field of shape `S`. Fields that declare a physical meaning
-(`represents = Temperature()`) carry that tag; fields that do not carry
-[`FieldValue{S}`](@ref FieldValue).
+XXXX Tags for the point value of a field of shape `S`. Every field declares the tag it
+carries (`represents = Temperature()`), and a field whose meaning the library does not name
+carries a tag of the user's own:
+
+```julia
+struct Concentration <: AbstractFieldValue{ScalarField} end
+c = Field(:c, ScalarField(), Lagrange, 1; represents = Concentration())
+```
+
+A law whose input means the same thing for several physical quantities (a diffusion law,
+for heat and for moisture) names this abstract type in its input slot, rather than one of
+its tags, and accepts them all (see [`tag_matches`](@ref)).
 """
 abstract type AbstractFieldValue{S<:AbstractFieldShape} <: AbstractQuantity end
 
@@ -85,7 +100,10 @@ abstract type AbstractBoundaryQuantity <: AbstractQuantity end
 """
     FieldValue{S}()
 
-XXXX The point value of a field of shape `S` that does not declare a more specific meaning.
+XXXX A point value of shape `S` with no more specific meaning: an output of a law that is
+not the value of any field (a porosity, say), or the value of a field that declares this
+generic meaning explicitly. It is a tag like any other, so a field carrying it binds only
+to the input slots that ask for it (or for an abstract type it belongs to).
 """
 struct FieldValue{S} <: AbstractFieldValue{S} end
 
@@ -109,50 +127,157 @@ displacement–pressure formulation.
 struct Pressure <: AbstractFieldValue{ScalarField} end
 
 
+"""
+    MicroRotation()
+
+XXXX The micro-rotation ``ω`` of a Cosserat continuum: a rotation of each material point
+that is independent of the displacement. In plane strain it turns about the out-of-plane
+axis alone (a field declared with `axes = (3,)`).
+"""
+struct MicroRotation <: AbstractFieldValue{VectorField} end
+
+
+@doc raw"""
+    AbstractMotion
+
+XXXX Tags for the motion of a body and its time derivatives: the displacement ``u``, the
+velocity ``v = \dot{u}`` and the acceleration ``a = \dot{v} = \ddot{u}``.
+
+The three are one family, ordered by the number of time derivatives they are from the
+displacement, and the rate of one is the next (see [`rate_of`](@ref)). A law that needs the
+acceleration therefore asks for `Acceleration()`, and accepts it however the formulation
+obtains it: as `Rate(Value(:u); order = 2)` of a displacement field, or as
+`Rate(Value(:v))` of a velocity field. A rate of the wrong order (`Rate(Value(:u))`, a
+velocity) is reported rather than silently integrated.
+"""
+abstract type AbstractMotion <: AbstractFieldValue{VectorField} end
+
+
+"""
+    Displacement()
+
+XXXX The displacement ``u = x - X`` of a material point from its reference position.
+"""
+struct Displacement <: AbstractMotion end
+
+
+"""
+    Velocity()
+
+XXXX The velocity ``v = \\dot{u}`` of a material point: the rate of its displacement, or
+the value of a field that takes the velocity as its unknown.
+"""
+struct Velocity <: AbstractMotion end
+
+
+"""
+    Acceleration()
+
+XXXX The acceleration ``a = \\dot{v} = \\ddot{u}`` of a material point.
+"""
+struct Acceleration <: AbstractMotion end
+
+
+"""
+    motion_order(tag)
+
+XXXX Return the number of time derivatives that the motion tagged `tag` is from the
+displacement: 0 for [`Displacement`](@ref), 1 for [`Velocity`](@ref) and 2 for
+[`Acceleration`](@ref). A kinematic quantity built from a field of the motion is the
+derivative of this order of the quantity built from the displacement, so that the small
+strain of a velocity field is the strain rate ``\\dot{ε}``.
+"""
+motion_order(::Displacement) = 0
+motion_order(::Velocity) = 1
+motion_order(::Acceleration) = 2
+
+
 # ---------------------------------------------------------------------------------------- #
 # --------------------------------- Kinematic quantities --------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
 """
-    MaterialGradient{S}()
+    MaterialGradient(of)
+    MaterialGradient(shape, of)
 
-XXXX The gradient ``∇_0(\\cdot)`` with respect to the material coordinates ``X`` of a
-field of
-shape `S`.
+XXXX The gradient ``∇_0 q`` with respect to the material coordinates ``X`` of a quantity
+``q`` of shape `S`, tagged `of`: ``∇_0 u`` is `MaterialGradient(Displacement())`, and
+``∇_0 T`` is `MaterialGradient(Temperature())`. The tag of the quantity is kept, so that a
+law or a pairing can tell the gradient of the displacement from that of the micro-rotation,
+which has the same shape. The shape is given explicitly only when `of` does not carry one
+(the gradient of an interpolated stress field, say).
+
+In an input slot, the type `MaterialGradient{S}` accepts the gradient of any quantity of
+shape `S` (see [`tag_matches`](@ref)).
+
+# Fields
+- `of::Q`: the tag of the quantity whose gradient is taken.
 """
-struct MaterialGradient{S} <: AbstractKinematicQuantity end
+struct MaterialGradient{S<:AbstractFieldShape,Q<:AbstractQuantity} <:
+       AbstractKinematicQuantity
+    of::Q
+end
 
-MaterialGradient(::S) where {S<:AbstractFieldShape} = MaterialGradient{S}()
-
-
-"""
-    SpatialGradient{S}()
-
-XXXX The gradient ``∇_x(\\cdot)`` with respect to the spatial coordinates ``x`` of a
-field of
-shape `S`.
-"""
-struct SpatialGradient{S} <: AbstractKinematicQuantity end
-
-SpatialGradient(::S) where {S<:AbstractFieldShape} = SpatialGradient{S}()
-
-
-"""
-    MaterialDivergence()
-
-XXXX The divergence ``\\operatorname{Div}(\\cdot)`` of a vector field with respect to the
-material coordinates.
-"""
-struct MaterialDivergence <: AbstractKinematicQuantity end
+MaterialGradient(::S, of::Q) where {S<:AbstractFieldShape,Q<:AbstractQuantity} =
+    MaterialGradient{S,Q}(of)
+MaterialGradient(of::AbstractFieldValue{S}) where {S} = MaterialGradient(S(), of)
 
 
 """
-    MaterialSecondGradient()
+    SpatialGradient(of)
+    SpatialGradient(shape, of)
 
-XXXX The second gradient ``∇_0 ∇_0 u`` of a vector field, as it appears in second-gradient
-continua.
+XXXX The gradient ``∇_x q`` with respect to the spatial coordinates ``x`` of a quantity
+``q`` of shape `S`, tagged `of` (see [`MaterialGradient`](@ref)).
+
+# Fields
+- `of::Q`: the tag of the quantity whose gradient is taken.
 """
-struct MaterialSecondGradient <: AbstractKinematicQuantity end
+struct SpatialGradient{S<:AbstractFieldShape,Q<:AbstractQuantity} <:
+       AbstractKinematicQuantity
+    of::Q
+end
+
+SpatialGradient(::S, of::Q) where {S<:AbstractFieldShape,Q<:AbstractQuantity} =
+    SpatialGradient{S,Q}(of)
+SpatialGradient(of::AbstractFieldValue{S}) where {S} = SpatialGradient(S(), of)
+
+
+"""
+    MaterialDivergence(of)
+
+XXXX The divergence ``\\operatorname{Div} q`` with respect to the material coordinates of a
+vector quantity ``q`` tagged `of`: ``\\operatorname{Div} u`` of the displacement, or the
+divergence of a flux field in a mixed formulation.
+
+# Fields
+- `of::Q`: the tag of the quantity whose divergence is taken.
+"""
+struct MaterialDivergence{Q<:AbstractQuantity} <: AbstractKinematicQuantity
+    of::Q
+end
+
+
+"""
+    MaterialSecondGradient(of)
+    MaterialSecondGradient(shape, of)
+
+XXXX The second gradient ``∇_0 ∇_0 q`` of a quantity ``q`` of shape `S`, tagged `of`: the
+second gradient of the displacement, as it appears in second-gradient continua, or of a
+scalar.
+
+# Fields
+- `of::Q`: the tag of the quantity whose second gradient is taken.
+"""
+struct MaterialSecondGradient{S<:AbstractFieldShape,Q<:AbstractQuantity} <:
+       AbstractKinematicQuantity
+    of::Q
+end
+
+MaterialSecondGradient(::S, of::Q) where {S<:AbstractFieldShape,Q<:AbstractQuantity} =
+    MaterialSecondGradient{S,Q}(of)
+MaterialSecondGradient(of::AbstractFieldValue{S}) where {S} =
+    MaterialSecondGradient(S(), of)
 
 
 """
@@ -439,15 +564,29 @@ end
     RateOf{Q}(quantity)
 
 XXXX The time rate ``\\dot{q}`` of a quantity tagged `Q`. A rate has the same
-configuration and
-the same conjugates as the quantity itself; how it is computed from the unknowns is the
-business of the time integrator.
+configuration and the same conjugates as the quantity itself; how it is computed from the
+unknowns is the business of the time integrator. A second rate is a rate of a rate,
+`RateOf(RateOf(q))`, so that the tag records the order of the derivative. The rates of the
+motion are not wrapped at all, but are the next tag of the motion (see [`rate_of`](@ref)).
+
+In the input slot of a law, `quantity` may also be an abstract tag type, so that
+`RateOf(AbstractFieldValue{ScalarField})` accepts the rate of any scalar field value (see
+[`tag_matches`](@ref)).
 
 # Fields
-- `quantity::Q`: the tag of the quantity whose rate is taken.
+- `quantity::Q`: the tag of the quantity whose rate is taken, or (in an input slot) an
+  abstract tag type.
 """
-struct RateOf{Q<:AbstractQuantity} <: AbstractQuantity
+struct RateOf{Q} <: AbstractQuantity
     quantity::Q
+
+    function RateOf(
+        quantity::Q,
+    ) where {Q<:Union{AbstractQuantity,Type{<:AbstractQuantity}}}
+        # We admit a type only so that an input slot can name a family of quantities; a
+        # vertex's own tag is always an instance.
+        return new{Q}(quantity)
+    end
 end
 
 
@@ -458,6 +597,87 @@ XXXX Return the tag underneath any number of [`RateOf`](@ref) wrappers.
 """
 strip_rate(tag::AbstractQuantity) = tag
 strip_rate(tag::RateOf) = strip_rate(tag.quantity)
+
+
+"""
+    rate_of(tag)
+    rate_of(tag, order)
+
+XXXX Return the tag of the time derivative of a quantity tagged `tag`, or of its derivative
+of order `order`. A rate is wrapped in [`RateOf`](@ref), except along the motion, where the
+rate of the displacement is the velocity and the rate of the velocity is the acceleration.
+A rate of `nothing` (a quantity with no tag, or no counterpart) is `nothing`, and the rate
+of an abstract tag type (an input slot's pattern) is the pattern of its rates.
+
+The material operators commute with the time derivative (the material coordinates do not
+change with time), so the rate of a material gradient, divergence or second gradient of the
+motion is the same operator of the next tag of the motion: ``\\dot{(∇_0 u)} = ∇_0 v``, and
+in particular ``\\dot{F} = ∇_0 v``. The spatial gradient does not commute
+(``\\dot{(∇_x u)} ≠ ∇_x v``, since ``x`` moves), so its rate stays wrapped.
+"""
+rate_of(::Nothing) = nothing
+rate_of(tag::AbstractQuantity) = RateOf(tag)
+
+# The rate of a pattern (an abstract tag type, see `tag_matches`) is the pattern of its
+# rates: the rate of `AbstractFieldValue{ScalarField}` matches the first rate of any scalar
+# field value. A pattern is never one of the motion's tags, so its rate is always wrapped.
+rate_of(pattern::Type{<:AbstractQuantity}) = RateOf(pattern)
+
+# Along the motion: u̇ = v and v̇ = a.
+rate_of(::Displacement) = Velocity()
+rate_of(::Velocity) = Acceleration()
+
+# The material operators of the motion: (∇_0 u)˙ = ∇_0 v, (Div u)˙ = Div v and so on.
+const RateCommutingMotion = Union{Displacement,Velocity}
+rate_of(tag::MaterialGradient{S,<:RateCommutingMotion}) where {S} =
+    MaterialGradient(S(), rate_of(tag.of))
+rate_of(tag::MaterialDivergence{<:RateCommutingMotion}) =
+    MaterialDivergence(rate_of(tag.of))
+rate_of(tag::MaterialSecondGradient{S,<:RateCommutingMotion}) where {S} =
+    MaterialSecondGradient(S(), rate_of(tag.of))
+
+# Ḟ = (I + ∇_0 u)˙ = ∇_0 v.
+rate_of(::DeformationGradientTensor) = MaterialGradient(Velocity())
+
+function rate_of(tag, order::Integer)
+    # A derivative of order k is k first derivatives taken in turn, so that the motion's
+    # own rule applies at each one (ü is the rate of u̇ = v, which is a).
+    if order == 0
+        return tag
+    else
+        return rate_of(rate_of(tag), order - 1)
+    end
+end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ---------------------------------- Matching input slots -------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    tag_matches(expected, supplied)
+
+XXXX Return `true` when a vertex carrying the tag `supplied` may be bound to an input slot
+of a constitutive law that declares `expected`.
+
+A slot declares either a tag, which the vertex must carry exactly, or an abstract tag type,
+which the vertex's tag must belong to: `Temperature()` accepts only a temperature, while
+`AbstractFieldValue{ScalarField}` accepts a temperature, a pressure, or a scalar field
+value of the user's own. A rate matches a rate of the same order whose quantity matches, so
+that `RateOf(AbstractFieldValue{ScalarField})` accepts the first rate of any scalar field
+value. The rates of the motion are tags of the motion (see [`rate_of`](@ref)), so a slot
+for the acceleration declares `Acceleration()`.
+"""
+tag_matches(expected::AbstractQuantity, supplied::AbstractQuantity) = expected == supplied
+tag_matches(expected::Type{<:AbstractQuantity}, supplied::AbstractQuantity) =
+    supplied isa expected
+
+function tag_matches(expected::RateOf, supplied::RateOf)
+    # A rate matches when the quantities beneath it do, which (one wrapper being peeled
+    # from each side at a time) also requires the two orders to agree.
+    matches = tag_matches(expected.quantity, supplied.quantity)
+    return matches
+end
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -612,7 +832,7 @@ pulled_back(::AbstractQuantity) = nothing
 pulled_back(::CauchyStress) = FirstPiolaStress()
 pulled_back(::KirchhoffStress) = FirstPiolaStress()
 pulled_back(::SpatialFlux) = MaterialFlux()
-pulled_back(::SpatialGradient{S}) where {S} = MaterialGradient{S}()
+pulled_back(tag::SpatialGradient{S}) where {S} = MaterialGradient(S(), tag.of)
 pulled_back(::SpatialVolumeDensity{S}) where {S} = ReferenceVolumeDensity{S}()
 pulled_back(::SpatialTraction) = ReferenceTraction()
 pulled_back(::SpatialNormalFlux) = ReferenceNormalFlux()
@@ -632,7 +852,7 @@ XXXX Return the tag of the current-configuration counterpart of the quantity tag
 pushed_forward(::AbstractQuantity) = nothing
 pushed_forward(::FirstPiolaStress) = CauchyStress()
 pushed_forward(::MaterialFlux) = SpatialFlux()
-pushed_forward(::MaterialGradient{S}) where {S} = SpatialGradient{S}()
+pushed_forward(tag::MaterialGradient{S}) where {S} = SpatialGradient(S(), tag.of)
 pushed_forward(::ReferenceVolumeDensity{S}) where {S} = SpatialVolumeDensity{S}()
 pushed_forward(::ReferenceTraction) = SpatialTraction()
 pushed_forward(::ReferenceNormalFlux) = SpatialNormalFlux()
@@ -641,10 +861,6 @@ pushed_forward(tag::AbstractFieldValue) = tag
 pushed_forward(tag::JacobianDeterminant) = tag
 pushed_forward(tag::RateOf) = rate_of(pushed_forward(tag.quantity))
 
-
-# A rate of "no counterpart" is still no counterpart.
-rate_of(::Nothing) = nothing
-rate_of(tag::AbstractQuantity) = RateOf(tag)
 
 
 # ---------------------------------------------------------------------------------------- #
@@ -670,8 +886,9 @@ canonical_quantity(::SmallStrain, ::SecondPiolaStress) = CauchyStress()
 canonical_quantity(::SmallStrain, ::GreenLagrangeStrainTensor) =
     InfinitesimalStrainTensor()
 canonical_quantity(::SmallStrain, ::DeformationGradientTensor) =
-    MaterialGradient{VectorField}()
-canonical_quantity(::SmallStrain, ::SpatialGradient{S}) where {S} = MaterialGradient{S}()
+    MaterialGradient(Displacement())
+canonical_quantity(::SmallStrain, tag::SpatialGradient{S}) where {S} =
+    MaterialGradient(S(), tag.of)
 canonical_quantity(::SmallStrain, ::SpatialFlux) = MaterialFlux()
 canonical_quantity(::SmallStrain, ::SpatialVolumeDensity{S}) where {S} =
     ReferenceVolumeDensity{S}()
@@ -726,30 +943,41 @@ adding a method here.
 """
 is_conjugate_pair(::AbstractKinematicAssumption, a, b) = is_conjugate_pair(a, b)
 
-# Under small strains ∇δu : σ = ε(δu) : σ, because σ is symmetric.
-is_conjugate_pair(::SmallStrain, ::MaterialGradient{VectorField}, ::CauchyStress) = true
+# The material gradient of a field of the motion: ∇_0 u, or ∇_0 v in a velocity formulation.
+const MotionGradient = MaterialGradient{VectorField,<:AbstractMotion}
+
+# Under small strains ∇δu : σ = ε(δu) : σ, because σ is symmetric (and ∇δv : σ in a
+# velocity formulation, as a virtual power).
+is_conjugate_pair(::SmallStrain, ::MotionGradient, ::CauchyStress) = true
 
 
 # Anything not listed below is not a conjugate pair.
 is_conjugate_pair(a, b) = false
 
-# Mechanical pairs: δF : P, ∇_0 δu : P, δE : S, ∇_x δu : σ, ∇_x δu : τ, δε : σ.
+# Mechanical pairs: δF : P, ∇_0 δu : P, δE : S, ∇_x δu : σ, ∇_x δu : τ, δε : σ. The
+# gradients are those of the motion (the displacement, or the velocity of a virtual power),
+# not of any other vector field: ∇δω is paired with the couple stress below.
 is_conjugate_pair(::DeformationGradientTensor, ::FirstPiolaStress) = true
-is_conjugate_pair(::MaterialGradient{VectorField}, ::FirstPiolaStress) = true
+is_conjugate_pair(::MotionGradient, ::FirstPiolaStress) = true
 is_conjugate_pair(::GreenLagrangeStrainTensor, ::SecondPiolaStress) = true
-is_conjugate_pair(::SpatialGradient{VectorField}, ::CauchyStress) = true
-is_conjugate_pair(::SpatialGradient{VectorField}, ::KirchhoffStress) = true
+is_conjugate_pair(::SpatialGradient{VectorField,<:AbstractMotion}, ::CauchyStress) = true
+is_conjugate_pair(::SpatialGradient{VectorField,<:AbstractMotion}, ::KirchhoffStress) = true
 is_conjugate_pair(::InfinitesimalStrainTensor, ::CauchyStress) = true
 
 # Cosserat continua: δε : σ and δκ : m. Under small strains the wryness is the gradient of
 # the micro-rotation, so its gradient may be paired with the couple stress directly.
 is_conjugate_pair(::CosseratStrainTensor, ::CosseratStress) = true
 is_conjugate_pair(::WrynessTensor, ::CoupleStress) = true
-is_conjugate_pair(::SmallStrain, ::MaterialGradient{VectorField}, ::CoupleStress) = true
+is_conjugate_pair(
+    ::SmallStrain,
+    ::MaterialGradient{VectorField,MicroRotation},
+    ::CoupleStress,
+) = true
 
 # Second-gradient continua: ∇∇δu ⋮ hyperstress, or, discretised with an auxiliary gradient
 # field ψ ≈ ∇u (a micromorphic formulation), ∇δψ ⋮ hyperstress.
-is_conjugate_pair(::MaterialSecondGradient, ::HyperStress) = true
+is_conjugate_pair(::MaterialSecondGradient{VectorField,<:AbstractMotion}, ::HyperStress) =
+    true
 is_conjugate_pair(::MaterialGradient{TensorField}, ::HyperStress) = true
 
 # Scalar transport: ∇δT · flux, in either configuration.

@@ -66,7 +66,9 @@ constitutive_law_name(constitutive_law::AbstractConstitutiveLaw) =
     constitutive_law_inputs(constitutive_law)
 
 XXXX Return a named tuple mapping each input slot of `constitutive_law` to the quantity tag
-it expects.
+it expects: a tag, which the bound vertex must carry exactly, or an abstract tag type (such
+as `AbstractFieldValue{ScalarField}`), which accepts every tag of that type. See
+[`tag_matches`](@ref).
 """
 function constitutive_law_inputs end
 

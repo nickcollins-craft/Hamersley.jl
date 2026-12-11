@@ -13,7 +13,7 @@ XXXX Nonlocal damage: the equivalent strain of a stateless law is averaged, and 
 value drives the damage of the stress law.
 """
 function nonlocal_damage(; kernel=BellKernel(0.5))
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     ε = InfinitesimalStrain(:u)
     equivalent = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
@@ -95,7 +95,7 @@ end
             (Hamersley.AssemblyPass(),)
 
         # Averages may not be varied, nor nested.
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         averaged_strain =
             NonlocalAverage(InfinitesimalStrain(:u); kernel=BellKernel(0.5))
         elasticity = ConstitutiveClosure(
@@ -289,7 +289,7 @@ end
         end
         clay, sand = names === nothing ? (nothing, nothing) : names
         return Problem(;
-            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
             equations=(
                 Equation(:momentum, :u, region_term(:clay, clay), region_term(:sand, sand)),
             ),
@@ -324,8 +324,8 @@ end
 @testset "Implicit-gradient plasticity" begin
     # The nonlocal plastic strain as a field: the return mapping reads it from the current
     # iterate and sources its Helmholtz equation, so no lag is needed.
-    u = Field(:u, VectorField(), Lagrange, 2)
-    κ̃ = Field(:κ̃, ScalarField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
+    κ̃ = Field(:κ̃, ScalarField(), Lagrange, 1; represents=FieldValue(ScalarField()))
     ε = InfinitesimalStrain(:u)
     plasticity = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
@@ -339,7 +339,7 @@ end
     diffusion = ConstitutiveClosure(
         PlaceholderConstitutiveLaw(
             :internal_length;
-            inputs=(g=MaterialGradient(ScalarField()),),
+            inputs=(g=MaterialGradient{ScalarField},),
             outputs=(q=MaterialFlux(),),
             affine=true,
         ),

@@ -122,23 +122,59 @@ by an operator (`DeformationGradient(:u)`), or returned by a constitutive law
 (`output(binding, :P)`). The formulation verification checks conjugacy and configurations
 based on the tags alone, so mixed formulations don't require any special treatment.
 
+Every field declares the tag its value carries (`represents = Displacement()`), so that
+every binding of a field to a law is checked; there is no untagged field that a binding
+would have to wave through. The vocabulary is open: a field whose meaning the library does
+not name carries a tag the user defines as a subtype of `AbstractFieldValue` of its shape,
+or, explicitly, the generic `FieldValue` of its shape. A law's input slot declares either a
+tag, which the bound vertex must carry exactly, or an abstract tag type, which accepts every
+tag of that type (`tag_matches`), so that a law meaning the same thing for several physical
+quantities (a diffusion law, for heat and for moisture) is written once. A rate's tag
+records its order (a second rate is `RateOf(RateOf(q))`), except along the motion, where the
+rate of `Displacement` is `Velocity` and the rate of `Velocity` is `Acceleration`. A law
+that needs the acceleration asks for `Acceleration()`, and so accepts it whether the
+displacement or the velocity is the unknown, while a rate of the wrong order is reported.
+
+YYYY The operators keep the meaning of their field. A gradient, divergence or second
+gradient records the tag of the field it acts on (`MaterialGradient(Displacement())` is
+``∇_0 u``, `MaterialGradient(MicroRotation())` is ``∇_0 ω``), so that a law, a kinematic
+relation or a pairing can tell apart quantities of the same shape: the couple stress pairs
+with ``∇δω`` and not with ``∇δu``. A slot that does not care which field names the type
+(`MaterialGradient{ScalarField}`). The kinematic vertices declare the fields they may be
+built from (`accepted_field_quantity`), and the formulation verification reports any other:
+``F``, ``E`` and ``J`` are built from the displacement alone, while the small strain, being
+linear in its field, accepts any field of the motion and takes its tag from it, so that
+`InfinitesimalStrain(:v)` of a velocity field is the strain rate, the same quantity as
+`Rate(InfinitesimalStrain(:u))`. The material operators commute with the rate along the
+motion, so the rate of ``∇_0 u`` (and of ``F``) is ``∇_0 v``; the spatial gradient does not
+commute, and its rate stays wrapped.
+
 Each weak term names what elements are playing the role of test functions explicitly with
 `Variation`: `Term(Variation(DeformationGradient(:u)), P, ReferenceVolume())` is
 `∫ P : δF \, \mathrm{d}v_0`, and
 `Term(Variation(GreenLagrangeStrain(:u)), S, ReferenceVolume())` is
 `∫ S : δE \, \mathrm{d}v_0`. They are different terms with different linearisations.
 
-A variation is the _partial_ variation with respect to the test field of the equation the
-term belongs to. That is what lets a kinematic quantity built from several fields be defined
-once, as a `KinematicMap`, and varied in each field's equation. The small-strain Cosserat
-strain `ε = ∇u - E ⋅ ω` gives `δ_u ε = ∇δu` in the momentum equation and `δ_ω ε = -E ⋅ δω`
-in the moment equation, from the same vertex. `split_by_test_field` takes the weak form
-written once, as a virtual work (`∫ σ : δε + m : δκ`), and adds each term to the equation of
-every field its test side depends on, so that the coupled blocks of the tangent come from
-the same pairing. The traces of each field come from the operators acting on that field
-inside the varied vertex: here `∇δu` leaves the displacement's value trace, while `-E ⋅ δω`
-leaves no trace of the micro-rotation. A kinematic map is stateless, which is what
-distinguishes it from a constitutive law, and why it may appear on the test side.
+YYYY A variation is the _partial_ variation with respect to the test field of the equation
+the term belongs to. That is what lets a kinematic quantity built from several fields be
+defined once, as a `KinematicMap`, and varied in each field's equation. As with constitutive
+laws, the relation (`KinematicRelation`: the function, the tags it expects of its inputs,
+the tag of its result, and its linearity: nonlinear, affine or linear) is separate from its
+binding to vertices (`KinematicMap(relation, inputs)`), and every binding is checked against
+the relation. A linear relation (`linearity = :linear`) may also be bound to the rates of
+its inputs, all of one order, and the map then carries the rate of the relation's quantity:
+the Cosserat relation bound to `∇v` and `ω̇` carries the strain rate, the same tag as the
+rate of the strain bound to `∇u` and `ω`. An affine relation with a constant term (`ε - α (T
+- T_0)`) is not lifted, since its rate is not the same function of the rates. The
+small-strain Cosserat strain `ε = ∇u - E ⋅ ω` gives `δ_u ε = ∇δu` in the momentum equation
+and `δ_ω ε = -E ⋅ δω` in the moment equation, from the same vertex. `split_by_test_field`
+takes the weak form written once, as a virtual work (`∫ σ : δε + m : δκ`), and adds each
+term to the equation of every field its test side depends on, so that the coupled blocks of
+the tangent come from the same pairing. The traces of each field come from the operators
+acting on that field inside the varied vertex: here `∇δu` leaves the displacement's value
+trace, while `-E ⋅ δω` leaves no trace of the micro-rotation. A kinematic map is stateless,
+which is what distinguishes it from a constitutive law, and why it may appear on the test
+side.
 
 ### Materials that vary through the body
 
@@ -256,7 +292,8 @@ written on. The boundary-condition design is described in full on its own page.
 
 ## Elements
 
-Fields declare a Ferrite family and an order (`Field(:u, VectorField(), Lagrange, 2)`). The
+YYYY Fields declare a Ferrite family and an order
+(`Field(:u, VectorField(), Lagrange, 2; represents = Displacement())`). The
 family is resolved against each subdomain's reference shape at compile time. Currently the
 system admits only Lagrange elements, but extending to admitting another family should only
 need a new method of `is_supported_family`, because:

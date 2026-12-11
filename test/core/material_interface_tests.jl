@@ -65,7 +65,7 @@ Tests of the constitutive law interface and the library declarations.
     end
 
     @testset "Bindings" begin
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         neo_hookean = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
 
         # A binding with the right tag has no issues.
@@ -78,6 +78,29 @@ Tests of the constitutive law interface and the library declarations.
         unknown_slot =
             ConstitutiveClosure(neo_hookean, (F=DeformationGradient(:u), E=Value(:u)))
         @test length(Hamersley.binding_issues(unknown_slot, (u,))) == 1
+
+        # The inertia accepts the acceleration however it is obtained, and reports a rate
+        # of the wrong order.
+        v = Field(:v, VectorField(), Lagrange, 1; represents=Velocity())
+        inertia = LinearInertia(density=3.0)
+        second_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:u); order=2),))
+        @test isempty(Hamersley.binding_issues(second_rate, (u,)))
+        velocity_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:v)),))
+        @test isempty(Hamersley.binding_issues(velocity_rate, (v,)))
+        first_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:u)),))
+        @test length(Hamersley.binding_issues(first_rate, (u,))) == 1
+
+        # A slot that declares an abstract type accepts every tag of that type, and a rate
+        # of one accepts rates of the same order only.
+        @test Hamersley.tag_matches(AbstractFieldValue{ScalarField}, Temperature())
+        @test Hamersley.tag_matches(AbstractFieldValue{ScalarField}, Pressure())
+        @test !Hamersley.tag_matches(AbstractFieldValue{ScalarField}, Displacement())
+        @test !Hamersley.tag_matches(Temperature(), Pressure())
+        @test Hamersley.tag_matches(AbstractMotion, Acceleration())
+        scalar_rate = RateOf(AbstractFieldValue{ScalarField})
+        @test Hamersley.tag_matches(scalar_rate, RateOf(Temperature()))
+        @test !Hamersley.tag_matches(scalar_rate, RateOf(RateOf(Temperature())))
+        @test !Hamersley.tag_matches(scalar_rate, Temperature())
     end
 
     @testset "Local solves" begin

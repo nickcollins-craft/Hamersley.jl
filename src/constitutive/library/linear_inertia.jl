@@ -13,10 +13,15 @@ in fluid) is a law of its own, with the inputs it depends on.
 @doc raw"""
     LinearInertia(; density)
 
-XXXX The inertial force per unit reference volume ``f = ρ_0 \ddot{u}``, with ``ρ_0``
-the mass per
-unit reference volume. The law is affine in the acceleration, with a symmetric tangent; the
-factor that relates the acceleration to the displacement belongs to the time integrator.
+XXXX The inertial force per unit reference volume ``f = ρ_0 a``, with ``ρ_0`` the mass
+per unit reference volume and ``a`` the acceleration. The law is affine in the
+acceleration, with a symmetric tangent; the factor that relates the acceleration to the
+unknowns belongs to the time integrator.
+
+The input `a` asks for [`Acceleration`](@ref), so it accepts the acceleration however the
+formulation obtains it: `Rate(Value(:u); order = 2)` of a displacement field, or
+`Rate(Value(:v))` of a velocity field. A rate of the wrong order is reported by the
+formulation verification.
 
 # Fields
 - `ρ::T`: the density per unit reference volume (kg m⁻³).
@@ -29,7 +34,7 @@ end
 LinearInertia(; density::Real) = LinearInertia(density)
 
 
-constitutive_law_inputs(::LinearInertia) = (a=RateOf(FieldValue(VectorField())),)
+constitutive_law_inputs(::LinearInertia) = (a=Acceleration(),)
 constitutive_law_parameters(law::LinearInertia) = (density=law.ρ,)
 constitutive_law_outputs(::LinearInertia) = (f=ReferenceVolumeDensity(VectorField()),)
 is_affine(::LinearInertia) = true

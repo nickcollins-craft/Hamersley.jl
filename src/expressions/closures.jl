@@ -227,46 +227,62 @@ subvertices(vertex::ConstitutiveOutput) = Tuple(values(vertex.constitutive.input
     binding_issues(constitutive, fields)
 
 XXXX Return a vector of messages describing every way in which the inputs bound in
-`constitutive` fail to match the constitutive law's declared input slots.
+`constitutive` fail to match the constitutive law's declared input slots, or its varying
+parameters and initial state fail to match what the law declares.
 """
 function binding_issues(constitutive::ConstitutiveClosure, fields::Tuple)
-    issues = String[]
+    # The inputs are checked against the law's slots, as a kinematic map's are against its
+    # relation's (see `slot_issues`).
     constitutive_law = constitutive.constitutive_law
-    expected = constitutive_law_inputs(constitutive_law)
-    bound = constitutive.inputs
-
-    # Every declared slot must be bound, to a vertex carrying the expected tag.
-    for slot in keys(expected)
-        if !haskey(bound, slot)
-            push!(
-                issues,
-                "constitutive law $(constitutive_law_name(constitutive_law)) input $slot is not bound to any vertex"
-            )
-            continue
-        end
-        supplied = quantity(bound[slot], fields)
-        if supplied !== nothing && supplied != expected[slot]
-            push!(
-                issues,
-                "constitutive law $(constitutive_law_name(constitutive_law)) input $slot expects $(expected[slot]) " *
-                    "but is bound to a vertex carrying $supplied",
-            )
-        end
-    end
-
-    # Bindings must not name slots the law does not have.
-    for slot in keys(bound)
-        if !haskey(expected, slot)
-            valid = join(string.(keys(expected)), ", ")
-            push!(
-                issues,
-                "constitutive law $(constitutive_law_name(constitutive_law)) has no input $slot, please choose from: $valid",
-            )
-        end
-    end
+    issues = slot_issues(
+        "constitutive law $(constitutive_law_name(constitutive_law))",
+        constitutive_law_inputs(constitutive_law),
+        constitutive.inputs,
+        fields,
+    )
 
     append!(issues, parameter_issues(constitutive))
     append!(issues, initial_state_issues(constitutive))
+    return issues
+end
+
+
+"""
+    slot_issues(owner, expected, bound, fields)
+
+XXXX Return a vector of messages describing every way in which the vertices in the named
+tuple `bound` fail to match the input slots in the named tuple `expected` of `owner` (a
+constitutive law or a kinematic relation, named as messages refer to it): a slot left
+unbound, a slot bound to a vertex whose tag it does not accept (see
+[`tag_matches`](@ref)), or a vertex bound to a slot that `owner` does not have.
+"""
+function slot_issues(owner::String, expected::NamedTuple, bound::NamedTuple, fields::Tuple)
+    issues = String[]
+
+    # Every declared slot must be bound, to a vertex carrying a tag that the slot accepts
+    # (the tag it declares, or one of the abstract type it declares).
+    for slot in keys(expected)
+        if !haskey(bound, slot)
+            push!(issues, "$owner input $slot is not bound to any vertex")
+            continue
+        end
+        supplied = quantity(bound[slot], fields)
+        if supplied !== nothing && !tag_matches(expected[slot], supplied)
+            push!(
+                issues,
+                "$owner input $slot expects $(expected[slot]) but is bound to a vertex " *
+                    "carrying $supplied",
+            )
+        end
+    end
+
+    # Bindings must not name slots that the owner does not have.
+    for slot in keys(bound)
+        if !haskey(expected, slot)
+            valid = join(string.(keys(expected)), ", ")
+            push!(issues, "$owner has no input $slot, please choose from: $valid")
+        end
+    end
     return issues
 end
 

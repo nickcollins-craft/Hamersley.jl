@@ -147,14 +147,25 @@ end
 
 operand_field(operator::AbstractFieldOperator) = operator.field
 
+# Each operator's tag records the tag of the field it acts on, so that ∇_0 u and ∇_0 ω (of
+# the same shape) remain different quantities to the laws and pairings that read them.
 quantity(operator::Value, fields::Tuple) =
     field_quantity(field_value_quantity, operator, fields)
-quantity(operator::ReferenceGradient, fields::Tuple) =
-    field_quantity(field -> MaterialGradient(field_shape(field)), operator, fields)
-quantity(operator::Divergence, fields::Tuple) =
-    field_quantity(_ -> MaterialDivergence(), operator, fields)
-quantity(operator::SecondGradient, fields::Tuple) =
-    field_quantity(_ -> MaterialSecondGradient(), operator, fields)
+quantity(operator::ReferenceGradient, fields::Tuple) = field_quantity(
+    field -> MaterialGradient(field_shape(field), field_value_quantity(field)),
+    operator,
+    fields,
+)
+quantity(operator::Divergence, fields::Tuple) = field_quantity(
+    field -> MaterialDivergence(field_value_quantity(field)),
+    operator,
+    fields,
+)
+quantity(operator::SecondGradient, fields::Tuple) = field_quantity(
+    field -> MaterialSecondGradient(field_shape(field), field_value_quantity(field)),
+    operator,
+    fields,
+)
 
 
 """
@@ -305,8 +316,11 @@ function rate_label(rate::Rate)
 end
 
 
-# A rate carries the tag of the quantity it is the rate of, wrapped in `RateOf`.
-quantity(rate::Rate, fields::Tuple) = wrapped_quantity(RateOf, rate, fields)
+# A rate carries the tag of the derivative of its order of the quantity it is the rate of:
+# that quantity's tag wrapped once per order in `RateOf`, or, along the motion, the next tag
+# of the motion (so a second rate of a displacement is an acceleration).
+quantity(rate::Rate, fields::Tuple) =
+    wrapped_quantity(tag -> rate_of(tag, rate.order), rate, fields)
 
 vertex_fields(rate::Rate, assumption::AbstractKinematicAssumption) =
     vertex_fields(rate.vertex, assumption)

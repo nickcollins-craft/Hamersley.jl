@@ -15,7 +15,9 @@ The rules, in the order they are applied:
 2. Each term's test side is the variation of a vertex of the equation's test field.
 3. The test side and flux of each term are work-conjugate under the kinematic assumption.
 4. The flux of each term is measured per unit of the configuration it is integrated over.
-5. Under finite strains, the motion field exists and is a vector field.
+5. Every kinematic vertex is built from a field it accepts (the strains from the motion),
+   every kinematic map's inputs match the tags its relation declares, and under finite
+   strains the motion field exists and represents the displacement.
 6. Each constitutive binding matches its constitutive law's declared inputs and outputs.
 7. Each field's interpolation family is supported and regular enough for the operators
    applied to it, and element-local fields are reported.
@@ -392,27 +394,106 @@ end
 
 
 # ---------------------------------------------------------------------------------------- #
-# ---------------------------------- Rule 5: the motion ---------------------------------- #
+# ------------------------------- Rule 5: the kinematics --------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
 """
     verification_kinematics(problem)
 
-XXXX Rule 5: under finite strains, return a message if the motion field is undeclared or is
-not a vector field. Under small strains there is no motion to check.
+XXXX Rule 5: return a message for every kinematic vertex built from a field it does not
+accept (a strain of a temperature field, or a deformation gradient of a velocity field),
+for every kinematic map whose inputs do not match the tags its relation declares, and,
+under finite strains, if the motion field is undeclared or does not represent the
+displacement.
 """
-verification_kinematics(::Problem{<:Any,<:Any,<:Any,SmallStrain}) = String[]
-
-function verification_kinematics(problem::Problem{<:Any,<:Any,<:Any,FiniteStrain})
+function verification_kinematics(problem::Problem)
     messages = String[]
-    motion = motion_field(kinematic_assumption(problem))
+    fields = problem_fields(problem)
+    for vertex in problem_vertices(problem)
+        append!(messages, kinematic_issues(vertex, problem, fields))
+    end
+    append!(messages, motion_issues(problem, kinematic_assumption(problem)))
+    return messages
+end
+
+
+"""
+    kinematic_issues(vertex, problem, fields)
+
+XXXX Return the messages for `vertex` under rule 5: whether a kinematic vertex accepts its
+field, and whether a kinematic map's binding matches its relation. Other vertices have none.
+"""
+kinematic_issues(::AbstractVertex, ::Problem, ::Tuple) = String[]
+
+kinematic_issues(vertex::KinematicMap, ::Problem, fields::Tuple) =
+    kinematic_binding_issues(vertex, fields)
+
+function kinematic_issues(vertex::AbstractKinematicVertex, problem::Problem, ::Tuple)
+    # An undeclared field is reported by rule 1, so only declared fields are checked here.
+    field = field_by_name(problem, operand_field(vertex))
+    if field === nothing
+        return String[]
+    end
+
+    # The field's tag must be one the vertex accepts.
+    accepted = accepted_field_quantity(vertex)
+    represents = field_value_quantity(field)
+    if tag_matches(accepted, represents)
+        return String[]
+    end
+    message =
+        "$(vertex_label(vertex)) must be built from a field representing " *
+        "$(accepted_description(accepted)), but $(field_name(field)) represents " *
+        "$represents" * kinematic_hint(vertex, represents)
+    return [message]
+end
+
+
+"""
+    accepted_description(accepted)
+
+XXXX Return how messages describe the fields a kinematic vertex accepts.
+"""
+accepted_description(::Type{Displacement}) = "Displacement()"
+accepted_description(::Type{AbstractMotion}) =
+    "the motion (Displacement(), Velocity() or Acceleration())"
+
+
+"""
+    kinematic_hint(vertex, represents)
+
+XXXX Return a suggestion to append to the message reporting that `vertex` cannot be built
+from a field representing `represents`, or an empty string when there is none. The rate of
+the deformation gradient is the material gradient of the velocity.
+"""
+kinematic_hint(::AbstractKinematicVertex, ::AbstractQuantity) = ""
+kinematic_hint(vertex::DeformationGradient, ::Velocity) =
+    "; the rate Ḟ = ∇_0 v is ReferenceGradient(:$(operand_field(vertex)))"
+
+
+"""
+    motion_issues(problem, assumption)
+
+XXXX Return a message if, under finite strains, the motion field of `problem` is
+undeclared or does not represent the displacement (``F = I + ∇_0 u``). Under small strains
+there is no motion to check.
+"""
+motion_issues(::Problem, ::SmallStrain) = String[]
+
+function motion_issues(problem::Problem, assumption::FiniteStrain)
+    messages = String[]
+    motion = motion_field(assumption)
     field = field_by_name(problem, motion)
 
-    # The motion must be a declared vector field, since F = I + ∇_0 u.
+    # The motion must be a declared field representing the displacement.
     if field === nothing
         push!(messages, "FiniteStrain motion field $motion is not declared")
-    elseif !(field_shape(field) isa VectorField)
-        push!(messages, "FiniteStrain motion field $motion must be a VectorField")
+    elseif !(field_value_quantity(field) isa Displacement)
+        push!(
+            messages,
+            "FiniteStrain motion field $motion must represent Displacement(), but " *
+                "represents $(field_value_quantity(field))",
+        )
     end
     return messages
 end

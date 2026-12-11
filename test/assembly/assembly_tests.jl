@@ -90,7 +90,7 @@ struct Conduction <: Hamersley.AbstractConstitutiveLaw
     k::Float64
 end
 
-Hamersley.constitutive_law_inputs(::Conduction) = (g=MaterialGradient(ScalarField()),)
+Hamersley.constitutive_law_inputs(::Conduction) = (g=MaterialGradient(Temperature()),)
 Hamersley.constitutive_law_outputs(::Conduction) = (q=MaterialFlux(),)
 Hamersley.is_affine(::Conduction) = true
 Hamersley.tangent_depends_on_step(::Conduction) = false
@@ -145,7 +145,7 @@ temperature, and a heat equation with conduction and a heat capacity under backw
 which does not depend on the displacement, and a traction on the facet set `traction_on`.
 """
 function thermoelastic_problem(elastic; traction_on::Symbol=:right)
-    u = Field(:u, VectorField(), Lagrange, 1)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
     ε = InfinitesimalStrain(:u)
     stress = ConstitutiveClosure(ThermalStress(elastic, 0.7), (ε=ε, T=Value(:T)))

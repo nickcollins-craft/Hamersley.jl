@@ -88,7 +88,7 @@ points_of(group) = Hamersley.points_per_entity(group)
 
     @testset "Restricted terms and mixed grids" begin
         grid = mixed_grid()
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         ε = InfinitesimalStrain(:u)
         elasticity = ConstitutiveClosure(
             IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
@@ -158,7 +158,7 @@ points_of(group) = Hamersley.points_per_entity(group)
         @test volume.interpolations.u == Lagrange{Ferrite.RefTriangle,1}()^2
 
         # Only fields whose second derivatives are taken compute hessians.
-        φ = Field(:φ, ScalarField(), Lagrange, 2)
+        φ = Field(:φ, ScalarField(), Lagrange, 2; represents=FieldValue(ScalarField()))
         second_gradient = Problem(;
             fields=(φ,),
             equations=(

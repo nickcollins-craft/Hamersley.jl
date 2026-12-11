@@ -224,6 +224,13 @@ The library holds `IsotropicLinearElasticity`, `NeoHookean` and `LinearInertia`,
       Darcy flow for Biot-type coupling, and Cosserat elasticity.
 - [ ] Nonlocal plasticity in its integral form with `StateOf`, and its implicit-gradient
       form, to check that both routes give the same answer.
+- [ ] YYYY Velocity-based dynamics: strain rates are available (`InfinitesimalStrain(:v)`
+      and `ReferenceGradient(:v)` carry ``\dot{ε}`` and ``\dot{F}``, and a linear
+      `KinematicRelation` bound to rates carries the rate of its quantity), but the strain
+      itself of a formulation whose unknown is the velocity has to be built from it (the
+      displacement at ``t_n`` plus the increment the integrator gives), which the kinematic
+      graph cannot yet express.
+- [ ] Allow the possibiliy of systematically defining compression to be positive.
 
 ## 11. Element technology
 

@@ -4,11 +4,11 @@ Fields.
 
 A field is an unknown of the problem, interpolated by finite elements. It declares its
 shape, its interpolation (a Ferrite family and an order, resolved against the mesh's
-reference shapes later), and optionally the physical quantity it represents. That last
-declaration is what makes mixed formulations ordinary: an interpolated pressure or stress
-field carries the same quantity tag as a constitutive output, and the formulation
-verification treats the two
-alike.
+reference shapes later), and the physical quantity it represents. That last declaration is
+required, so that every binding of a field to a law is checked against what the law
+expects. It is also what makes mixed formulations ordinary: an interpolated pressure or
+stress field carries the same quantity tag as a constitutive output, and the formulation
+verification treats the two alike.
 
 Fields do not carry a configuration. Under the total Lagrangian approach every field is
 parametrised over the reference configuration; configurations belong to quantities and
@@ -69,8 +69,7 @@ interpolation_order(spec::FamilySpec) = spec.order
 # ---------------------------------------------------------------------------------------- #
 
 """
-    Field(name, shape, family, order; represents = nothing, element_local = false,
-          axes = nothing)
+    Field(name, shape, family, order; represents, element_local = false, axes = nothing)
 
 XXXX An unknown field of the problem.
 
@@ -79,8 +78,10 @@ XXXX An unknown field of the problem.
 - `shape::S`: its [`AbstractFieldShape`](@ref).
 - `interpolation::I`: its [`FamilySpec`](@ref).
 - `represents::Q`: the quantity tag the field's value carries (for example
-  `Pressure()` or `CauchyStress()`), or `nothing` for a generic
-  [`FieldValue`](@ref).
+  `Displacement()`, `Pressure()` or `CauchyStress()`). It is required. A field whose
+  meaning the library does not name carries a tag the user defines (a subtype of
+  [`AbstractFieldValue`](@ref) of the field's shape), or, explicitly, the generic
+  [`FieldValue`](@ref) of its shape. A field-value tag must be of the field's shape.
 - `element_local::Bool`: whether the field's degrees of freedom belong to single
   elements, so that they can be statically condensed. Condensation is not yet
   implemented, and the formulation verification reports such fields.
@@ -93,16 +94,21 @@ XXXX An unknown field of the problem.
 
 # Examples
 ```julia
-u = Field(:u, VectorField(), Lagrange, 2)
+u = Field(:u, VectorField(), Lagrange, 2; represents = Displacement())
 T = Field(:T, ScalarField(), Lagrange, 1; represents = Temperature())
 
 # In plane strain: a displacement that also moves out of the plane, and the micro-rotation
 # of a Cosserat continuum, which turns about the out-of-plane axis alone.
-u = Field(:u, VectorField(), Lagrange, 2; axes = (1, 2, 3))
-ω = Field(:ω, VectorField(), Lagrange, 1; axes = (3,))
+u = Field(:u, VectorField(), Lagrange, 2; represents = Displacement(), axes = (1, 2, 3))
+ω = Field(:ω, VectorField(), Lagrange, 1; represents = MicroRotation(), axes = (3,))
 ```
 """
-struct Field{S<:AbstractFieldShape,I<:FamilySpec,Q,A<:Union{Nothing,Tuple}}
+struct Field{
+    S<:AbstractFieldShape,
+    I<:FamilySpec,
+    Q<:AbstractQuantity,
+    A<:Union{Nothing,Tuple},
+}
     name::Symbol
     shape::S
     interpolation::I
@@ -121,6 +127,11 @@ function Field(
     element_local::Bool=false,
     axes::Union{Tuple,Nothing}=nothing,
 )
+    # Every field says what it represents, so that every binding of it to a law can be
+    # checked. (The keyword defaults to `nothing` only so that we can say how to fix its
+    # absence, which Julia's own message for a missing keyword would not.)
+    tag = checked_represents(name, shape, represents)
+
     # Only the components of a vector field lie along axes; a scalar has none, and the
     # interpolation of tensor fields is not yet implemented.
     if axes !== nothing
@@ -136,9 +147,66 @@ function Field(
         axes = Tuple(Int(axis) for axis in axes)
     end
     spec = FamilySpec(family, order)
-    field = Field(name, shape, spec, represents, element_local, axes)
+    field = Field(name, shape, spec, tag, element_local, axes)
     return field
 end
+
+
+"""
+    checked_represents(name, shape, represents)
+
+XXXX Return `represents`, the quantity tag declared by a field `name` of shape `shape`,
+once it is known to be one the field may carry. It must be given, and a field-value tag
+must be of the field's shape (a `Temperature()` field is a scalar). Other tags, such as the
+stress carried by an interpolated stress field, are not tied to a field shape here and are
+accepted as given. Otherwise an `ArgumentError` is thrown.
+"""
+function checked_represents(
+    name::Symbol,
+    shape::AbstractFieldShape,
+    represents::Union{AbstractQuantity,Nothing},
+)
+    # A missing tag is the likeliest mistake, so we suggest the tags of the field's shape.
+    if represents === nothing
+        throw(
+            ArgumentError(
+                "field $name must declare the quantity it represents, please give " *
+                    "represents = …, for example " *
+                    "$(represents_examples(shape)), or a tag of your own (a subtype of " *
+                    "AbstractFieldValue{$(nameof(typeof(shape)))})",
+            ),
+        )
+    end
+
+    # A field-value tag carries its shape, which must be the field's own.
+    is_field_value = represents isa AbstractFieldValue
+    if is_field_value && !(represents isa AbstractFieldValue{typeof(shape)})
+        throw(
+            ArgumentError(
+                "field $name is a $(nameof(typeof(shape))), but represents $represents, " *
+                    "which is the value of a field of another shape",
+            ),
+        )
+    end
+
+    # We return the tag itself, which past the first check is known not to be `nothing`
+    # (so that the field built from it has a concrete tag type).
+    return represents
+end
+
+
+"""
+    represents_examples(shape)
+
+XXXX Return a string listing the library's field-value tags of `shape`, for the message
+that asks a field to declare what it represents.
+"""
+represents_examples(::ScalarField) =
+    "Temperature(), Pressure() or FieldValue(ScalarField())"
+represents_examples(::VectorField) =
+    "Displacement(), Velocity(), MicroRotation() or FieldValue(VectorField())"
+represents_examples(shape::AbstractFieldShape) =
+    "FieldValue($(nameof(typeof(shape)))())"
 
 
 field_name(field::Field) = field.name
@@ -183,16 +251,9 @@ end
     field_value_quantity(field)
 
 XXXX Return the quantity tag carried by the point value of `field`: the tag it declares it
-represents, or a generic [`FieldValue`](@ref) of its shape.
+represents.
 """
-function field_value_quantity(field::Field)
-    # A field that declares no physical meaning is a generic value of its shape.
-    if field.represents === nothing
-        return FieldValue(field.shape)
-    else
-        return field.represents
-    end
-end
+field_value_quantity(field::Field) = field.represents
 
 
 """

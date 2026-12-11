@@ -24,7 +24,9 @@ export NoReduction, PlaneStrain, Axisymmetric, UniaxialStrain
 export ScalarField, VectorField, SymmetricTensorField, TensorField
 
 # Quantity tags.
-export FieldValue, Temperature, Pressure
+export AbstractQuantity, AbstractFieldValue, AbstractMotion
+export FieldValue, Temperature, Pressure, MicroRotation
+export Displacement, Velocity, Acceleration
 export MaterialGradient, SpatialGradient, MaterialDivergence, MaterialSecondGradient
 export DeformationGradientTensor, GreenLagrangeStrainTensor, InfinitesimalStrainTensor
 export JacobianDeterminant, CosseratStrainTensor, WrynessTensor
@@ -49,7 +51,7 @@ export PlaceholderConstitutiveLaw, IsotropicLinearElasticity, NeoHookean, Linear
 export Field, Lagrange
 export Value, ReferenceGradient, Divergence, SecondGradient, Variation, Rate, Previous
 export DeformationGradient, GreenLagrangeStrain, InfinitesimalStrain, VolumeRatio
-export KinematicMap
+export KinematicRelation, KinematicMap
 export NonlocalAverage, BellKernel, GaussianKernel, Renormalised, Truncated, StateOf
 export PullBack, PushForward
 export ConstitutiveClosure, output

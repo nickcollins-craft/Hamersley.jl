@@ -15,7 +15,8 @@ using Ferrite: ⊡, ⋅, ⊗
 
 
 """
-    reduced_elasticity(reduction; field = Field(:u, VectorField(), Lagrange, 1),
+    reduced_elasticity(reduction; field = Field(:u, VectorField(), Lagrange, 1;
+                       represents = Displacement()),
                        boundary_conditions = (), K = 5/3, G = 1.0)
 
 XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, under `reduction`,
@@ -24,7 +25,7 @@ bulk modulus `K` and the shear modulus `G` (so ``λ = 1`` and ``μ = 1`` by defa
 """
 function reduced_elasticity(
     reduction;
-    field=Field(:u, VectorField(), Lagrange, 1),
+    field=Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),
     boundary_conditions=(),
     K=5/3,
     G=1.0,
@@ -84,9 +85,9 @@ Hamersley.sample_gradient(sample::FixedSample) = sample.gradient
         @test Hamersley.measure_factor(Axisymmetric(), X) ≈ π
 
         # A vector field lies along the mesh's axes unless it says otherwise.
-        u = Field(:u, VectorField(), Lagrange, 1)
-        T = Field(:T, ScalarField(), Lagrange, 1)
-        ω = Field(:ω, VectorField(), Lagrange, 1; axes=(3,))
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+        ω = Field(:ω, VectorField(), Lagrange, 1; represents=MicroRotation(), axes=(3,))
         @test Hamersley.field_axes(u, PlaneStrain()) == (1, 2)
         @test Hamersley.field_axes(u, Axisymmetric()) == (1, 3)
         @test Hamersley.field_axes(T, PlaneStrain()) == ()
@@ -95,11 +96,26 @@ Hamersley.sample_gradient(sample::FixedSample) = sample.gradient
         @test Hamersley.component_count(T, NoReduction()) == 1
 
         # Axes are checked when the field is declared.
-        @test_throws ArgumentError Field(:T, ScalarField(), Lagrange, 1; axes=(1,))
-        @test_throws ArgumentError Field(:u, VectorField(), Lagrange, 1; axes=(1, 4))
-        @test_throws ArgumentError Field(:u, VectorField(), Lagrange, 1; axes=(2, 1))
-        @test_throws ArgumentError Field(:u, VectorField(), Lagrange, 1; axes=(1, 1))
-        @test_throws ArgumentError Field(:u, VectorField(), Lagrange, 1; axes=())
+        displacement_along(axes) =
+            Field(:u, VectorField(), Lagrange, 1; represents=Displacement(), axes=axes)
+        @test_throws ArgumentError Field(
+            :T, ScalarField(), Lagrange, 1; represents=Temperature(), axes=(1,),
+        )
+        @test_throws ArgumentError displacement_along((1, 4))
+        @test_throws ArgumentError displacement_along((2, 1))
+        @test_throws ArgumentError displacement_along((1, 1))
+        @test_throws ArgumentError displacement_along(())
+
+        # So is the tag: it must be given, and a field value must be of the field's shape.
+        @test_throws ArgumentError Field(:u, VectorField(), Lagrange, 1)
+        @test_throws ArgumentError Field(
+            :T, ScalarField(), Lagrange, 1; represents=Displacement(),
+        )
+        @test_throws ArgumentError Field(
+            :u, VectorField(), Lagrange, 1; represents=Temperature(),
+        )
+        stress = Field(:σ, TensorField(), Lagrange, 1; represents=CauchyStress())
+        @test stress.represents === CauchyStress()
 
         # The report names the reduction and the axes of each vector field.
         text = explain(reduced_elasticity(PlaneStrain()))
@@ -284,7 +300,14 @@ Hamersley.sample_gradient(sample::FixedSample) = sample.gradient
         # With u_3 as well, the out-of-plane part is anti-plane shear, uncoupled from the
         # in-plane part: μ ∫ ∇δu_3 ⋅ ∇u_3.
         grid = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
-        field = Field(:u, VectorField(), Lagrange, 1; axes=(1, 2, 3))
+        field = Field(
+            :u,
+            VectorField(),
+            Lagrange,
+            1;
+            represents=Displacement(),
+            axes=(1, 2, 3),
+        )
         problem = reduced_elasticity(
             PlaneStrain();
             field=field,

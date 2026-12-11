@@ -200,7 +200,7 @@ end
             "only a follower")
 
         # A pinned point of a field with no traces is discrete, so it is not reported.
-        u = Field(:u, VectorField(), Lagrange, 2)
+        u = Field(:u, VectorField(), Lagrange, 2; represents=Displacement())
         p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure())
         saddle = Problem(;
             fields=(u, p),
@@ -224,7 +224,7 @@ end
 
         # A follower pressure makes finite strains nonlinear and couples to the motion.
         pressure = NaturalBC(:u; on=:right, quantity=SpatialPressure(), value=1.0)
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         linear_piola = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :linear_piola;
@@ -333,7 +333,7 @@ end
             "depends on the solution")
 
         # A Robin value works against any trace: a pressure on a mixed flux field.
-        q = Field(:q, VectorField(), Lagrange, 1)
+        q = Field(:q, VectorField(), Lagrange, 1; represents=FieldValue(VectorField()))
         p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure())
         darcy = Problem(;
             fields=(q, p),
@@ -364,7 +364,7 @@ end
         fourier = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :fourier;
-                inputs=(g=MaterialGradient(ScalarField()),),
+                inputs=(g=MaterialGradient(Temperature()),),
                 outputs=(q=MaterialFlux(),),
                 affine=true,
             ),
@@ -518,7 +518,7 @@ end
     end
 
     @testset "Linearity per phase" begin
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         linear_piola = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :linear_piola;

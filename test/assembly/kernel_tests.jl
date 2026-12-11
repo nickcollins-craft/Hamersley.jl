@@ -251,7 +251,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         conduction = ConstitutiveClosure(
             PlaceholderConstitutiveLaw(
                 :conduction;
-                inputs=(g=MaterialGradient(ScalarField()),),
+                inputs=(g=MaterialGradient(Temperature()),),
                 outputs=(q=MaterialFlux(),),
             ),
             (g=ReferenceGradient(:T),),
@@ -348,7 +348,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         # and the whole is the sum of its parts.
         restricted_grid = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
         Ferrite.addcellset!(restricted_grid, "left", x -> x[1] <= 0.0)
-        u = Field(:u, VectorField(), Lagrange, 1)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
         everywhere = Term(Variation(ε), stress, ReferenceVolume())
         on_left = Term(Variation(ε), scaled, ReferenceVolume(); on=:left)
         problem_of(terms...) = Problem(;
@@ -394,7 +394,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
             parameters=(shear_modulus=SpatiallyVarying(G_of),),
         )
         graded_problem = Problem(;
-            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
             equations=(
                 Equation(
                     :momentum,
@@ -462,7 +462,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
             parameters=(shear_modulus=SpatiallyVarying(X -> X[1] < 0.0 ? 1.0 : 3.0),),
         )
         two_materials = Problem(;
-            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
             equations=(
                 Equation(
                     :momentum,
@@ -582,7 +582,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         Ferrite.addcellset!(regions_grid, "lower", x -> x[2] <= 0.0)
         left_cells = length(Ferrite.getcellset(regions_grid, "left"))
         momentum(terms...) = Problem(;
-            fields=(Field(:u, VectorField(), Lagrange, 1),),
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
             equations=(Equation(:momentum, :u, terms...),),
             kinematics=SmallStrain(),
             reduction=PlaneStrain(),
