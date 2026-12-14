@@ -386,3 +386,17 @@ the next.
 """
 parameters_depend_on_time(constitutive::ConstitutiveClosure) =
     any(depends_on_time, values(constitutive.parameters))
+
+
+"""
+    parameters_depend_on_time(vertex::ConstitutiveOutput)
+
+XXXX Return `true` when some parameter given on the binding of `vertex`, and read by its
+output (see [`declared_parameter_dependencies`](@ref)), may change in time. A density that
+changes in time, which no output of the law reads, then leaves the stiffness cached.
+"""
+function parameters_depend_on_time(vertex::ConstitutiveOutput)
+    parameters = vertex.constitutive.parameters
+    names = declared_parameter_dependencies(constitutive_law(vertex), vertex.name)
+    return any(name -> haskey(parameters, name) && depends_on_time(parameters[name]), names)
+end

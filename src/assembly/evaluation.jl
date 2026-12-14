@@ -178,6 +178,31 @@ struct PreviousNode{F,Op,Order} end
 
 
 """
+    DensityParameterNode(value)
+
+XXXX The density that a law holds as a parameter: its value, when it is the same throughout
+the body, or the prescription that the binding gives it, evaluated at each point's reference
+position at the end of the step.
+"""
+struct DensityParameterNode{P}
+    value::P
+end
+
+
+"""
+    InertiaNode(density, acceleration)
+
+XXXX The inertial force ``ρ_0 a``: the node of its density (a
+[`DensityParameterNode`](@ref), or the node of a vertex that computes an evolving density)
+and the node of its acceleration.
+"""
+struct InertiaNode{D,A}
+    density::D
+    acceleration::A
+end
+
+
+"""
     LoadNode{S}(quantity, value, indices, value_indices, trace)
 
 XXXX The load of a natural condition on a field of shape `S`: its quantity, its
@@ -312,12 +337,69 @@ function lower(vertex::ConstitutiveOutput, lowering::Lowering)
         inputs = map(input -> lower(input, lowering), binding.inputs)
         states = constitutive_law_states(binding, lowering)
         push!(lowering.bindings, binding)
-        node = LawNode(binding.constitutive_law, inputs, binding.parameters, states)
+        parameters = read_parameters(binding)
+        node = LawNode(binding.constitutive_law, inputs, parameters, states)
         push!(lowering.nodes, node)
         position = length(lowering.bindings)
     end
     return LawOutputNode{position,vertex.name}()
 end
+
+"""
+    read_parameters(binding)
+
+XXXX Return the varying parameters of `binding` that some output of its law reads (see
+[`parameter_dependencies`](@ref)). The others (a density that only the inertial force reads)
+are not evaluated where the law is, so that they cost nothing there.
+"""
+function read_parameters(binding::ConstitutiveClosure)
+    # The parameters that at least one output depends on.
+    read = Symbol[]
+    for names in values(parameter_dependencies(binding.constitutive_law))
+        for name in names
+            push_unique!(read, name)
+        end
+    end
+
+    # The varying parameters among them, in the order the binding gives them.
+    kept = Tuple(name for name in keys(binding.parameters) if name in read)
+    return NamedTuple{kept}(Tuple(binding.parameters[name] for name in kept))
+end
+
+
+function lower(force::InertialForce, lowering::Lowering)
+    # The density first, so that a law that computes it is evaluated before the force.
+    density_node = lower_density(force.density, lowering)
+    acceleration = lower(force.acceleration, lowering)
+    return InertiaNode(density_node, acceleration)
+end
+
+
+"""
+    lower_density(density, lowering)
+
+XXXX Return the node of the density source `density`. A parameter is read from the binding,
+or from the law, without evaluating the law; a vertex is lowered as any other, which adds
+the law that computes it to `lowering`.
+"""
+function lower_density(parameter::DensityParameter, ::Lowering)
+    # A missing density, or a prescription of it that depends on the unknowns, would be
+    # evaluated wrongly (or not at all), so we refuse it even if nothing verified it.
+    binding = parameter.constitutive
+    issues = vcat(density_issues(parameter), parameter_issues(binding))
+    if !isempty(issues)
+        throw(ArgumentError(join(issues, "; ")))
+    end
+
+    # A density that varies through the body is the binding's; otherwise it is the law's.
+    if haskey(binding.parameters, :density)
+        return DensityParameterNode(binding.parameters.density)
+    end
+    return DensityParameterNode(density(binding.constitutive_law))
+end
+
+lower_density(density_vertex::AbstractVertex, lowering::Lowering) =
+    lower(density_vertex, lowering)
 
 # Traces other than the value (a normal gradient, a normal component) are not yet evaluated;
 # kernels that would need them are refused before they are lowered.
@@ -513,6 +595,16 @@ node_value(::PreviousNode{F,Op,Order}, context::PointContext) where {F,Op,Order}
 
 node_value(load::LoadNode, context::PointContext) = load_value(load, context)
 
+# A density parameter is either a number, or a prescription evaluated at the end of the
+# step, like every other parameter.
+node_value(node::DensityParameterNode{<:Real}, ::PointContext) = node.value
+node_value(node::DensityParameterNode, context::PointContext) =
+    prescribed_value(node.value, context.position, end_time(context.step))
+
+# The inertial force f = ρ_0 a.
+node_value(node::InertiaNode, context::PointContext) =
+    node_value(node.density, context) * node_value(node.acceleration, context)
+
 
 """
     history_levels(operator, lift, values, point, levels, X)
@@ -695,6 +787,44 @@ end
 
 # Only a Robin value depends on the solution, through the trace it works against.
 node_variation(::LoadNode, ::PointContext, ::Direction, index) = Zero()
+
+# A density parameter does not depend on the solution.
+node_variation(::DensityParameterNode, ::PointContext, ::Direction, index) = Zero()
+
+@doc raw"""
+    node_variation(node::InertiaNode, context, direction, index)
+
+XXXX Return the variation of the inertial force by the product rule,
+
+```math
+δf = ρ_0 \, δa + δρ_0 \, a ,
+```
+
+where the second term is present only for a density that depends on the solution. For a
+density parameter it is `Zero()` by type, so the acceleration is not evaluated for it.
+"""
+function node_variation(
+    node::InertiaNode,
+    context::PointContext,
+    direction::Direction,
+    index,
+)
+    ρ = node_value(node.density, context)
+    δa = node_variation(node.acceleration, context, direction, index)
+    δρ = node_variation(node.density, context, direction, index)
+    return ρ * δa + density_variation_term(δρ, node.acceleration, context)
+end
+
+
+"""
+    density_variation_term(δρ, acceleration, context)
+
+XXXX Return ``δρ_0 \\, a``, the part of the variation of the inertial force that comes from
+a density that depends on the solution, or `Zero()` when `δρ` is structurally zero.
+"""
+density_variation_term(::Zero, acceleration, ::PointContext) = Zero()
+density_variation_term(δρ, acceleration, context::PointContext) =
+    δρ * node_value(acceleration, context)
 
 function node_variation(
     load::LoadNode{S,Q,<:Robin},
@@ -918,6 +1048,7 @@ vertex_issue(
 ) = "a $(nameof(typeof(vertex))) vertex"
 vertex_issue(::FieldLevelOperator, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::ConstitutiveOutput, ::AbstractKinematicAssumption) = nothing
+vertex_issue(::InertialForce, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Rate{<:FieldLevelOperator}, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Previous{<:FieldLevelOperator}, ::AbstractKinematicAssumption) = nothing
 vertex_issue(::Previous{<:Rate{<:FieldLevelOperator}}, ::AbstractKinematicAssumption) =

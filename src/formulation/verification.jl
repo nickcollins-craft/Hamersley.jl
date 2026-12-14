@@ -529,8 +529,9 @@ end
     verification_constitutive(problem)
 
 XXXX Rule 6: return a message for every binding whose inputs do not match its constitutive
-law's declared slots, every inconsistent dependency declaration, and every output vertex
-that names an output its constitutive law does not have.
+law's declared slots, every inconsistent dependency or density-output declaration, every
+output vertex that names an output its constitutive law does not have, and every inertial
+force whose density or acceleration cannot be read (see [`inertia_issues`](@ref)).
 """
 function verification_constitutive(problem::Problem)
     messages = String[]
@@ -539,6 +540,14 @@ function verification_constitutive(problem::Problem)
     for binding in problem_constitutive(problem)
         append!(messages, binding_issues(binding, problem.fields))
         append!(messages, dependency_issues(binding.constitutive_law))
+        append!(messages, density_output_issues(binding.constitutive_law))
+    end
+
+    # Each inertial force must find its density, and be given an acceleration.
+    for vertex in problem_vertices(problem)
+        if vertex isa InertialForce
+            append!(messages, inertia_issues(vertex, problem.fields))
+        end
     end
 
     # Each output vertex must name an output the constitutive law has.

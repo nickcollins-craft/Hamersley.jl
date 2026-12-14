@@ -115,6 +115,8 @@ Nothing yet runs a schedule: there is no loop over steps and phases, and no step
 - [ ] Write reactions and other observables of each step to a table, which is also what
       `When` triggers read.
 - [ ] Choose when output is written: every step, at phase ends, or at given times.
+- [ ] YYYY Write a field defined on part of the body as `NaN` outside its domain
+      (`architecture.md`, Fields on part of the body).
 
 ## 6. Meshing
 
@@ -164,6 +166,15 @@ kernels do not yet integrate.
       depend on the current position), with their load stiffness.
 - [ ] A pressure on some components, or with a `Robin` value.
 - [ ] A Robin value on a trace other than the value.
+- [ ] YYYY Robin values of rates, `Robin(h; order)` and the form of several orders
+      `Robin((0 => k, 1 => c); …)`, compiled to boundary terms that read rates of the trace,
+      with the check that the field's integrator defines every order
+      (`boundary_conditions.md`, Robin values of rates).
+- [ ] YYYY Robin coefficients that vary over the face (`SpatiallyVarying`), and
+      `NormalTangential` coefficients on the value trace of a vector field. The coefficient
+      is a `Float64` (`core/prescriptions.jl`) until then.
+- [ ] YYYY `NormalTangential` with a follower quantity, whose current normal depends on the
+      motion and would add to the load stiffness. Not yet designed.
 - [ ] The sign of `BoundaryPressure` in the residual, which depends on how the mixed volume
       term is written.
 - [ ] A `BoundaryState` with `old` and `new` copies: rate-integrated values, held values and
@@ -209,7 +220,8 @@ not yet run.
 
 ## 10. Materials
 
-The library holds `IsotropicLinearElasticity`, `NeoHookean` and `LinearInertia`, with
+YYYY The library holds `IsotropicLinearElasticity` and `NeoHookean`, each with an optional
+density from which `inertia` builds the inertial force (`architecture.md`, Inertia), with
 `PlaceholderConstitutiveLaw` for exercising the formulation layer.
 
 - [ ] `solve_local`: compare a hand-written Newton iteration on static arrays (no
@@ -231,6 +243,27 @@ The library holds `IsotropicLinearElasticity`, `NeoHookean` and `LinearInertia`,
       displacement at ``t_n`` plus the increment the integrator gives), which the kinematic
       graph cannot yet express.
 - [ ] Allow the possibiliy of systematically defining compression to be positive.
+- [ ] YYYY A product vertex of a scalar and a vector, with its variation by the product
+      rule, on which `InertialForce` could be rebuilt (it is the only product the graph
+      has).
+- [ ] YYYY Mass that arrives with another velocity than the body's: a ``\dot{ρ}_0`` output,
+      computed by the law over the step from the density in its state, and the term
+      ``\dot{ρ}_0 (v - \hat{v})`` of the balance of momentum (`architecture.md`, Inertia).
+      A rate of a law's output is not something the graph can express, so the law gives
+      the rate itself.
+- [ ] YYYY Mass carried through the body by a flux rather than supplied at a point: a
+      density field with its own balance, ``\dot{ρ}_0 + \operatorname{Div} R = m``, whose
+      value `inertia(Value(:ρ), a)` already reads, and the momentum the flux carries in the
+      volume and across the boundary. This is a two-phase formulation, and the full Biot
+      equations are probably the better route.
+- [ ] YYYY A `wave_speeds` helper, and the impedances ``ρ c_p`` and ``ρ c_s`` of the
+      Lysmer–Kuhlemeyer boundary (`boundary_conditions.md`, Absorbing boundaries), from a
+      law's density and moduli; an estimate of the critical step of an explicit scheme
+      from the same speeds.
+- [ ] YYYY A perfectly matched layer for elastodynamics (`boundary_conditions.md`, Absorbing
+      boundaries): laws with memory variables and spatially varying damping profiles, and,
+      for the mixed forms, an auxiliary stress field defined only on the layer. A helper
+      that builds its terms would spare users writing the standard forms by hand.
 
 ## 11. Element technology
 
@@ -245,6 +278,17 @@ Only Lagrange elements are admitted, and only scalar and vector fields can be in
 - [ ] Interface terms over interior facets (`ReferenceInterface`), coloured as pairs of
       cells, which `C^0` interior-penalty second-gradient terms and discontinuous Galerkin
       methods need.
+- [ ] YYYY Fields defined on part of the body (`Field(…; on = :porous)`, `architecture.md`,
+      Fields on part of the body): subdomains partitioned by cell type and fields present,
+      sub-handlers that carry only their own fields, and the refusal of a restricted motion
+      field.
+- [ ] YYYY `InterfaceSet` regions, derived from cell sets through Ferrite's topology, and
+      the trace status of a restricted field on the interior boundary of its domain
+      (`explain`, strict mode).
+- [ ] YYYY The verification of restricted fields: terms that read one only on its domain (a
+      formulation check for an unrestricted term, a grid check for a term on another set),
+      coverage of each equation over its test field's domain, conditions acting on the part
+      of their region that bounds the domain, and nonlocal averages renormalised over it.
 - [ ] Formulation templates beyond `NoTemplate`, starting with a second-gradient continuum
       discretised micromorphically, which translates continuum boundary conditions onto the
       auxiliary gradient field (`architecture.md`, Boundary traces).

@@ -235,16 +235,20 @@ end
     plays_same_material_role(a, b)
 
 XXXX Return `true` when the terms `a` and `b` pair the same test side with the same
-output of a
-law, as the materials of different parts of one body do (and as one material given twice
-does).
+output of a law, or both with an inertial force, as the materials of different parts of one
+body do (and as one material given twice does).
 """
 function plays_same_material_role(a::Term, b::Term)
     flux_a, flux_b = term_flux(a), term_flux(b)
+    same_test = isequal(term_test(a), term_test(b))
+
+    # The inertia of two materials plays the same role when it is tested alike.
+    if flux_a isa InertialForce && flux_b isa InertialForce
+        return same_test
+    end
     if !(flux_a isa ConstitutiveOutput && flux_b isa ConstitutiveOutput)
         return false
     end
-    same_test = isequal(term_test(a), term_test(b))
     same_output = flux_a.name === flux_b.name
     return same_test && same_output
 end

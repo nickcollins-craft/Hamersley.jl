@@ -10,7 +10,7 @@ consistent by construction. In two dimensions it is the plane-strain law.
 
 
 @doc raw"""
-    NeoHookean(; shear_modulus, first_lame_parameter)
+    NeoHookean(; shear_modulus, first_lame_parameter, density = nothing)
 
 XXXX A compressible neo-Hookean material, with stored energy
 
@@ -22,30 +22,51 @@ XXXX A compressible neo-Hookean material, with stored energy
 and first Piola–Kirchhoff stress ``P = ∂Ψ/∂F``. The law is nonlinear in ``F`` and its
 tangent ``∂^2 Ψ / ∂F ∂F`` is symmetric.
 
+The density is optional: the stress never reads it, and it is there for the inertial force
+of the body, which [`inertia`](@ref) builds from it.
+
 # Fields
 - `μ::T`: the shear modulus (Pa).
 - `λ::T`: the first Lamé parameter (Pa).
+- `ρ::R`: the density per unit reference volume (kg m⁻³), or `nothing` when it is not
+  given.
 
 # References
 Holzapfel, G. A. (2000), *Nonlinear Solid Mechanics*, Chapter 6.
 """
-struct NeoHookean{T<:Real} <: AbstractConstitutiveLaw
+struct NeoHookean{T<:Real,R<:Union{Nothing,T}} <: AbstractConstitutiveLaw
     μ::T
     λ::T
+    ρ::R
 end
 
 
-function NeoHookean(; shear_modulus::Real, first_lame_parameter::Real)
-    # We promote the two parameters to a common type so that the struct is concrete.
-    μ, λ = promote(shear_modulus, first_lame_parameter)
-    law = NeoHookean(μ, λ)
+function NeoHookean(;
+    shear_modulus::Real,
+    first_lame_parameter::Real,
+    density::Union{Nothing,Real}=nothing,
+)
+    # We promote the parameters given to a common type so that the struct is concrete; a
+    # density that is not given stays `nothing`.
+    if density === nothing
+        μ, λ = promote(shear_modulus, first_lame_parameter)
+        law = NeoHookean(μ, λ, nothing)
+    else
+        μ, λ, ρ = promote(shear_modulus, first_lame_parameter, density)
+        law = NeoHookean(μ, λ, ρ)
+    end
     return law
 end
 
 
 constitutive_law_inputs(::NeoHookean) = (F=DeformationGradientTensor(),)
-constitutive_law_parameters(law::NeoHookean) =
+# A law without a density declares only its moduli as parameters that may vary (the bound
+# `T<:Real` keeps this method more specific than the general one).
+constitutive_law_parameters(law::NeoHookean{T,Nothing}) where {T<:Real} =
     (shear_modulus=law.μ, first_lame_parameter=law.λ)
+constitutive_law_parameters(law::NeoHookean) =
+    (shear_modulus=law.μ, first_lame_parameter=law.λ, density=law.ρ)
+density(law::NeoHookean) = law.ρ
 constitutive_law_outputs(::NeoHookean) = (P=FirstPiolaStress(),)
 tangent_is_symmetric(::NeoHookean) = true
 

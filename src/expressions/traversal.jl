@@ -40,7 +40,7 @@ end
     collect_constitutive(vertex)
 
 XXXX Return the distinct [`ConstitutiveClosure`](@ref) bindings used anywhere beneath
-`vertex`.
+`vertex`: through their outputs, or through the density an inertial force reads from them.
 """
 function collect_constitutive(vertex::AbstractVertex)
     bindings = ConstitutiveClosure[]
@@ -48,6 +48,9 @@ function collect_constitutive(vertex::AbstractVertex)
         # Several outputs of the same binding should only report it once.
         if subvertex isa ConstitutiveOutput
             push_unique!(bindings, subvertex.constitutive)
+        elseif subvertex isa InertialForce && subvertex.density isa DensityParameter
+            # A density parameter is not a vertex, but its binding is used all the same.
+            push_unique!(bindings, subvertex.density.constitutive)
         end
     end
     return bindings

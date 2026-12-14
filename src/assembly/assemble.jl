@@ -45,14 +45,34 @@ evaluated (and write their state) at every assembly that asks for the residual.
 
 XXXX Return `true` when the tangent of `term` is cached: the term is affine (see
 [`is_affine`](@ref)), so that its tangent depends on the parameters and the step length
-alone, and the factors of its rates come out of it, and none of the laws it reads has a
-parameter that changes in time (see [`parameters_depend_on_time`](@ref)), which would
+alone, and the factors of its rates come out of it, and none of the parameters it reads
+changes in time (see [`reads_time_dependent_parameters`](@ref)), which would
 change its tangent from one step to the next without the step length changing.
 """
 function is_cached_term(term::Term, problem::Problem)
     affine = is_affine(term, kinematic_assumption(problem))
-    bindings = collect_constitutive(term_flux(term))
-    return affine && !any(parameters_depend_on_time, bindings)
+    return affine && !reads_time_dependent_parameters(term_flux(term))
+end
+
+
+"""
+    reads_time_dependent_parameters(vertex)
+
+XXXX Return `true` when some vertex beneath `vertex` reads a parameter that may change in
+time: an output that reads one of its binding's (see [`parameters_depend_on_time`](@ref)),
+or an inertial force whose density parameter does. Only the parameters actually read count,
+so that a modulus that changes in time leaves the mass cached, and a density that changes in
+time leaves the stiffness cached.
+"""
+function reads_time_dependent_parameters(vertex::AbstractVertex)
+    for subvertex in collect_vertices(vertex)
+        if subvertex isa ConstitutiveOutput && parameters_depend_on_time(subvertex)
+            return true
+        elseif subvertex isa InertialForce && density_depends_on_time(subvertex.density)
+            return true
+        end
+    end
+    return false
 end
 
 

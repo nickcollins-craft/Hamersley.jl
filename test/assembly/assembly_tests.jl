@@ -2,7 +2,8 @@
 YYYY
 Tests of global assembly: the residual and tangent it scatters against the element kernels
 assembled by hand, the cached pieces of the tangent against a tangent assembled in full at
-every call, the block selection on a coupled problem, and the sparsity pattern.
+every call (and which pieces the mass and the stiffness are cached in), the block selection
+on a coupled problem, and the sparsity pattern.
 
 The element-kernel helpers (`KernelSetup`, `assemble_dense`) come from
 `shared/test_helpers.jl`, and `elastic_problem` from `shared/test_problems.jl`.
@@ -26,6 +27,9 @@ end
 Hamersley.constitutive_law_inputs(::RelaxingElasticity) = (ε=InfinitesimalStrainTensor(),)
 Hamersley.constitutive_law_outputs(::RelaxingElasticity) = (σ=CauchyStress(),)
 Hamersley.is_affine(::RelaxingElasticity) = true
+
+# Its density, which no output reads, is the elastic law's.
+Hamersley.density(law::RelaxingElasticity) = Hamersley.density(law.elastic)
 
 function Hamersley.constitutive_update(law::RelaxingElasticity, inputs, state_n, step)
     outputs, tangents, _ = Hamersley.constitutive_update(law.elastic, inputs, nothing, step)
@@ -184,10 +188,13 @@ end
     grid = Ferrite.generate_grid(Ferrite.Triangle, (3, 3))
     ε = InfinitesimalStrain(:u)
     elastic = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0)
-    stress = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+    dense = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0, density=3.0)
+    material = ConstitutiveClosure(dense, (ε=ε,))
+    stress = output(material, :σ)
     newmark = Newmark(beta=1/4, gamma=1/2)
-    inertia = ConstitutiveClosure(LinearInertia(density=3.0), (a=Rate(Value(:u); order=2),))
-    mass_term = Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume())
+    acceleration = Rate(Value(:u); order=2)
+    mass_term =
+        Term(Variation(Value(:u)), inertia(material, acceleration), ReferenceVolume())
     modes = (
         Hamersley.ResidualOnly(),
         Hamersley.TangentOnly(),
@@ -302,11 +309,20 @@ end
         # A nonlinear stiffness stays in the variable part; the mass is still cached, and
         # the sum is the tangent of the residual.
         F = DeformationGradient(:u)
-        material = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)
+        rubber = ConstitutiveClosure(
+            NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0, density=3.0),
+            (F=F,),
+        )
         finite = elastic_problem(;
             test=F,
-            flux=output(ConstitutiveClosure(material, (F=F,)), :P),
-            extra_terms=(mass_term,),
+            flux=output(rubber, :P),
+            extra_terms=(
+                Term(
+                    Variation(Value(:u)),
+                    inertia(rubber, acceleration),
+                    ReferenceVolume(),
+                ),
+            ),
             kinematics=FiniteStrain(motion=:u),
             time_integration=(u=newmark,),
         )
@@ -349,6 +365,68 @@ end
             dense_residual, dense_tangent = assemble_dense(setup, mode)
             residual, tangent, assembly = global_arrays(setup, mode)
             @test length(assembly.cached) == cached_count
+            @test residual ≈ dense_residual
+            @test Matrix(tangent) ≈ dense_tangent
+        end
+    end
+
+    @testset "Caching the mass" begin
+        # A law whose slope depends on the step leaves the mass alone: only its own piece
+        # is rebuilt when the step length changes.
+        relaxing = ConstitutiveClosure(RelaxingElasticity(dense), (ε=ε,))
+        relaxing_problem = elastic_problem(;
+            test=ε,
+            flux=output(relaxing, :σ),
+            extra_terms=(
+                Term(
+                    Variation(Value(:u)),
+                    inertia(relaxing, acceleration),
+                    ReferenceVolume(),
+                ),
+            ),
+            time_integration=(u=newmark,),
+        )
+        setup = KernelSetup(relaxing_problem, grid)
+        assembly = Hamersley.GlobalAssembly(relaxing_problem, setup.state, setup.dofhandler)
+        depends = Dict((piece.field, piece.order) => piece.depends_on_step for
+            piece in assembly.pieces)
+        @test depends == Dict((:u, 0) => true, (:u, 2) => false)
+
+        # A density that changes in time puts the mass in the variable part and leaves the
+        # stiffness cached; a modulus that changes in time does the converse. Either way the
+        # arrays are those of the element kernels.
+        changing_density = ConstitutiveClosure(
+            dense,
+            (ε=ε,);
+            parameters=(density=Prescribed((X, t) -> 3.0 + t * X[1]^2),),
+        )
+        changing_modulus = ConstitutiveClosure(
+            dense,
+            (ε=ε,);
+            parameters=(shear_modulus=Prescribed((X, t) -> 1.0 + t * X[2]^2),),
+        )
+        for (binding, cached_order) in ((changing_density, 0), (changing_modulus, 2))
+            problem = elastic_problem(;
+                test=ε,
+                flux=output(binding, :σ),
+                extra_terms=(
+                    Term(
+                        Variation(Value(:u)),
+                        inertia(binding, acceleration),
+                        ReferenceVolume(),
+                    ),
+                ),
+                time_integration=(u=newmark,),
+            )
+            setup = KernelSetup(problem, grid)
+            n = length(setup.state.iterate.solution)
+            setup.state.iterate.solution .= [0.001 * sin(j) for j in 1:n]
+            mode = Hamersley.ResidualAndTangent()
+            dense_residual, dense_tangent = assemble_dense(setup, mode)
+            residual, tangent, assembly = global_arrays(setup, mode)
+            @test length(assembly.cached) == 1
+            @test [(piece.field, piece.order) for piece in assembly.pieces] ==
+                [(:u, cached_order)]
             @test residual ≈ dense_residual
             @test Matrix(tangent) ≈ dense_tangent
         end

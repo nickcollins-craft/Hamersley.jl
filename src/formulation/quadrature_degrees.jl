@@ -312,12 +312,41 @@ function vertex_degree(vertex::ConstitutiveOutput, problem::Problem, shape::RefS
     input_degree = isempty(degrees) ? 0 : maximum(degrees)
 
     # A parameter that varies in space multiplies the inputs (a modulus μ(X) times a
-    # strain, say), so its degree adds to theirs.
-    parameters = values(vertex.constitutive.parameters)
-    parameter_degrees = Int[prescription_degree(p, problem) for p in parameters]
+    # strain, say), so its degree adds to theirs. Only the parameters this output reads
+    # count, so that a varying density does not raise the degree of the stress.
+    parameters = vertex.constitutive.parameters
+    names = declared_parameter_dependencies(constitutive_law(vertex), vertex.name)
+    parameter_degrees =
+        Int[prescription_degree(parameters[name], problem) for name in names if
+            haskey(parameters, name)]
     parameter_degree = isempty(parameter_degrees) ? 0 : maximum(parameter_degrees)
     return input_degree + parameter_degree
 end
+
+# The inertial force ρ_0 a is a product, so the degree of its density adds to that of its
+# acceleration.
+vertex_degree(force::InertialForce, problem::Problem, shape::RefShape) =
+    density_degree(force.density, problem, shape) +
+    vertex_degree(force.acceleration, problem, shape)
+
+
+"""
+    density_degree(density, problem, shape)
+
+XXXX Return the degree taken for the density source `density`: that of the prescription the
+binding gives a varying density (0 when the law's own value is used), or that of the vertex
+that computes it.
+"""
+function density_degree(parameter::DensityParameter, problem::Problem, ::RefShape)
+    parameters = parameter.constitutive.parameters
+    if haskey(parameters, :density)
+        return prescription_degree(parameters.density, problem)
+    end
+    return 0
+end
+
+density_degree(density::AbstractVertex, problem::Problem, shape::RefShape) =
+    vertex_degree(density, problem, shape)
 
 vertex_degree(
     vertex::Union{Variation,Rate,Previous,NonlocalAverage},
@@ -341,10 +370,25 @@ end
     prescription_degree(prescription, problem)
 
 XXXX Return the degree taken for a prescribed value: 0 for values uniform in space, 1 for a
-function of position (exact for the commonest spatially varying load, a hydrostatic
-pressure, and for a material parameter graded linearly through the body), at least the
-order of the motion for a function of the current position, and the largest degree of its
-parts for a Robin value.
+function of position, at least the order of the motion for a function of the current
+position, and the largest degree of its parts for a Robin value.
+
+A value is sampled at the quadrature points whatever its degree; the degree only chooses
+the rule, and so how many points it is sampled at. Taking 1 for a function of position is
+a choice of exactness, not a requirement of convergence: sampling a smooth value at the
+points the rest of the integrand needs keeps the optimal rate of convergence. The extra
+degree makes the integral exact when the value is linear in position, as for a
+hydrostatic pressure or a material parameter graded linearly through the body, and
+often costs nothing (a linear triangle's stiffness still has one point, a bilinear
+quadrilateral's still ``2 \\times 2``). Where it matters most is a load on a coarse
+boundary: a midpoint rule on a linear edge gives the right resultant of a hydrostatic
+pressure but splits it evenly between the two nodes, and so misplaces its moment.
+
+For a value that is not linear (an exponential grading, say), no degree is exact and 1 is
+only a convention. If the spatial variation must be integrated more precisely, give the
+term or condition an explicit degree with its `quadrature` keyword (an integer `d` or
+`QuadratureDegree(d)`), which overrides the automatic one; a variation that jumps inside
+an element is better handled by a mesh that follows the jump.
 """
 prescription_degree(::AbstractPrescription, ::Problem) = 0
 prescription_degree(::SpatiallyVarying, ::Problem) = 1

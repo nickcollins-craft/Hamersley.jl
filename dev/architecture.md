@@ -190,7 +190,7 @@ by name, `ConstitutiveClosure(…; name = :steel)`, which is how messages and a 
 error (its rows would be empty), and materials given on overlapping cell sets are a warning,
 since a composite is written the same way.
 
-A material parameter that varies continuously (a graded modulus, a density that increases
+YYYY A material parameter that varies continuously (a graded modulus, a density that increases
 with depth) is given on the binding, not in the law:
 `ConstitutiveClosure(law, inputs; parameters = (shear_modulus = SpatiallyVarying(X -> …),))`.
 A law declares which of its parameters may vary (`constitutive_law_parameters`), under ASCII
@@ -202,7 +202,12 @@ unknowns, so it is never differentiated and changes neither the linearity nor th
 of the problem. A parameter that may change in time (a `Prescribed` function of `(X, t)`, a
 table) does change the tangent between steps, so a term reading one is not cached; one given
 as `SpatiallyVarying` is. The automatic quadrature counts a parameter given as a function of
-position as degree 1, added to the degree of the law's inputs.
+position as degree 1, added to the degree of the law's inputs. Only the parameters an
+output reads count, for its degree and for whether its term is cached: a law declares which
+outputs read which parameters (`parameter_dependencies`), and by default every output reads
+every parameter except the density, which no output reads (see Inertia below). A density
+that varies in space therefore leaves the stiffness at its own rule, and a modulus that
+changes in time leaves the mass cached.
 
 The initial state of a law varies through the body the same way:
 `ConstitutiveClosure(law, inputs; initial_state = (κ = SpatiallyVarying(X -> …),))` names
@@ -210,6 +215,124 @@ some of the variables of the law's own `initial_state`, and each is evaluated at
 position of every point when the `StepState` is built, converted to the type of the law's
 own value so that every point holds the same type. The variables not named keep the law's
 values.
+
+### Inertia
+
+YYYY The inertial force per unit reference volume, ``f = ρ_0 a``, is the same for every
+material, so no law computes it. Every law may hold a density (optional or mandatory, as the
+law decides: `IsotropicLinearElasticity(; bulk_modulus, shear_modulus, density = nothing)`),
+which it returns from `density(law)` and never reads in its update, and the framework builds
+the force from it with `inertia`:
+
+```julia
+steel = ConstitutiveClosure(
+    IsotropicLinearElasticity(bulk_modulus = K, shear_modulus = G, density = ρ),
+    (ε = InfinitesimalStrain(:u),),
+)
+Term(Variation(InfinitesimalStrain(:u)), output(steel, :σ), ReferenceVolume())
+Term(Variation(Value(:u)), inertia(steel, Rate(Value(:u); order = 2)), ReferenceVolume())
+```
+
+YYYY Keeping the force out of the law keeps three things apart that would otherwise be
+tied. A quasi-static problem binds no acceleration, even though its law has a density. The
+mass term has its own rule (degree 2 on linear triangles) while the stiffness keeps its own,
+and a law with state is not evaluated at the mass's points at all, since the force reads
+only the parameter. And the mass is cached as the piece ``K_2``, built once and scaled by the
+integrator's factor, whatever the law's own affinity or dependence on the step: a nonlinear
+or a Maxwell law does not make the mass be rebuilt. The density is a parameter like any
+other, so a binding may give it as `SpatiallyVarying` (which raises the degree of the mass
+alone) or as a prescription in time (which puts the mass, and only the mass, in the variable
+part). `inertia` on a law with no density, or with an acceleration of the wrong order, is
+reported by the formulation verification.
+
+YYYY A law whose density evolves (a porosity that plasticity stores, or one that follows
+from the volume ratio) computes the density as a scalar output tagged
+`ReferenceVolumeDensity(ScalarField())` and names it with `density_output(law)`; `inertia`
+then reads that output in place of the parameter, and `inertia(ρ, a)` reads any other
+scalar vertex. The force is then a product of two quantities that vary, so it is not affine:
+the mass is rebuilt at every iteration (never frozen at the start of the step, which would
+not be the formulation as written), and its tangent gains ``a ⊗ ∂ρ_0/∂(\cdot)``, which is not
+symmetric. A law with state whose density output the force reads puts the mass and the
+stiffness on one rule, as anything that reads point data does. A law whose density is a
+fixed parameter must not name a density output, or it pays for all of this for nothing.
+
+YYYY Writing ``ρ_0 a`` assumes that mass the body gains or loses moves with it. The momentum
+of a reference volume is ``ρ_0 v``, and mass supplied at the rate ``\dot{ρ}_0`` with the
+velocity ``\hat{v}`` brings the momentum ``\dot{ρ}_0 \hat{v}``, so that
+
+```math
+ρ_0 a + \dot{ρ}_0 (v - \hat{v}) = \operatorname{Div} P + ρ_0 b .
+```
+
+When the mass arrives at the body's own velocity (growth, or a porous body in the u–p
+approximation, which neglects the fluid's relative acceleration), the second term vanishes
+and ``ρ_0 a`` is exact. Otherwise the term is not yet written (see the to-do list).
+
+### Fields on part of the body
+
+YYYY A field may be defined on only part of the body:
+`Field(:p, ScalarField(), Lagrange, 1; represents = Pressure(), on = :porous)`. The pore
+pressure of a saturated porous medium with stiff, impermeable inclusions lives only on the
+porous cells, and the auxiliary stresses of a perfectly matched layer only on the cells of
+the layer (see the boundary-condition design page, Absorbing boundaries). `on` names a cell
+set, as it does for a term (a union of several is a cell set of its own). A field without
+`on` is defined everywhere, so existing problems are unchanged. We call the cells on which a
+field is defined its _domain_.
+
+YYYY The field of the motion cannot be restricted. The deformation defines the
+configurations, which must exist on every cell, so the verification reports a `motion` field
+with `on`. (A void is a hole in the mesh, not a set of cells without a displacement.)
+
+YYYY **Discretisation.** A subdomain is currently the set of cells of one type. With
+restricted fields it becomes a set of cells of one type that carry the same fields, so
+`subdomains` partitions the grid by the pair (cell type, fields present), and
+`build_dofhandler` adds to each `SubDofHandler` only the fields of its own cells, which
+Ferrite supports directly. A field is continuous within its domain, so a node on the edge of
+the domain carries the field's degrees of freedom, taken from the cells of the domain.
+Little else changes: the history of each field is already held over its own degrees of
+freedom (`field_dofs` gathers them per sub-handler), the integration groups follow the
+subdomains, and the sparsity pattern only couples two fields on the cells that carry both.
+
+YYYY **The boundary of a field's domain.** Where a domain meets the rest of the body, the
+field has a boundary inside the mesh, and the traces that its operators leave (see Boundary
+traces) exist there just as they do on the outer boundary. These interior facets are a
+region, `InterfaceSet(:porous)`, or `InterfaceSet(:porous, :inclusions)` for the part shared
+with another cell set (see the boundary-condition design page, _Where_: regions and
+components). The facets are taken from the cells of the first set, so the normal points out
+of the field's domain.
+
+YYYY Unspecified traces there default to homogeneous natural conditions, as they do
+everywhere else, and this is usually exactly the physics. For the pore pressure, the default
+is zero normal flux into an impermeable inclusion, so the inclusions need nothing written.
+`explain(problem)` reports the traces of every restricted field on the interior boundary of
+its domain, and `strict_boundaries = true` asks for a condition there, as on any other
+facet. A field that should instead continue across the interface into another field is
+coupled to it by interface terms over the shared facets, which are not yet built.
+
+YYYY **Verification.** Restriction adds the following rules, some checked by the formulation
+verification and some, where they need the cell sets themselves, by the grid check.
+
+- YYYY A volume term may read a restricted field (on its test side, in its flux, or through
+  any law, kinematic map or average beneath it) only on cells of the field's domain. A term
+  without `on` that reads a restricted field is reported by the formulation verification,
+  which suggests restricting it; a term restricted to another set is checked against the
+  grid, which must place every cell of the term inside the domain. So in a Biot-type
+  formulation the coupling `-α p ∇⋅δu` is written `on = :porous`, while the elastic term of
+  the solid is written everywhere.
+- YYYY The rule that every cell is covered by a volume term of every equation (otherwise its
+  rows would be empty) becomes a rule per equation: every cell of the domain of the
+  equation's test field is covered.
+- YYYY A condition or boundary term on a field acts on the part of its region that bounds
+  the field's domain, so that a facet set drawn around the whole specimen may be used for a
+  field that covers only part of it. A region with no facet on the domain is reported by the
+  grid check.
+- YYYY An integral nonlocal average of a quantity built from a restricted field averages
+  over the field's domain only. `Renormalised()` renormalises over that domain, so a
+  constant is still preserved next to an inclusion.
+
+YYYY **Output.** A restricted field has no value outside its domain, so it is written there
+as `NaN`, which ParaView shows as missing, rather than as zero, which would be
+indistinguishable from a real zero pressure.
 
 ## Linearisation
 

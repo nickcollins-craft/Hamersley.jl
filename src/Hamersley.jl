@@ -55,7 +55,6 @@ include("constitutive/placeholder.jl")
 include("constitutive/local_solve.jl")
 include("constitutive/library/isotropic_linear_elasticity.jl")
 include("constitutive/library/neo_hookean.jl")
-include("constitutive/library/linear_inertia.jl")
 
 # The dataflow graph of a formulation.
 include("expressions/fields.jl")
@@ -65,6 +64,7 @@ include("expressions/transforms.jl")
 include("expressions/kinematic_maps.jl")
 include("expressions/nonlocal.jl")
 include("expressions/closures.jl")
+include("expressions/inertia.jl")
 include("expressions/boundary_vertices.jl")
 include("expressions/traversal.jl")
 

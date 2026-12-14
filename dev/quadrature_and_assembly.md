@@ -44,7 +44,7 @@ Every term takes a quadrature, and so does every natural condition (which passes
 boundary term):
 
 ```julia
-Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume())             # automatic
+Term(Variation(Value(:u)), inertia(steel, a), ReferenceVolume())               # automatic
 Term(Variation(ε), output(plasticity, :σ), ReferenceVolume(); quadrature = 0)  # degree 0
 NaturalBC(:u; on = :right, quantity = ReferenceTraction(), value = t, quadrature = 2)
 ```
@@ -85,7 +85,7 @@ propagated through its vertices:
 | a nonlinear kinematic map | the sum of the degrees of its inputs | the same |
 | rate, previous value, small-strain transform | vertex degree | same |
 | lagged state | 0 | 0 |
-| load: uniform, position-dependent or Robin | 0, 1 or trace degree | same |
+| load: uniform, position-dependent or Robin | 0, 1 or trace degree (+1, varying `h`) | same |
 
 The degree of the term is the sum of the degrees of its test side, its flux, and the
 pull-back factor of its measure (that of ``J`` for a current volume, of the cofactor of
@@ -155,11 +155,12 @@ degree 2); give them the same quadrature with Term(…; quadrature = d), or leav
 automatic
 ```
 
-Elastoplasticity with inertia is fine: the plastic law is in the degree-0 stiffness group,
-and the inertial law, which has no state, in the degree-2 mass group.
+YYYY Elastoplasticity with inertia is fine: the plastic law is in the degree-0 stiffness
+group, and the inertial force, which reads the law's density parameter but not the law
+itself, in the degree-2 mass group.
 
-When the inertia does read the state (a density set by a porosity that the plastic law
-stores, say), the two terms share the rule: on linear triangles both use three points, and
+YYYY When the inertia does read the state (a density set by a porosity that the plastic
+law stores, which the law gives as its `density_output`), the two terms share the rule: on linear triangles both use three points, and
 the stiffness pays for it, without anything being written. Point data is never transferred
 from one rule's points to another's (by a cell average or a projection), because a transfer
 is an approximation that the user did not write, and the solve would no longer be the
@@ -195,7 +196,9 @@ What decides when a cached piece goes stale:
 - the step length, but only for a law whose slope depends on it (the Maxwell model's
 ``τ C/(τ + Δt)``). An optional law trait, `tangent_depends_on_step(law)`, says so; it
 defaults to `true` for affine laws, so that forgetting it costs a reassembly and never a
-wrong tangent. A density or a linear elastic law declares `false`.
+wrong tangent. YYYY A linear elastic law declares `false`. The inertial force is not a law
+and never depends on the step: a mass whose density is a parameter is not rebuilt when the
+step changes, whatever the law that holds the density declares.
 - not the constrained set: cached pieces are stored unconstrained, and constraints are
 applied after the pieces are summed.
 
@@ -302,12 +305,14 @@ components, uniform, tabulated, functions of position, or Robin values;
 A vertex that the evaluation does not know is refused when the kernel is built, with every
 such vertex and the term it is in named, rather than part-way through an assembly.
 
-The library laws evaluate: `IsotropicLinearElasticity` (plane strain in 2D), `NeoHookean`
-(stress and tangent from the stored energy by automatic differentiation) and a new
-`LinearInertia(; density)`. They are checked against hand-written Ferrite assembly (the
-stiffness and traction of linear elasticity, ``K + M/(β Δt^2)`` under Newmark with the mass
-at three points and the stiffness at one) and against finite differences of the residual
-(Newmark inertia with a moving history, neo-Hookean finite strains, a Robin support).
+YYYY The library laws evaluate: `IsotropicLinearElasticity` (plane strain in 2D) and
+`NeoHookean` (stress and tangent from the stored energy by automatic differentiation), each
+with an optional density, from which `inertia` builds the inertial force. They are checked
+against hand-written Ferrite assembly (the stiffness and traction of linear elasticity,
+``K + M/(β Δt^2)`` under Newmark with the mass at three points and the stiffness at one, and
+a mass with a density that varies through the body) and against finite differences of the
+residual (Newmark inertia with a moving history, a density that evolves with the strain,
+neo-Hookean finite strains, a Robin support).
 
 The first version of this evaluation dispatched on the vertices at run time and allocated
 per point; it has been replaced by the typed kernels below, against the same tests (which

@@ -25,6 +25,40 @@ Tests of the constitutive law interface and the library declarations.
         @test Hamersley.output_dependencies(neo_hookean) == (P=(:F,),)
     end
 
+    @testset "Densities" begin
+        # The density is optional: without it the law declares only its moduli, and with
+        # it the density too, promoted to the type of the moduli. (Calling both methods
+        # also checks that they are not ambiguous.)
+        without = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=2.0)
+        with = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=2.0, density=3)
+        @test Hamersley.density(without) === nothing
+        @test Hamersley.density(with) === 3.0
+        @test Hamersley.constitutive_law_parameters(without) ==
+            (bulk_modulus=1.0, shear_modulus=2.0)
+        @test Hamersley.constitutive_law_parameters(with) ==
+            (bulk_modulus=1.0, shear_modulus=2.0, density=3.0)
+        rubber = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0, density=1100)
+        @test Hamersley.density(rubber) === 1100.0
+        @test Hamersley.density(NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0)) ===
+            nothing
+
+        # A copy with other parameters keeps the density, and the type.
+        stiffer = Hamersley.with_parameters(with, (shear_modulus=5,))
+        @test stiffer isa typeof(with)
+        @test (stiffer.G, stiffer.ρ) == (5.0, 3.0)
+        lighter = Hamersley.with_parameters(with, (density=1,))
+        @test lighter.ρ === 1.0
+
+        # No output reads the density, so a varying density raises no output's degree.
+        @test Hamersley.parameter_dependencies(with) == (σ=(:bulk_modulus, :shear_modulus),)
+        @test Hamersley.declared_parameter_dependencies(with, :σ) ==
+            (:bulk_modulus, :shear_modulus)
+
+        # A law whose density does not evolve names no density output.
+        @test Hamersley.density_output(with) === nothing
+        @test isempty(Hamersley.density_output_issues(with))
+    end
+
     @testset "Placeholder laws" begin
         law = PlaceholderConstitutiveLaw(
             :coupled;
@@ -82,13 +116,34 @@ Tests of the constitutive law interface and the library declarations.
         # The inertia accepts the acceleration however it is obtained, and reports a rate
         # of the wrong order.
         v = Field(:v, VectorField(), Lagrange, 1; represents=Velocity())
-        inertia = LinearInertia(density=3.0)
-        second_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:u); order=2),))
-        @test isempty(Hamersley.binding_issues(second_rate, (u,)))
-        velocity_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:v)),))
-        @test isempty(Hamersley.binding_issues(velocity_rate, (v,)))
-        first_rate = ConstitutiveClosure(inertia, (a=Rate(Value(:u)),))
-        @test length(Hamersley.binding_issues(first_rate, (u,))) == 1
+        dense = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0, density=3.0)
+        material = ConstitutiveClosure(dense, (ε=InfinitesimalStrain(:u),))
+        second_rate = inertia(material, Rate(Value(:u); order=2))
+        @test isempty(Hamersley.inertia_issues(second_rate, (u,)))
+        velocity_rate = inertia(material, Rate(Value(:v)))
+        @test isempty(Hamersley.inertia_issues(velocity_rate, (u, v)))
+        first_rate = inertia(material, Rate(Value(:u)))
+        @test length(Hamersley.inertia_issues(first_rate, (u,))) == 1
+
+        # A law with no density is reported, and so is a density vertex of the wrong tag.
+        light = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0)
+        weightless = inertia(
+            ConstitutiveClosure(light, (ε=InfinitesimalStrain(:u),)),
+            Rate(Value(:u); order=2),
+        )
+        issues = Hamersley.inertia_issues(weightless, (u,))
+        @test length(issues) == 1
+        @test occursin("density = ", only(issues))
+        stress_as_density = inertia(output(material, :σ), Rate(Value(:u); order=2))
+        @test length(Hamersley.inertia_issues(stress_as_density, (u,))) == 1
+
+        # The force is a vector per unit reference volume, affine in the acceleration when
+        # its density is a parameter, and depends on the fields of the acceleration alone.
+        @test Hamersley.quantity(second_rate, (u,)) ==
+            ReferenceVolumeDensity(VectorField())
+        @test Hamersley.is_affine(second_rate, SmallStrain())
+        @test Hamersley.vertex_fields(second_rate, SmallStrain()) == [:u]
+        @test Hamersley.collect_constitutive(second_rate) == [material]
 
         # A slot that declares an abstract type accepts every tag of that type, and a rate
         # of one accepts rates of the same order only.

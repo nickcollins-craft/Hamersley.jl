@@ -39,6 +39,14 @@ declares the parameters that may vary ([`constitutive_law_parameters`](@ref)), a
 point the framework evaluates them and hands `constitutive_update` a copy of the law holding the
 values there ([`with_parameters`](@ref)). A parameter is never differentiated: it does not
 depend on the unknowns, so it changes the tangent's value but not its structure.
+
+A law also holds the density of its material, when it is given, but never reads it in its
+update: the inertial force ``ρ_0 a`` is the same for every material, so the framework builds
+it ([`inertia`](@ref)) from the law's [`density`](@ref). The stiffness and the mass then
+keep their own quadrature rules and their own caching, and a quasi-static problem needs no
+acceleration. A law whose density evolves with its state (a porosity that plasticity
+stores, say) computes it as an output of its own, which it names by
+[`density_output`](@ref), and the inertial force reads that output instead.
 =#
 
 
@@ -201,6 +209,79 @@ constitutive_law.G)`. These are the names a binding may give a [`SpatiallyVaryin
 vary.
 """
 constitutive_law_parameters(::AbstractConstitutiveLaw) = NamedTuple()
+
+
+"""
+    parameter_dependencies(constitutive_law)
+
+XXXX Return a named tuple mapping each output of `constitutive_law` to a tuple of the names
+of the parameters (see [`constitutive_law_parameters`](@ref)) that it depends on. The
+automatic quadrature reads it, so that a parameter that varies through the body raises the
+degree of only the outputs that it multiplies.
+
+By default every output depends on every parameter except `density`, which no law reads in
+its update: the inertial force reads it (see [`inertia`](@ref)), so that a density that
+varies through the body raises the degree of the mass alone. A law whose own outputs read
+its density (one that computes an evolving density from it, named by
+[`density_output`](@ref)) adds a method.
+"""
+function parameter_dependencies(constitutive_law::AbstractConstitutiveLaw)
+    # Every parameter other than the density feeds every output.
+    names = Tuple(
+        name for name in keys(constitutive_law_parameters(constitutive_law)) if
+        name !== :density
+    )
+    output_names = keys(constitutive_law_outputs(constitutive_law))
+    dependencies = NamedTuple{output_names}(map(_ -> names, output_names))
+    return dependencies
+end
+
+
+"""
+    declared_parameter_dependencies(constitutive_law, output_name)
+
+XXXX Return a tuple of the names of the parameters that the output `output_name` of
+`constitutive_law` depends on. An output that [`parameter_dependencies`](@ref) leaves out
+depends on every parameter, as for [`declared_dependencies`](@ref): a forgotten entry then
+costs a quadrature point or a reassembly, and never a wrong integral or a stale tangent.
+"""
+function declared_parameter_dependencies(
+    constitutive_law::AbstractConstitutiveLaw,
+    output_name::Symbol,
+)
+    # An explicit declaration, even an empty one, is taken at its word.
+    dependencies = parameter_dependencies(constitutive_law)
+    if haskey(dependencies, output_name)
+        return Tuple(dependencies[output_name])
+    end
+
+    # A missing one falls back to the conservative default: every parameter.
+    return Tuple(keys(constitutive_law_parameters(constitutive_law)))
+end
+
+
+"""
+    density(constitutive_law)
+
+XXXX Return the density per unit reference volume ``ρ_0`` that `constitutive_law` holds, or
+`nothing` when it holds none. The law never reads it in its update; the inertial force does
+(see [`inertia`](@ref)). Laws without a density need not add a method.
+"""
+density(::AbstractConstitutiveLaw) = nothing
+
+
+"""
+    density_output(constitutive_law)
+
+XXXX Return the name of the output of `constitutive_law` that carries its current density
+per unit reference volume (a scalar, tagged `ReferenceVolumeDensity(ScalarField())`), or
+`nothing` when its density does not evolve. A law whose density follows its state or its
+inputs (a porosity that plasticity stores, say) names the output here, and
+[`inertia`](@ref) then reads it in place of the parameter [`density`](@ref). A law whose
+density is a fixed parameter must not name one: the inertial force would then no longer be
+affine, and the mass would be rebuilt at every iteration.
+"""
+density_output(::AbstractConstitutiveLaw) = nothing
 
 
 """

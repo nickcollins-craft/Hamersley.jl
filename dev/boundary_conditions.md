@@ -29,22 +29,22 @@ solution makes the residual depend on the solution in a way the tangent never se
 
 ## Principles
 
-1. **Separate *what*, *where*, *how much* and *when*.** The condition types (*what*) stay as
-they are. A region and a component selection (*where*), a value prescription (*how much*)
-and a phase schedule (*when*) are separate objects that conditions are built from. 2.
+YYYY 1. **Separate *what*, *where*, *how much* and *when*.** The condition types (*what*)
+stay as they are. A region and a component selection (*where*), a value prescription (*how
+much*) and a phase schedule (*when*) are separate objects that conditions are built from. 2.
 **Values only affect the right-hand side, unless they declare otherwise.** A prescribed
 value enters the residual (natural conditions) or the constrained values (essential
 conditions). It depends on ``(X, t)``, plus exactly two declared dependences on the
 solution, which are linearised with it: a follower load's value may depend on the current
 position (see [Follower loads](@ref)), and a [Robin value](@ref "Robin values and boundary
-terms") is affine in the trace its condition works against. Loads that depend on the
-solution in any other way (radiation, say) are boundary *terms* written in the weak form,
-where the linearity, coupling and measure analyses see them. 3. **Declare the schedule;
-don't hide it in callbacks.** Opaque `active(t)` functions cannot be verified. A list of
-phases with explicit triggers can: every phase is checked as a problem in its own right
-before the analysis starts. 4. **Reading the solution is explicit and rare.** The one way a
-prescribed value reads the solution is `Hold()`, evaluated once when its phase starts and
-constant afterwards. 5. **Constraints are exact, and assumptions are checked rather than
+terms") is affine in the trace its condition works against, or in its rates. Loads that
+depend on the solution in any other way (radiation, say) are boundary *terms* written in the
+weak form, where the linearity, coupling and measure analyses see them. 3. **Declare the
+schedule; don't hide it in callbacks.** Opaque `active(t)` functions cannot be verified. A
+list of phases with explicit triggers can: every phase is checked as a problem in its own
+right before the analysis starts. 4. **Reading the solution is explicit and rare.** The one
+way a prescribed value reads the solution is `Hold()`, evaluated once when its phase starts
+and constant afterwards. 5. **Constraints are exact, and assumptions are checked rather than
 enforced.** Hamersley uses neither penalties nor a contact solver. Constraints are imposed
 by eliminating degrees of freedom (strongly, or through affine constraints). Where a model
 rests on an assumption that a contact solver would otherwise enforce (a platen stays in
@@ -90,12 +90,25 @@ unchanged.
 | `EdgeSet(:top, :front)` | Edges in 3D where two facet sets meet | two facet sets |
 | `EdgeSet(:crease)` | A named edge set in 3D | none |
 | `VertexSet(:corner)` | Individual points, for example to pin rigid modes | vertex set |
+| `InterfaceSet(:porous)` | Facets that bound a cell set inside the mesh | derived |
+| `InterfaceSet(:porous, :inclusions)` | Facets shared by two cell sets | derived |
 
 `EdgeSet` only exists in 3D, where it is also where the edge forces of second-gradient
 continua act (`EdgeForce`, conjugate to `EdgeValueTrace`); in 2D the facets are already
 edges, and the grid check reports an `EdgeSet` as an error. Ferrite grids carry facet and
 vertex sets but no named edge sets, so the grid check reports a named `EdgeSet` too, and
 asks for the meeting of two facet sets instead.
+
+YYYY An `InterfaceSet` is derived from cell sets, with Ferrite's topology giving the
+neighbour of each facet: `InterfaceSet(:porous)` holds the facets of cells of `:porous`
+whose neighbour is not in `:porous` (facets on the outer boundary are not included), and
+`InterfaceSet(:porous, :inclusions)` those whose neighbour is in `:inclusions`. Its facets
+are taken from the cells of the first set, so its normal points out of that set. It is
+where the domain of a field defined on part of the body ends inside the mesh (see the
+architecture page, Fields on part of the body), and a condition on it is an ordinary facet
+condition, whose trace status is derived and reported like any other. A field defined on
+both sides of an interface has no trace there, so the verification reports a condition on
+it.
 
 Facet conditions are the ones trace derivation is about. Edge and point conditions on an
 ordinary continuum are discrete rather than variational: they never appear when the weak
@@ -156,7 +169,8 @@ from the tag: a `ReferenceTraction` value is a force per unit reference area, a
 | `Constant(v)` | ``v``, everywhere on the region and at all times |
 | `Prescribed(f; breakpoints, current_position)` | ``f(X, t)`` or ``f(X, x, t)`` ([Follower loads](@ref)) |
 | `Tabulated(times, values)` | piecewise linear in time, uniform in space |
-| `Robin(h; reference, offset)` | ``h \, (v - v_\text{ref}) + Q_0`` (natural only) |
+| `Robin(h; order, reference, offset)` | ``h \, (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (natural only) |
+| `Robin((0 => h_0, 1 => h_1); reference, offset)` | ``\sum_k h_k (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (the same) |
 | `PrescribedRate(f; order = 1, initial)` | ``\dot{v} = f(X, t)`` |
 | `PrescribedRate(f; order = 2, initial, initial_rate)` | ``\ddot{v} = f(X, t)`` |
 | `Hold()` | the value at the start of the phase (see below) |
@@ -260,8 +274,9 @@ NaturalBC(:T; on = :outer, quantity = ReferenceNormalFlux(),
           value = Robin(h; reference = T_∞, offset = q_0))
 ```
 
-which loads ``q_n = h (T - T_∞) + q_0``. The coefficient is a constant, since it multiplies
-the unknown and so enters the tangent; the reference and the offset are prescriptions of
+YYYY which loads ``q_n = h (T - T_∞) + q_0``. The coefficient multiplies the unknown and so
+enters the tangent, so it may vary over the face but not in time (see
+[Coefficients](@ref "Coefficients")); the reference and the offset are prescriptions of
 ``(X, t)``, since they only enter the right-hand side; the load is affine in its trace. The
 sign follows the quantity's own convention: a normal flux leaves the body, so a convective
 face has a positive ``h``; a traction acts on the body, so an elastic support of stiffness
@@ -284,6 +299,125 @@ in the weak form; a term on a key that an essential condition prescribes is repo
 boundary term over the whole boundary (no `on`) loads whatever no condition covers, and is
 never in conflict, since writing ``∫_{∂Ω}`` while part of the boundary is constrained is
 ordinary practice.
+
+### Robin values of rates
+
+YYYY A Robin value may act on a time derivative of its trace as well as on the trace
+itself. `Robin(h; order = k, reference, offset)` loads
+
+```math
+Q = h \, \left( v^{(k)} - v^{(k)}_\text{ref} \right) + Q_0 ,
+```
+
+where ``v^{(k)}`` is the ``k``-th rate of the trace, and the reference is a prescription of
+that rate (a velocity, for `order = 1`). The default, `order = 0`, is the Robin value above.
+Order 1 is a dashpot: a viscous boundary (see [Absorbing boundaries](@ref)). Order 2 is a
+mass carried by the boundary, such as the added mass of the water on a dam face in
+Westergaard's approximation, `Robin(-m; order = 2)`.
+
+YYYY A spring and a dashpot on one face are one condition with two orders, written as pairs
+of an order and a coefficient, with the references given in the same way:
+
+```julia
+Robin((0 => -k, 1 => -c); reference = (0 => u_ff, 1 => v_ff), offset = t_ff)
+```
+
+which loads ``-k (u - u_\text{ff}) - c (\dot{u} - v_\text{ff}) + t_\text{ff}``. The
+single-order form is shorthand for a single pair. The references are given per order, rather
+than as one prescription differentiated in time, because a free field is usually known as a
+displacement and a velocity separately, and a tabulated reference has no useful second
+derivative. An order without a reference has a reference of zero.
+
+YYYY A rate on the boundary is integrated by the field's own integrator, as it is in the
+bulk. A natural condition compiles to a boundary term (`condition_term`), and the load of
+order ``k`` reads `Rate(Value(field); order = k)` (or the rate of its `BoundaryTrace`),
+whose value is ``v^{(k)}_{n+1} = a_k \, v_{n+1} + h_n``, with ``a_k`` from `rate_factor`. So
+the history it needs is found by `history_requirements` like that of any other rate, no
+boundary state is stored, and under generalised-α the rate is read at the integrator's
+evaluation point, as in the bulk. The verification checks that the integrator defines every
+order that a Robin value uses: a `QuasiStatic` field admits only order 0, and
+`BackwardEuler` orders 0 and 1.
+
+YYYY The load is affine in the unknowns, so a Robin value of a rate keeps a problem linear
+and its factorisation cached. As for an affine volume term, the slope of each order (its
+coefficient, paired with the test and trial functions over the face) is assembled once and
+scaled by its integrator's factor ``a_k``, so a change of step length does not reassemble
+it. A symmetric coefficient keeps the tangent symmetric.
+
+### Coefficients
+
+YYYY A coefficient multiplies the unknown, so it enters the tangent, and it may depend
+neither on time nor on the solution. It may vary over the face, and may distinguish the
+normal from the tangential directions:
+
+- YYYY a number, the same everywhere on the face;
+- YYYY a `SpatiallyVarying` prescription of ``X``, such as the impedance of a far-field
+  boundary that crosses several soil layers;
+- YYYY for the value trace of a vector field, `NormalTangential(h_n, h_t)`, whose two
+  coefficients are each a number or a `SpatiallyVarying` prescription, and which stands for
+
+  ```math
+  h_n \, N \otimes N + h_t \left( I - N \otimes N \right) ,
+  ```
+
+  with ``N`` the lifted reference normal of the facet.
+
+YYYY A coefficient that varies in space changes the tangent from point to point, but not
+from step to step, so the tangent is cached as it is for a `SpatiallyVarying` law parameter,
+and the automatic quadrature adds a degree of 1 for it. `NormalTangential` acts on every
+component of the trace (the split means nothing for a selection of Cartesian components),
+and only with a reference quantity. With a follower quantity its normal would be the current
+one, whose dependence on the motion would have to enter the load stiffness; that is not yet
+designed.
+
+## Absorbing boundaries
+
+YYYY A truncated domain in a dynamic analysis needs its artificial boundary to let waves
+leave. The local viscous boundary of Lysmer and Kuhlemeyer (1969) is a Robin value of the
+velocity, with the impedances of the pressure and shear waves on the normal and tangential
+components:
+
+```julia
+NaturalBC(
+    :u;
+    on = :far_field,
+    quantity = ReferenceTraction(),
+    value = Robin(
+        NormalTangential(-ρ*c_p, -ρ*c_s);
+        order = 1,
+        reference = v_ff,
+        offset = t_ff,
+    ),
+)
+```
+
+YYYY With `reference` and `offset` left at zero the boundary only absorbs. Given the
+velocity ``v_\text{ff}`` and traction ``t_\text{ff}`` of the free field (from a
+one-dimensional site response, for example), it also lets an incoming wave into the domain,
+which is the usual way of applying an earthquake at a truncated boundary (Joyner and Chen,
+1975). A spring–dashpot (viscoelastic) boundary adds an order-0 coefficient to the same
+value. Under finite strains the boundary is a dead load per unit reference area, which is
+appropriate because it is placed far enough away that the strains there are small.
+
+YYYY A viscous boundary absorbs plane waves exactly only at normal incidence, reflects more
+as the incidence grazes, and does little for surface waves. A perfectly matched layer (PML)
+absorbs at every angle of incidence, but it is not a boundary condition: it is a layer of
+the mesh in which the equations of motion are modified by a complex stretching of the
+coordinates. In Hamersley it is written with what the formulation already offers: terms
+restricted to the layer's cells (`on = :pml`), the damping profile given as
+`SpatiallyVarying` parameters of their laws, the memory variables (time integrals of the
+strain, as in Basu and Chopra, 2003) held as the internal state of those laws, and, in the
+mixed displacement–stress forms (Kucukcoban and Kallivokas, 2011), an auxiliary stress field
+defined only on the layer (see the architecture page, Fields on part of the body). The
+stresses of a PML are not conjugate to the strain in the usual sense, so they carry tags of
+their own, and its tangent is not symmetric. The outer face of a layer may itself be closed
+with a viscous boundary, which absorbs what the layer did not.
+
+YYYY Higher-order local conditions (those of Engquist and Majda, of Higdon, and the
+auxiliary-variable forms of Hagstrom and Warburton) need derivatives along the boundary or
+fields that live only on it. Exact non-reflecting conditions (Dirichlet-to-Neumann maps, or
+coupling to boundary elements) couple every point of the boundary to every other. Neither is
+covered by this design.
 
 ## *When*: phases and triggers
 
@@ -498,9 +632,9 @@ right; when there are several phases, a message that belongs to one names it ("i
 shearing, …"). Every condition is checked once, as it was written. Rule 8 covers the
 following.
 
-1. **Conflicts.** In each phase, every key (region, field, trace, component) has at most one
-claim that excludes the others: an essential condition together with anything, or two
-natural conditions (Robin values included), on overlapping components are reported. (Two
+YYYY 1. **Conflicts.** In each phase, every key (region, field, trace, component) has at
+most one claim that excludes the others: an essential condition together with anything, or
+two natural conditions (Robin values included), on overlapping components are reported. (Two
 tractions on one key could be superposed, but an explicit sum is clearer than a silent one.)
 Discrete conditions (two pins of the same vertex set) are checked too. 2. **Schedules.**
 Phase names are unique; `AtTime` triggers strictly increase; only the last phase may never
@@ -511,11 +645,14 @@ checked against the derived traces (so a pressure field can be pinned at a point
 **Components and values.** Selections are well formed, scalars are not given components, and
 constant and tabulated values have the right shape. 5. **Follower values.** Only a follower
 load may depend on the current position. 6. **Robin values.** Only a natural condition takes
-one; its coefficient is finite; its reference and offset have the shape of the value and do
-not themselves depend on the solution. 7. **Rates.** The time integrator defines the order
-of every `PrescribedRate`. 8. **Held values.** A `Hold()` in the first phase has an initial
-solution to read. 9. **Rigid bodies.** Every tied body is declared, every condition on a
-body names one of its unknowns, and `frame = Body()` is used only for translations and
+one; its coefficients are finite and depend on neither time nor the solution; its orders are
+distinct, and every order with a reference has a coefficient; its references and offset have
+the shape of the value and do not themselves depend on the solution; a `NormalTangential`
+coefficient acts on every component of the value trace of a vector field, with a reference
+quantity. 7. **Rates.** The time integrator defines the order of every `PrescribedRate`, and
+every order of every `Robin` value. 8. **Held values.** A `Hold()` in the first phase has an
+initial solution to read. 9. **Rigid bodies.** Every tied body is declared, every condition
+on a body names one of its unknowns, and `frame = Body()` is used only for translations and
 forces.
 
 ## Decisions
@@ -534,6 +671,13 @@ assumptions that replace contact are checked after each step.
 - Conditions are classified as **essential or natural** by how they enter the weak form;
 Dirichlet, Neumann and Robin name forms of value. A Robin condition is a `Robin` value of a
 natural condition, so at most one natural condition loads each component, with no exception.
+- YYYY A Robin value may act on the rates of its trace as well as on the trace (a dashpot, a
+  boundary mass), and a spring and a dashpot on one face are one `Robin` value of two
+  orders, not two conditions. Rates on the boundary are integrated by the field's own
+  integrator.
+- YYYY Absorbing boundaries are viscous Robin values. A perfectly matched layer is not a
+  boundary condition but a layer of the mesh, written with ordinary terms, laws and fields
+  restricted to its cells.
 - **The residual is the internal virtual work less the loads that act on the body, plus
 the fluxes that leave it.** Each boundary quantity declares which (`residual_sign`):
 tractions, pressures, double forces and edge forces act on the body and enter with a minus

@@ -2,8 +2,9 @@
 YYYY
 Tests of the element kernels: the residual and tangent they produce, against hand-written
 Ferrite assembly and against finite differences of the residual; the sign of the loads of
-natural conditions; laws with state; and the refusal of vertices that cannot yet be
-evaluated.
+natural conditions; laws with state; the inertial force, with a density that is constant,
+that varies through the body, or that evolves; and the refusal of vertices that cannot yet
+be evaluated.
 =#
 
 
@@ -46,6 +47,57 @@ Hamersley.constitutive_law_inputs(::Scale) = (σ=CauchyStress(),)
 Hamersley.constitutive_law_outputs(::Scale) = (s=CauchyStress(),)
 Hamersley.constitutive_update(law::Scale, inputs, state_n, step) =
     ((s=law.c * inputs.σ,), (s=(σ=law.c,),), nothing)
+
+
+@doc raw"""
+    CompactingElasticity(elastic, ρ_nought)
+
+XXXX Isotropic linear elasticity whose density follows its volumetric strain,
+``ρ_0 = ρ_\text{ref} (1 - \operatorname{tr} ε)`` (the small-strain form of
+``ρ_\text{ref}/J``), given as an output that the inertial force reads in place of a
+parameter.
+"""
+struct CompactingElasticity{L} <: Hamersley.AbstractConstitutiveLaw
+    elastic::L
+    ρ_nought::Float64
+end
+
+Hamersley.constitutive_law_inputs(::CompactingElasticity) = (ε=InfinitesimalStrainTensor(),)
+Hamersley.constitutive_law_outputs(::CompactingElasticity) =
+    (σ=CauchyStress(), ρ=ReferenceVolumeDensity(ScalarField()))
+Hamersley.density_output(::CompactingElasticity) = :ρ
+
+function Hamersley.constitutive_update(law::CompactingElasticity, inputs, state_n, step)
+    outputs, tangents, _ = Hamersley.constitutive_update(law.elastic, inputs, nothing, step)
+    # The density falls as the volume grows, and its tangent is -ρ_ref I.
+    trace_ε = sum(inputs.ε[i, i] for i in 1:3)
+    ρ = law.ρ_nought * (1 - trace_ε)
+    ∂ρ∂ε = -law.ρ_nought * one(inputs.ε)
+    return (σ=outputs.σ, ρ=ρ), (σ=tangents.σ, ρ=(ε=∂ρ∂ε,)), nothing
+end
+
+
+"""
+    CountingCompaction(compacting)
+
+XXXX A [`CompactingElasticity`](@ref) that also counts its evaluations in its state: a law
+with state whose output the inertial force reads.
+"""
+struct CountingCompaction{L} <: Hamersley.AbstractConstitutiveLaw
+    compacting::L
+end
+
+Hamersley.constitutive_law_inputs(::CountingCompaction) = (ε=InfinitesimalStrainTensor(),)
+Hamersley.constitutive_law_outputs(law::CountingCompaction) =
+    Hamersley.constitutive_law_outputs(law.compacting)
+Hamersley.density_output(::CountingCompaction) = :ρ
+Hamersley.initial_state(::CountingCompaction) = (evaluations=0,)
+
+function Hamersley.constitutive_update(law::CountingCompaction, inputs, state_n, step)
+    outputs, tangents, _ =
+        Hamersley.constitutive_update(law.compacting, inputs, nothing, step)
+    return outputs, tangents, (evaluations=state_n.evaluations + 1,)
+end
 
 
 """
@@ -122,15 +174,17 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
 
     @testset "Inertia under Newmark" begin
         newmark = Newmark(beta=1/4, gamma=1/2)
-        inertia = ConstitutiveClosure(
-            LinearInertia(density=3.0),
-            (a=Rate(Value(:u); order=2),),
-        )
+        dense = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0, density=3.0)
+        material = ConstitutiveClosure(dense, (ε=ε,))
         problem = elastic_problem(;
             test=ε,
-            flux=output(ConstitutiveClosure(elastic, (ε=ε,)), :σ),
+            flux=output(material, :σ),
             extra_terms=(
-                Term(Variation(Value(:u)), output(inertia, :f), ReferenceVolume()),
+                Term(
+                    Variation(Value(:u)),
+                    inertia(material, Rate(Value(:u); order=2)),
+                    ReferenceVolume(),
+                ),
             ),
             time_integration=(u=newmark,),
         )
@@ -179,6 +233,166 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         Hamersley.begin_step!(setup.state, setup.step)
         setup.state.iterate.solution .+= [0.001 * sin(j) for j in 1:n]
         @test tangent_is_consistent(setup)
+
+        # A law with no density cannot give an inertial force, and the verification says
+        # how to give it one.
+        weightless = elastic_problem(;
+            test=ε,
+            flux=output(ConstitutiveClosure(elastic, (ε=ε,)), :σ),
+            extra_terms=(
+                Term(
+                    Variation(Value(:u)),
+                    inertia(
+                        ConstitutiveClosure(elastic, (ε=ε,)),
+                        Rate(Value(:u); order=2),
+                    ),
+                    ReferenceVolume(),
+                ),
+            ),
+            time_integration=(u=newmark,),
+        )
+        @test has_issue(verification(weightless), "density = ")
+    end
+
+    @testset "Inertia with a density that varies through the body" begin
+        # A density ρ(X) = 1 + X₁², given on the binding, against the same mass written
+        # directly with Ferrite at a rule of degree 3 (the shape functions, the
+        # acceleration and the density are each of degree 1).
+        newmark = Newmark(beta=1/4, gamma=1/2)
+        ρ_of(X) = 1.0 + X[1]^2
+        dense = IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0, density=1.0)
+        graded = ConstitutiveClosure(
+            dense,
+            (ε=ε,);
+            parameters=(density=SpatiallyVarying(ρ_of),),
+        )
+        stiffness_term = Term(Variation(ε), output(graded, :σ), ReferenceVolume())
+        mass_term = Term(
+            Variation(Value(:u)),
+            inertia(graded, Rate(Value(:u); order=2)),
+            ReferenceVolume(),
+        )
+        problem = Problem(;
+            fields=(Field(:u, VectorField(), Lagrange, 1; represents=Displacement()),),
+            equations=(Equation(:momentum, :u, stiffness_term, mass_term),),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+            time_integration=(u=newmark,),
+        )
+        @test passed(verification(problem))
+
+        # The density raises the degree of the mass alone: the stiffness keeps one point.
+        @test Hamersley.term_degree(mass_term, problem, Ferrite.RefTriangle) == 3
+        @test Hamersley.term_degree(stiffness_term, problem, Ferrite.RefTriangle) == 0
+
+        setup = KernelSetup(problem, grid)
+        _, tangent = assemble_dense(setup, Hamersley.TangentOnly())
+        n = Ferrite.ndofs(setup.dofhandler)
+        interpolation = Lagrange{Ferrite.RefTriangle,1}()^2
+        mass_values = Ferrite.CellValues(
+            Ferrite.QuadratureRule{Ferrite.RefTriangle}(3),
+            interpolation,
+        )
+        stiffness_values = Ferrite.CellValues(
+            Ferrite.QuadratureRule{Ferrite.RefTriangle}(1),
+            interpolation,
+        )
+        mass, stiffness = zeros(n, n), zeros(n, n)
+        for cell in Ferrite.CellIterator(setup.dofhandler)
+            Ferrite.reinit!(mass_values, cell)
+            Ferrite.reinit!(stiffness_values, cell)
+            dofs = Ferrite.celldofs(cell)
+            coordinates = Ferrite.getcoordinates(cell)
+            for q in 1:Ferrite.getnquadpoints(mass_values), i in 1:6, j in 1:6
+                X = Ferrite.spatial_coordinate(mass_values, q, coordinates)
+                N_i = Ferrite.shape_value(mass_values, q, i)
+                N_j = Ferrite.shape_value(mass_values, q, j)
+                dΩ = Ferrite.getdetJdV(mass_values, q)
+                mass[dofs[i], dofs[j]] += ρ_of(X) * (N_i ⋅ N_j) * dΩ
+            end
+            for q in 1:Ferrite.getnquadpoints(stiffness_values), i in 1:6, j in 1:6
+                δε = Ferrite.shape_symmetric_gradient(stiffness_values, q, i)
+                Δε = Ferrite.shape_symmetric_gradient(stiffness_values, q, j)
+                stiffness[dofs[i], dofs[j]] +=
+                    (δε ⊡ C ⊡ Δε) * Ferrite.getdetJdV(stiffness_values, q)
+            end
+        end
+        a = 1 / (newmark.β * setup.step.Δt^2)
+        @test tangent ≈ stiffness + a * mass
+        @test kernels_are_typed(setup)
+
+        # Without inertia, a varying density costs the stiffness nothing, and the
+        # quasi-static problem needs no acceleration.
+        quasi_static = elastic_problem(; test=ε, flux=output(graded, :σ))
+        @test passed(verification(quasi_static))
+        @test Hamersley.term_degree(
+            Term(Variation(ε), output(graded, :σ), ReferenceVolume()),
+            quasi_static,
+            Ferrite.RefTriangle,
+        ) == 0
+        _, quasi_static_tangent =
+            assemble_dense(KernelSetup(quasi_static, grid), Hamersley.TangentOnly())
+        @test quasi_static_tangent ≈ stiffness
+    end
+
+    @testset "Inertia with a density that evolves" begin
+        # A density that follows the volumetric strain is read from the law's output: the
+        # inertial force is no longer affine, and its tangent has the term a ⊗ ∂ρ/∂ε.
+        newmark = Newmark(beta=1/4, gamma=1/2)
+        compacting = ConstitutiveClosure(CompactingElasticity(elastic, 3.0), (ε=ε,))
+        force = inertia(compacting, Rate(Value(:u); order=2))
+        @test force.density isa Hamersley.ConstitutiveOutput
+        @test !Hamersley.is_affine(force, SmallStrain())
+        mass_term = Term(Variation(Value(:u)), force, ReferenceVolume())
+        problem = elastic_problem(;
+            test=ε,
+            flux=output(compacting, :σ),
+            extra_terms=(mass_term,),
+            time_integration=(u=newmark,),
+        )
+        @test passed(verification(problem))
+        @test !Hamersley.is_cached_term(mass_term, problem)
+
+        # With a moving history the acceleration is not zero, so the second term of the
+        # tangent is exercised.
+        setup = KernelSetup(problem, grid)
+        n = length(setup.state.iterate.solution)
+        for (k, level) in enumerate(only(setup.state.history.fields).levels)
+            level .= [0.01 * k * cos(2.0j) for j in eachindex(level)]
+        end
+        Hamersley.begin_step!(setup.state, setup.step)
+        setup.state.iterate.solution .+= [0.001 * sin(j) for j in 1:n]
+        @test tangent_is_consistent(setup)
+        @test kernels_are_typed(setup)
+
+        # With state, the stiffness and the inertia read the same law, so they share its
+        # points, and the law is evaluated (and writes its state) once per point.
+        counting = ConstitutiveClosure(
+            CountingCompaction(CompactingElasticity(elastic, 3.0)),
+            (ε=ε,),
+        )
+        stateful = elastic_problem(;
+            test=ε,
+            flux=output(counting, :σ),
+            extra_terms=(
+                Term(
+                    Variation(Value(:u)),
+                    inertia(counting, Rate(Value(:u); order=2)),
+                    ReferenceVolume(),
+                ),
+            ),
+            time_integration=(u=newmark,),
+        )
+        @test passed(verification(stateful))
+        @test length(Hamersley.integration_groups(stateful, grid)) == 1
+        stateful_setup = KernelSetup(stateful, grid)
+        key = only(keys(stateful_setup.state.history.constitutive_law_states))
+        assemble_dense(stateful_setup, Hamersley.ResidualOnly())
+        @test all(
+            s -> s.evaluations == 1,
+            Hamersley.iterate_constitutive_law_state(stateful_setup.state, key)
+        )
+        @test tangent_is_consistent(stateful_setup)
     end
 
     @testset "Finite strains" begin
@@ -382,8 +596,9 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         stiffer = Hamersley.with_parameters(neo_hookean, (shear_modulus=3,))
         @test stiffer isa typeof(neo_hookean)
         @test (stiffer.μ, stiffer.λ) == (3.0, 2.0)
-        @test Hamersley.constitutive_law_parameters(LinearInertia(density=3.0)) ==
-            (density=3.0,)
+        dense = NeoHookean(shear_modulus=1.0, first_lame_parameter=2.0, density=3.0)
+        @test Hamersley.constitutive_law_parameters(dense) ==
+            (shear_modulus=1.0, first_lame_parameter=2.0, density=3.0)
 
         # A shear modulus G(X) = 1 + X₁², integrated at three points per triangle, against
         # the same stiffness written directly with Ferrite, with C evaluated at each point.
