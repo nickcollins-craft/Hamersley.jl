@@ -203,23 +203,37 @@ end
 
 
 """
-    LoadNode{S}(quantity, value, indices, value_indices, trace)
+    LoadNode{S}(quantity, value, indices, value_indices, trace, selection, normal_sign)
 
 XXXX The load of a natural condition on a field of shape `S`: its quantity, its
-prescribed value,
-the components it loads and the components its value is written for (for a vector field,
-given as the physical axes those components lie along, since the load is lifted into
-three dimensions to pair with the lifted test function), and the node of the trace that a
-Robin value works against (or `nothing`). The two sets of components differ only for a
-condition that a later phase has narrowed: its value is evaluated on the components it was
-written for, and applied on those it still loads.
+prescribed value, the components it loads and the components its value is written for (for
+a vector field, given as the physical axes those components lie along, since the load is
+lifted into three dimensions to pair with the lifted test function), the node of the trace
+that a Robin value works against (or `nothing`), the component selection it was written
+with, and the normal sign of the problem's sign convention. The two sets of components
+differ only for a condition that a later phase has narrowed: its value is evaluated on the
+components it was written for, and applied on those it still loads.
+
+# Fields
+- `quantity::Q`: the [`AbstractBoundaryQuantity`](@ref) loaded.
+- `value::P`: the prescribed value, an [`AbstractPrescription`](@ref).
+- `indices::NTuple{N,Int}`: the physical axes of the loaded components.
+- `value_indices::NTuple{M,Int}`: the physical axes of the components the value is written
+  for (none for a normal traction, whose value is a scalar along the normal).
+- `trace::T`: the node of the trace a Robin value works against, or `nothing`.
+- `selection::C`: the component selection of the condition, by which a load on `Normal()`
+  is laid along the normal rather than on the axes.
+- `normal_sign::Int`: ``s``, the [`normal_sign`](@ref) of the problem's sign convention,
+  which converts a normal quantity given by the user into the internal one.
 """
-struct LoadNode{S,Q,P,N,M,T}
+struct LoadNode{S,Q,P,N,M,T,C}
     quantity::Q
     value::P
     indices::NTuple{N,Int}
     value_indices::NTuple{M,Int}
     trace::T
+    selection::C
+    normal_sign::Int
 end
 
 LoadNode{S}(
@@ -228,8 +242,17 @@ LoadNode{S}(
     indices::NTuple{N,Int},
     value_indices::NTuple{M,Int},
     trace::T,
-) where {S,Q,P,N,M,T} =
-    LoadNode{S,Q,P,N,M,T}(quantity, value, indices, value_indices, trace)
+    selection::C,
+    normal_sign::Int,
+) where {S,Q,P,N,M,T,C} = LoadNode{S,Q,P,N,M,T,C}(
+    quantity,
+    value,
+    indices,
+    value_indices,
+    trace,
+    selection,
+    normal_sign,
+)
 
 
 """
@@ -423,17 +446,25 @@ function lower(load::BoundaryLoad, lowering::Lowering)
         # physical axes they lie along, on which the lifted load is laid out.
         reduction = dimensional_reduction(lowering.problem)
         axes = field_axes(field, reduction)
-        (
-            selected_axes(load.components, axes, load.field),
-            selected_axes(load.value_components, axes, load.field),
-        )
+        load_axes(load.components, load.value_components, axes, load.field)
     end
     trace = if load.value isa Robin
         lower(trace_operator(load.field, load.trace), lowering)
     else
         nothing
     end
-    return LoadNode{typeof(shape)}(load.quantity, load.value, indices, value_indices, trace)
+
+    # The normal sign converts the user's normal quantities into the internal ones.
+    s = normal_sign(sign_convention(lowering.problem))
+    return LoadNode{typeof(shape)}(
+        load.quantity,
+        load.value,
+        indices,
+        value_indices,
+        trace,
+        load.components,
+        s,
+    )
 end
 
 
@@ -472,6 +503,23 @@ selected_indices(::AllComponents, count::Integer) = collect(1:count)
 selected_indices(selection::SomeComponents, ::Integer) = collect(selection.indices)
 selected_indices(selection::AllComponentsExcept, count::Integer) =
     setdiff(1:count, selection.indices)
+
+
+"""
+    load_axes(components, value_components, axes, field)
+
+XXXX Return the physical axes of the components a load on a vector field called `field`
+(whose components lie along `axes`) acts on, and of those its value is written for. A load
+on `Normal()` acts on every component, along the normal, and its value is a scalar written
+for none of them; any other load acts on the components it selects (see
+[`selected_axes`](@ref)).
+"""
+load_axes(::Normal, ::Normal, axes::Tuple, field::Symbol) = (axes, ())
+
+load_axes(components, value_components, axes::Tuple, field::Symbol) = (
+    selected_axes(components, axes, field),
+    selected_axes(value_components, axes, field),
+)
 
 
 """
@@ -832,8 +880,9 @@ function node_variation(
     field::Direction,
     index,
 ) where {S,Q}
+    # δQ = σ_Q h δv, with the sign that makes a positive coefficient resist.
     δ = node_variation(load.trace, context, field, index)
-    return load.value.coefficient * mask_components(δ, load.indices)
+    return robin_slope(load.value, load.quantity) * mask_components(δ, load.indices)
 end
 
 
@@ -890,19 +939,91 @@ pair(test::SecondOrderTensor, flux::SecondOrderTensor) = test ⊡ flux
     load_value(load, context)
 
 XXXX Return the value of the load of a natural condition at the point of `context`, as
-it pairs
-with the lifted test function: a flux on a scalar field as given, a traction on the axes
-of the loaded components (its value read on the components it was written for), and a
-pressure as ``-p n_0``, with the lifted normal.
+it pairs with the lifted test function, in the internal representation (tension positive,
+outward normals): a flux on a scalar field as given (an outward flux), a traction on the
+axes of the loaded components (its value read on the components it was written for), a
+normal traction as ``s \\, τ_n \\, n_0`` and a pressure as ``-p \\, n_0``, with the
+lifted normal ``n_0`` and the normal sign ``s`` of the problem's sign convention (see
+[`convention_factor`](@ref)).
 """
 function load_value(load::LoadNode, context::PointContext)
     time = end_time(context.step)
     trace = selected_trace(load, context)
-    value = prescribed_value(load.value, context.position, time; trace=trace)
+    value = load_prescribed_value(load, context.position, time, trace)
     return shaped_load(load, value, context)
 end
 
+
+"""
+    load_prescribed_value(load, X, t, trace)
+
+XXXX Return the value of the prescription of `load` at the reference position `X` and the
+time `t`, converted from the user's sign convention into the internal one by
+[`convention_factor`](@ref), before it is shaped. A [`Robin`](@ref) value is evaluated
+through [`robin_value`](@ref), with the quantity of the load (which decides the sign that
+makes its coefficient resist) and the value `trace` of the trace it works against; only
+its offset is converted, since its coefficient is physical and does not flip.
+"""
+load_prescribed_value(load::LoadNode, X, t, trace) =
+    scaled_value(convention_factor(load), prescribed_value(load.value, X, t; trace=trace))
+
+load_prescribed_value(load::LoadNode{S,Q,<:Robin}, X, t, trace) where {S,Q} = robin_value(
+    load.value,
+    load.quantity,
+    X,
+    t,
+    trace;
+    offset_factor=convention_factor(load),
+)
+
+
+"""
+    convention_factor(load)
+
+XXXX Return the factor that converts a value of `load` from the user's sign convention into
+the internal one: the normal sign ``s`` (see [`normal_sign`](@ref)) for a normal quantity,
+which the user measures along ``s \\, n_0`` and the residual along the outward normal
+``n_0`` (a normal flux, and a traction on the `Normal()` component), and ``1`` for
+everything else. A traction on the axes has no inwards or outwards, and a pressure is
+compressive positive under every convention, so neither is converted.
+"""
+convention_factor(::LoadNode) = 1
+
+convention_factor(
+    load::LoadNode{ScalarField,<:Union{ReferenceNormalFlux,SpatialNormalFlux}},
+) = load.normal_sign
+
+convention_factor(load::LoadNode{VectorField,Q,P,N,M,T,<:Normal}) where {Q,P,N,M,T} =
+    load.normal_sign
+
+
+"""
+    scaled_value(factor, value)
+
+XXXX Return `value` (a number, or a tuple or vector of numbers) multiplied by `factor`.
+"""
+scaled_value(factor::Integer, value::Number) = factor*value
+scaled_value(factor::Integer, value::Tuple) = map(entry -> factor*entry, value)
+scaled_value(factor::Integer, value::AbstractVector) = factor .* value
+
 shaped_load(::LoadNode{ScalarField}, value, ::PointContext) = Float64(value)
+
+# A normal traction lies along the lifted normal, on the components the load still acts on.
+shaped_load(
+    load::LoadNode{VectorField,Q,P,N,M,T,<:Normal},
+    value,
+    context::PointContext,
+) where {Q,P,N,M,T} = mask_components(Float64(value) * context.normal, load.indices)
+
+# Protect against a pressure on the normal component, which `vertex_issue` refuses before
+# any kernel is built (a pressure already acts along the normal, on every component).
+function shaped_load(
+    ::LoadNode{VectorField,<:Union{ReferencePressure,SpatialPressure},P,N,M,T,<:Normal},
+    value,
+    context::PointContext,
+) where {P,N,M,T}
+    throw(ArgumentError("a pressure acts on every component, not on the normal one"))
+end
 
 shaped_load(
     ::LoadNode{VectorField,<:Union{ReferencePressure,SpatialPressure}},
@@ -1081,6 +1202,8 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
     elseif quantity isa Union{ReferencePressure,SpatialPressure} &&
         (!selects_all(load.components) || load.value isa Robin)
         return "a pressure on some components, or with a Robin value"
+    elseif load.components isa Normal
+        return normal_load_issue(load)
     elseif !(load.components isa Union{AllComponents,SomeComponents,AllComponentsExcept})
         return "a load on $(nameof(typeof(load.components))) components"
     elseif !(
@@ -1089,6 +1212,33 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
         return "a load written on $(nameof(typeof(load.value_components))) components"
     elseif load.value isa Robin && !(load.trace isa ValueTrace)
         return "a Robin value on the $(load.trace) trace"
+    end
+    return nothing
+end
+
+
+"""
+    normal_load_issue(load)
+
+XXXX Return why the kernels cannot evaluate `load`, a load on the `Normal()` component of
+its trace, or `nothing` when they can. A normal traction is a scalar along the reference
+normal, so it must be a traction (a [`ReferenceTraction`](@ref), or a
+[`SpatialTraction`](@ref) under small strains, where the two agree; under finite strains a
+spatial traction is already refused as a follower load), on the whole contraction (not on
+components of it, which only a tensor trace has), written for the normal component, and
+without a [`Robin`](@ref) value (a normal spring is a `NormalTangential` coefficient, which
+is not yet built).
+"""
+function normal_load_issue(load::BoundaryLoad)
+    if !(load.quantity isa Union{ReferenceTraction,SpatialTraction})
+        return "a $(load.quantity) load on the normal component"
+    elseif !selects_all(load.components.components)
+        return "a load on components of the normal contraction"
+    elseif !(load.value_components isa Normal)
+        return "a load on the normal component, written on " *
+               "$(nameof(typeof(load.value_components))) components"
+    elseif load.value isa Robin
+        return "a Robin value on the normal component"
     end
     return nothing
 end

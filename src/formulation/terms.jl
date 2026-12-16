@@ -102,6 +102,39 @@ end
 
 
 """
+    term_fields(term, test_field, assumption)
+
+XXXX Return the names of every field that `term`, tested with `test_field`, reads at a
+point: the test field, every field named on its test side or in its flux (through any law,
+kinematic map, transform or average beneath them, whether or not the value depends on
+it), and the fields of its measure. A term can only be integrated on cells that carry all
+of them, which is what decides where a term may read a field defined on part of the body.
+"""
+function term_fields(
+    term::Term,
+    test_field::Symbol,
+    assumption::AbstractKinematicAssumption,
+)
+    # The test field's rows receive the term, so it must be present wherever the term is.
+    fields = Symbol[test_field]
+
+    # Every field named beneath either side is read when the term is evaluated (a law
+    # is evaluated with all of its inputs, not only those its outputs depend on).
+    for side in (term_test(term), term_flux(term))
+        for name in referenced_fields(side)
+            push_unique!(fields, name)
+        end
+    end
+
+    # The measure of a pulled-back term reads the motion.
+    for name in measure_fields(term_measure(term), assumption)
+        push_unique!(fields, name)
+    end
+    return fields
+end
+
+
+"""
     term_dependencies(term, assumption)
 
 XXXX Return a vector of the names of the fields that the contribution of `term` to the

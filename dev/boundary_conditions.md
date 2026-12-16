@@ -169,8 +169,8 @@ from the tag: a `ReferenceTraction` value is a force per unit reference area, a
 | `Constant(v)` | ``v``, everywhere on the region and at all times |
 | `Prescribed(f; breakpoints, current_position)` | ``f(X, t)`` or ``f(X, x, t)`` ([Follower loads](@ref)) |
 | `Tabulated(times, values)` | piecewise linear in time, uniform in space |
-| `Robin(h; order, reference, offset)` | ``h \, (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (natural only) |
-| `Robin((0 => h_0, 1 => h_1); reference, offset)` | ``\sum_k h_k (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (the same) |
+| `Robin(h; order, reference, offset)` | ``σ_Q \, h \, (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (natural only) |
+| `Robin((0 => h_0, 1 => h_1); reference, offset)` | ``σ_Q \sum_k h_k (v^{(k)} - v^{(k)}_\text{ref}) + Q_0`` (the same) |
 | `PrescribedRate(f; order = 1, initial)` | ``\dot{v} = f(X, t)`` |
 | `PrescribedRate(f; order = 2, initial, initial_rate)` | ``\ddot{v} = f(X, t)`` |
 | `Hold()` | the value at the start of the phase (see below) |
@@ -232,6 +232,62 @@ reaction exactly at the switch and then follows the deformation. Holding a press
 only the normal part of the reaction; the runtime reports the tangential part it discards
 when it is not negligible.
 
+## Sign conventions
+
+YYYY A problem declares one sign convention, `Problem(...; sign_convention =
+TensionPositive())` (the default) or `CompressionPositive()`. It belongs to the problem,
+not to a phase, since the inputs and outputs of one analysis must agree. The plan for
+building it, phase by phase, is `sign_conventions.md`.
+
+YYYY **The convention is a choice of normal.** Every normal quantity is measured along the
+outward normal ``N`` under `TensionPositive()`, and along the inward normal ``-N`` under
+`CompressionPositive()`. The normal traction ``N \cdot P N`` is then positive in tension
+under the first and in compression under the second, and a normal flux is positive leaving
+the body under the first and entering it under the second. The two choices are linked
+through ``t = σ N``, which is why one setting governs both the stresses and the boundary.
+
+| A positive value of | `TensionPositive()` | `CompressionPositive()` |
+| --- | --- | --- |
+| a traction on the global axes | along the axis | along the axis |
+| a normal traction | outwards (tensile) | inwards (compressive) |
+| a shear traction along a direction | along the projected direction | the same |
+| a pressure (any) | compressive | compressive |
+| a normal flux | leaving the body | entering the body |
+| a normal displacement | outwards | inwards |
+| a Robin coefficient | resists | resists |
+| a stress or strain (output, initial stress) | tensile | compressive |
+
+YYYY Only normal components flip. A vector on the global axes (a traction, a displacement,
+a reaction) means the same under both conventions, since it has no inwards or outwards, and
+tangential components are never flipped. A quantity whose name fixes its sign is never
+flipped either: every pressure (`ReferencePressure`, `SpatialPressure`, `BoundaryPressure`,
+the `Pressure` field value) is compressive positive under both conventions, so that under
+`CompressionPositive()` a pressure and a normal traction are the same number, and under
+`TensionPositive()` they differ in sign while the user still enters the pressure as a
+positive number.
+
+YYYY Internally nothing changes. The residual, the laws and the libraries underneath stay
+tension positive with outward normals, and `residual_sign` keeps its meaning (tractions act
+on the body, normal fluxes leave it). The convention is applied, through `normal_sign`,
+where user input enters (load and essential values, initial stresses) and where results
+leave (output and observables). Law parameters with the units of stress (a cohesion, a
+preconsolidation pressure) are magnitudes whose sign the law defines, and are not
+converted.
+
+YYYY **Normal and tangential parts.** A traction is split into its normal part, a scalar
+signed by the convention (`components = Normal()`), and its tangential part, for which a
+tangent frame is avoided wherever it can be. In order of preference: what depends only on
+``N`` and the projector ``I - N \otimes N`` (isotropic shear springs and dashpots, such as
+`NormalTangential` coefficients, rollers, shear output as a vector); a shear whose direction
+the user gives as a global vector ``d``, projected onto the face and checked against
+``d \parallel N`` on every facet before the analysis; and only where the two tangential
+directions are treated differently, an explicit frame. Frames are right-handed, ``(N, t_1,
+N \times t_1)``, built from the outward normal, and the convention flips only their normal
+component. On a reduced mesh the in-plane tangent is automatic (``N`` turned a quarter turn
+from the first mesh axis towards the second); on a flat three-dimensional set a default
+frame is chosen from the set's normal and reported; on a curved three-dimensional set a
+direction or a frame must be given.
+
 ## Follower loads
 
 A load is a follower when it is given per unit current area, or when its direction follows
@@ -277,11 +333,18 @@ NaturalBC(:T; on = :outer, quantity = ReferenceNormalFlux(),
 YYYY which loads ``q_n = h (T - T_∞) + q_0``. The coefficient multiplies the unknown and so
 enters the tangent, so it may vary over the face but not in time (see
 [Coefficients](@ref "Coefficients")); the reference and the offset are prescriptions of
-``(X, t)``, since they only enter the right-hand side; the load is affine in its trace. The
-sign follows the quantity's own convention: a normal flux leaves the body, so a convective
-face has a positive ``h``; a traction acts on the body, so an elastic support of stiffness
-``k`` is `Robin(-k; reference = u_∞)`. An imposed flux on a convective face is the offset,
-not a second condition.
+``(X, t)``, since they only enter the right-hand side; the load is affine in its trace. An
+imposed flux on a convective face is the offset, not a second condition.
+
+YYYY **The coefficient is physical: a positive coefficient resists.** A Robin value of
+coefficient ``h`` loads ``Q = σ_Q \, h \, (v - v_\text{ref}) + Q_0``, with ``σ_Q`` the
+`residual_sign` of its quantity, so that whatever the quantity its contribution to the
+residual is ``+h ∫ δv \cdot (v - v_\text{ref})``, and a positive coefficient adds a positive
+term to the tangent. A normal flux leaves the body (``σ_Q = +1``), so a convective face
+`Robin(h; reference = T_∞)` loses heat when ``T > T_∞``; a traction acts on the body
+(``σ_Q = -1``), so an elastic support of stiffness ``k`` is `Robin(k; reference = u_∞)`,
+which loads ``t = -k (u - u_∞)``. The user never chooses the sign; the code supplies it
+from the quantity (see [Sign conventions](@ref)).
 
 Because the value works against whatever trace its condition does, the same form covers
 every conjugate pair: on a mixed Darcy outlet the pressure is the natural quantity and the
@@ -306,20 +369,21 @@ YYYY A Robin value may act on a time derivative of its trace as well as on the t
 itself. `Robin(h; order = k, reference, offset)` loads
 
 ```math
-Q = h \, \left( v^{(k)} - v^{(k)}_\text{ref} \right) + Q_0 ,
+Q = σ_Q \, h \, \left( v^{(k)} - v^{(k)}_\text{ref} \right) + Q_0 ,
 ```
 
-where ``v^{(k)}`` is the ``k``-th rate of the trace, and the reference is a prescription of
-that rate (a velocity, for `order = 1`). The default, `order = 0`, is the Robin value above.
-Order 1 is a dashpot: a viscous boundary (see [Absorbing boundaries](@ref)). Order 2 is a
-mass carried by the boundary, such as the added mass of the water on a dam face in
-Westergaard's approximation, `Robin(-m; order = 2)`.
+YYYY where ``v^{(k)}`` is the ``k``-th rate of the trace, the reference is a prescription of
+that rate (a velocity, for `order = 1`), and ``σ_Q`` is the sign that makes a positive
+coefficient resist, as above. The default, `order = 0`, is the Robin value above. Order 1
+is a dashpot: a viscous boundary (see [Absorbing boundaries](@ref)). Order 2 is a mass
+carried by the boundary, such as the added mass of the water on a dam face in Westergaard's
+approximation, `Robin(m; order = 2)`.
 
 YYYY A spring and a dashpot on one face are one condition with two orders, written as pairs
 of an order and a coefficient, with the references given in the same way:
 
 ```julia
-Robin((0 => -k, 1 => -c); reference = (0 => u_ff, 1 => v_ff), offset = t_ff)
+Robin((0 => k, 1 => c); reference = (0 => u_ff, 1 => v_ff), offset = t_ff)
 ```
 
 which loads ``-k (u - u_\text{ff}) - c (\dot{u} - v_\text{ff}) + t_\text{ff}``. The
@@ -383,7 +447,7 @@ NaturalBC(
     on = :far_field,
     quantity = ReferenceTraction(),
     value = Robin(
-        NormalTangential(-ρ*c_p, -ρ*c_s);
+        NormalTangential(ρ*c_p, ρ*c_s);
         order = 1,
         reference = v_ff,
         offset = t_ff,
@@ -649,11 +713,11 @@ one; its coefficients are finite and depend on neither time nor the solution; it
 distinct, and every order with a reference has a coefficient; its references and offset have
 the shape of the value and do not themselves depend on the solution; a `NormalTangential`
 coefficient acts on every component of the value trace of a vector field, with a reference
-quantity. 7. **Rates.** The time integrator defines the order of every `PrescribedRate`, and
-every order of every `Robin` value. 8. **Held values.** A `Hold()` in the first phase has an
-initial solution to read. 9. **Rigid bodies.** Every tied body is declared, every condition
-on a body names one of its unknowns, and `frame = Body()` is used only for translations and
-forces.
+quantity; in strict mode, its coefficients are not negative. 7. **Rates.** The time
+integrator defines the order of every `PrescribedRate`, and every order of every `Robin`
+value. 8. **Held values.** A `Hold()` in the first phase has an initial solution to read. 9.
+**Rigid bodies.** Every tied body is declared, every condition on a body names one of its
+unknowns, and `frame = Body()` is used only for translations and forces.
 
 ## Decisions
 
@@ -678,9 +742,20 @@ natural condition, so at most one natural condition loads each component, with n
 - YYYY Absorbing boundaries are viscous Robin values. A perfectly matched layer is not a
   boundary condition but a layer of the mesh, written with ordinary terms, laws and fields
   restricted to its cells.
-- **The residual is the internal virtual work less the loads that act on the body, plus
-the fluxes that leave it.** Each boundary quantity declares which (`residual_sign`):
-tractions, pressures, double forces and edge forces act on the body and enter with a minus
-sign; normal fluxes, positive outwards, enter with a plus sign. So `Robin(-k; reference =
-u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a convective face, as written
-above.
+- YYYY **Internally, the residual is the internal virtual work less the loads that act on
+  the body, plus the fluxes that leave it.** Each boundary quantity declares which
+  (`residual_sign`): tractions, pressures, double forces and edge forces act on the body and
+  enter with a minus sign; normal fluxes, positive outwards, enter with a plus sign. This is
+  the internal representation, which the user's sign convention is converted into.
+- YYYY **One sign convention per problem, chosen by the user**, `TensionPositive()` or
+  `CompressionPositive()`. It is a choice of normal: every normal quantity is measured along
+  the outward normal under the first and the inward normal under the second. Only normal
+  components flip; vectors on the global axes and tangential components never do, and
+  quantities whose name fixes their sign (pressures) are compressive positive under both.
+- YYYY **Robin coefficients are physical**: a positive coefficient resists, whatever the
+  quantity and the convention, and the code supplies the sign the residual needs. So
+  `Robin(k; reference = u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a
+  convective face.
+- YYYY **Tangential quantities avoid a frame wherever they can**: first what depends only on
+  the normal (isotropic springs and dashpots, rollers), then a shear whose direction is a
+  global vector projected onto the face, and only then an explicit frame.

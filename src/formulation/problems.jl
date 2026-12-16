@@ -4,17 +4,19 @@ Problems.
 
 A problem gathers the fields, the equations and the boundary conditions (as a schedule of
 phases, see `schedules.jl`), the time integrator of each field that is integrated in time,
-together with the two declarations that everything else depends on: the kinematic
-assumption, and the dimensional reduction by which the mesh sits in three-dimensional space
-(see `core/reductions.jl`). It also records an optional user claim that the
-problem is linear, which the formulation verification checks once against the structure of
-the formulation.
+together with the declarations that everything else depends on: the kinematic
+assumption, the dimensional reduction by which the mesh sits in three-dimensional space
+(see `core/reductions.jl`), and the sign convention in which the user's values are given
+and results are reported (see `core/sign_conventions.jl`). It also records an optional
+user claim that the problem is linear, which the formulation verification checks once
+against the structure of the formulation.
 =#
 
 
 """
     Problem(; fields, equations = (), boundary_conditions = (), schedule = nothing,
-              kinematics, reduction = NoReduction(), time_integration = (;),
+              kinematics, reduction = NoReduction(),
+              sign_convention = TensionPositive(), time_integration = (;),
               linear = nothing, strict_boundaries = false, template = NoTemplate())
 
 XXXX A formulation, ready to be verified and (eventually) compiled against a mesh.
@@ -34,6 +36,10 @@ XXXX A formulation, ready to be verified and (eventually) compiled against a mes
   produces is lifted into three dimensions accordingly, so that laws are written in three
   dimensions alone. A grid of fewer dimensions than three must be given a reduction; that
   is checked when the problem meets the grid.
+- `sign_convention::C`: the [`AbstractSignConvention`](@ref), `TensionPositive()` (the
+  default) or `CompressionPositive()`, which says along which normal the normal quantities
+  the user gives and reads are measured, and so whether stresses are positive in tension
+  or in compression. It applies to the whole analysis, every phase included.
 - `time_integration::TI`: a named tuple mapping field names to their
   [`AbstractTimeIntegrator`](@ref)s, such as
   `(u = Newmark(beta = 1/4, gamma = 1/2), T = BackwardEuler())`. A field left out has no
@@ -45,7 +51,9 @@ XXXX A formulation, ready to be verified and (eventually) compiled against a mes
   verification; a claim of `false` is always honoured, and selects Newton's method even for
   an affine formulation.
 - `strict_boundaries::Bool`: whether every non-standard trace (such as the normal
-  gradient of a second-gradient field) must be dealt with explicitly on every boundary.
+  gradient of a second-gradient field) must be dealt with explicitly on every boundary,
+  and whether a negative [`Robin`](@ref) coefficient (one that pushes its trace away from
+  its reference) is reported.
 - `template::T`: the [`AbstractFormulationTemplate`](@ref) that translates boundary
   conditions onto the discretised fields.
 """
@@ -55,6 +63,7 @@ struct Problem{
     S<:Schedule,
     K<:AbstractKinematicAssumption,
     R<:AbstractDimensionalReduction,
+    C<:AbstractSignConvention,
     T<:AbstractFormulationTemplate,
     TI<:NamedTuple,
 }
@@ -63,6 +72,7 @@ struct Problem{
     schedule::S
     kinematics::K
     reduction::R
+    sign_convention::C
     linear::Union{Bool,Nothing}
     strict_boundaries::Bool
     template::T
@@ -77,6 +87,7 @@ function Problem(;
     schedule::Union{Schedule,Nothing}=nothing,
     kinematics::Union{AbstractKinematicAssumption,Nothing}=nothing,
     reduction::AbstractDimensionalReduction=NoReduction(),
+    sign_convention::AbstractSignConvention=TensionPositive(),
     time_integration::NamedTuple=(;),
     linear::Union{Bool,Nothing}=nothing,
     strict_boundaries::Bool=false,
@@ -127,6 +138,7 @@ function Problem(;
         resolved_schedule,
         kinematics,
         reduction,
+        sign_convention,
         linear,
         strict_boundaries,
         template,
@@ -141,6 +153,7 @@ problem_equations(problem::Problem) = problem.equations
 problem_schedule(problem::Problem) = problem.schedule
 kinematic_assumption(problem::Problem) = problem.kinematics
 dimensional_reduction(problem::Problem) = problem.reduction
+sign_convention(problem::Problem) = problem.sign_convention
 time_integration(problem::Problem) = problem.time_integration
 
 
@@ -214,6 +227,16 @@ equation_names(problem::Problem) =
 XXXX Return the field of `problem` called `name`, or `nothing`.
 """
 field_by_name(problem::Problem, name::Symbol) = lookup_field(problem.fields, name)
+
+
+"""
+    restricted_fields(problem)
+
+XXXX Return the fields of `problem` that are defined on part of the body alone (those
+declared with `on`), in declaration order.
+"""
+restricted_fields(problem::Problem) =
+    [field for field in problem.fields if field_domain(field) !== nothing]
 
 
 # ---------------------------------------------------------------------------------------- #

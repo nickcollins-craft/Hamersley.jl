@@ -55,6 +55,11 @@ neighbour_range(list::NeighbourList, i::Integer) = list.offsets[i]:(list.offsets
 XXXX Return the [`NeighbourList`](@ref) of the points `points` (reference coordinates, as
 `Tensors.Vec`s), with integration weights `volumes`, for the kernel `kernel`, normalised
 according to `boundary` ([`Renormalised`](@ref) or [`Truncated`](@ref)).
+
+The points are those over which the average runs. For a quantity built from a field
+defined on part of the body they must be the points of the field's domain alone, so that
+`Renormalised()` renormalises over that domain; choosing them is left to the caller, which
+is not yet built.
 """
 function neighbour_list(
     points::AbstractVector{<:Vec{d}},

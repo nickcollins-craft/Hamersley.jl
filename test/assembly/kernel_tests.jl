@@ -489,6 +489,69 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         heat_residual, _ = assemble_dense(heat_setup, Hamersley.ResidualOnly())
         @test sum(heat_residual) ≈ 6.0
 
+        # A Robin value has a physical coefficient: a positive one resists, whatever the
+        # quantity. On a normal flux, Robin(h; reference = T_∞) loads q_n = h (T - T_∞),
+        # which leaves the body when T > T_∞; at T = 0 it is -5 on an edge of length 2, and
+        # its tangent is h times the boundary mass, which sums to h times the length.
+        convective = Problem(;
+            fields=(T,),
+            equations=(
+                Equation(
+                    :heat,
+                    :T,
+                    Term(Variation(Value(:T)), Value(:T), ReferenceVolume()),
+                ),
+            ),
+            boundary_conditions=(
+                NaturalBC(
+                    :T;
+                    on=:right,
+                    quantity=ReferenceNormalFlux(),
+                    value=Robin(5.0; reference=1.0),
+                ),
+            ),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+        )
+        bare_heat = Problem(;
+            fields=(T,),
+            equations=heat.equations,
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+        )
+        mode = Hamersley.ResidualAndTangent()
+        convective_residual, convective_tangent =
+            assemble_dense(KernelSetup(convective, grid), mode)
+        _, bare_heat_tangent = assemble_dense(KernelSetup(bare_heat, grid), mode)
+        heat_slope = convective_tangent - bare_heat_tangent
+        @test sum(convective_residual) ≈ -10.0
+        @test heat_slope ≈ transpose(heat_slope)
+        @test sum(heat_slope) ≈ 10.0
+
+        # On a traction, Robin(k; reference = u_∞) loads t = -k (u - u_∞): an elastic
+        # support pulling back towards u_∞, whose tangent is again k times the boundary
+        # mass (so a uniform unit displacement along x sees k times the length).
+        bare = elastic_problem(; test=ε, flux=stiffness)
+        held = elastic_problem(;
+            test=ε,
+            flux=stiffness,
+            boundary_conditions=(
+                NaturalBC(
+                    :u;
+                    on=:right,
+                    quantity=ReferenceTraction(),
+                    value=Robin(4.0; reference=(0.1, 0.0)),
+                ),
+            ),
+        )
+        held_residual, held_tangent = assemble_dense(KernelSetup(held, grid), mode)
+        _, bare_tangent = assemble_dense(KernelSetup(bare, grid), mode)
+        support_slope = held_tangent - bare_tangent
+        along_x = [isodd(j) ? 1.0 : 0.0 for j in eachindex(held_residual)]
+        @test right_x_total(held) ≈ -0.8
+        @test support_slope ≈ transpose(support_slope)
+        @test transpose(along_x) * support_slope * along_x ≈ 8.0
+
         # A Robin support, t = -k (u - u_∞), has the tangent of its residual.
         support = elastic_problem(;
             test=ε,
@@ -498,7 +561,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
                     :u;
                     on=:right,
                     quantity=ReferenceTraction(),
-                    value=Robin(-4.0; reference=(0.1, 0.0)),
+                    value=Robin(4.0; reference=(0.1, 0.0)),
                 ),
             ),
         )
@@ -510,6 +573,164 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         @test kernels_are_typed(KernelSetup(pressure, grid))
         @test kernels_are_typed(KernelSetup(sideways, grid))
         @test kernels_are_typed(heat_setup)
+    end
+
+    @testset "Sign conventions" begin
+        stiffness = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        conventions = (TensionPositive(), CompressionPositive())
+        mode = Hamersley.ResidualAndTangent()
+        loaded(condition, convention) = elastic_problem(;
+            test=ε,
+            flux=stiffness,
+            boundary_conditions=(condition,),
+            sign_convention=convention,
+        )
+        residual_of(problem; mesh=grid) =
+            first(assemble_dense(KernelSetup(problem, mesh), Hamersley.ResidualOnly()))
+        totals(residual) = (sum(residual[1:2:end]), sum(residual[2:2:end]))
+
+        # A normal traction is measured along the outward normal under tension positive,
+        # so it pulls the right edge (of length 2) to the right, and along the inward one
+        # under compression positive, so it pushes it to the left. Loads act on the body,
+        # so they enter the residual with a minus sign.
+        normal_pull = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(),
+            value=1.0,
+        )
+        pulled = residual_of(loaded(normal_pull, TensionPositive()))
+        pushed = residual_of(loaded(normal_pull, CompressionPositive()))
+        @test all(totals(pulled) .≈ (-2.0, 0.0))
+        @test all(totals(pushed) .≈ (2.0, 0.0))
+
+        # A pressure is compressive under both conventions, so it is the normal traction
+        # of the opposite sign under tension positive, and the same number under
+        # compression positive. A traction on the axes is the same under both.
+        pressure = NaturalBC(:u; on=:right, quantity=ReferencePressure(), value=2.0)
+        normal_of(value) = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(),
+            value=value,
+        )
+        axial = NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=(1.0, 0.0))
+        for convention in conventions
+            @test all(totals(residual_of(loaded(pressure, convention))) .≈ (4.0, 0.0))
+            @test all(totals(residual_of(loaded(axial, convention))) .≈ (-2.0, 0.0))
+        end
+        @test residual_of(loaded(pressure, TensionPositive())) ≈
+            residual_of(loaded(normal_of(-2.0), TensionPositive()))
+        @test residual_of(loaded(pressure, CompressionPositive())) ≈
+            residual_of(loaded(normal_of(2.0), CompressionPositive()))
+
+        # On an oblique face the normal traction lies along that face's normal. We turn
+        # the square by 30°, so that the right edge has the normal (cos 30°, sin 30°).
+        θ = π/6
+        turned = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
+        Ferrite.transform_coordinates!(
+            turned,
+            X -> Ferrite.Vec{2}((cos(θ)*X[1] - sin(θ)*X[2], sin(θ)*X[1] + cos(θ)*X[2])),
+        )
+        oblique = residual_of(loaded(normal_pull, TensionPositive()); mesh=turned)
+        @test all(totals(oblique) .≈ (-2.0*cos(θ), -2.0*sin(θ)))
+
+        # A normal flux leaves the body under tension positive and enters it under
+        # compression positive. A Robin value converts only its offset: its coefficient
+        # is physical, so at T = 0 it loads 5 (0 - 1) + 2 = -3 under the first and
+        # 5 (0 - 1) - 2 = -7 under the second, with the same tangent under both.
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+        heat_problem(condition, convention) = Problem(;
+            fields=(T,),
+            equations=(
+                Equation(
+                    :heat,
+                    :T,
+                    Term(Variation(Value(:T)), Value(:T), ReferenceVolume()),
+                ),
+            ),
+            boundary_conditions=(condition,),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+            sign_convention=convention,
+        )
+        flux = NaturalBC(:T; on=:right, quantity=ReferenceNormalFlux(), value=3.0)
+        @test sum(residual_of(heat_problem(flux, TensionPositive()))) ≈ 6.0
+        @test sum(residual_of(heat_problem(flux, CompressionPositive()))) ≈ -6.0
+        convective = NaturalBC(
+            :T;
+            on=:right,
+            quantity=ReferenceNormalFlux(),
+            value=Robin(5.0; reference=1.0, offset=2.0),
+        )
+        tension_heat = assemble_dense(
+            KernelSetup(heat_problem(convective, TensionPositive()), grid),
+            mode,
+        )
+        compression_heat = assemble_dense(
+            KernelSetup(heat_problem(convective, CompressionPositive()), grid),
+            mode,
+        )
+        @test sum(tension_heat[1]) ≈ -6.0
+        @test sum(compression_heat[1]) ≈ -14.0
+        @test tension_heat[2] ≈ compression_heat[2]
+
+        # Every load stays concretely typed, whichever convention converts it.
+        for convention in conventions
+            @test kernels_are_typed(KernelSetup(loaded(normal_pull, convention), grid))
+            @test kernels_are_typed(KernelSetup(heat_problem(convective, convention), grid))
+        end
+
+        # A normal traction and a traction on every component claim the same component.
+        @test has_issue(
+            verification(
+                elastic_problem(;
+                    test=ε,
+                    flux=stiffness,
+                    boundary_conditions=(normal_pull, axial),
+                ),
+            ),
+            "claimed by both a natural condition [normal component] and a natural " *
+            "condition",
+        )
+
+        # The kernels refuse what a normal load cannot yet be: a pressure on the normal
+        # component (a pressure already lies along the normal, on every component), a
+        # load on components of the normal contraction, and a Robin value (a normal
+        # spring will be a NormalTangential coefficient).
+        refusal(condition) =
+            try
+                KernelSetup(loaded(condition, TensionPositive()), grid)
+                nothing
+            catch caught
+                sprint(showerror, caught)
+            end
+        normal_pressure = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferencePressure(),
+            components=Normal(),
+            value=1.0,
+        )
+        normal_part = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(1),
+            value=1.0,
+        )
+        normal_spring = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(),
+            value=Robin(4.0),
+        )
+        @test occursin("a pressure on some components", refusal(normal_pressure))
+        @test occursin("components of the normal contraction", refusal(normal_part))
+        @test occursin("a Robin value on the normal component", refusal(normal_spring))
     end
 
     @testset "Laws with state" begin
@@ -585,6 +806,43 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         )
         @test whole ≈ first_part + second_part
         @test kernels_are_typed(both)
+    end
+
+    @testset "Several fields" begin
+        # A displacement with an elastic term, and a scalar with only a storage term. Every
+        # kernel holds both fields, so gathering their coefficients must neither allocate
+        # nor mix them up.
+        stress = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
+        p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure())
+        storage_problem(flux; time_integration=(;)) = Problem(;
+            fields=(u, p),
+            equations=(
+                Equation(:momentum, :u, Term(Variation(ε), stress, ReferenceVolume())),
+                Equation(:storage, :p, Term(Variation(Value(:p)), flux, ReferenceVolume())),
+            ),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+            time_integration=time_integration,
+        )
+        setup = KernelSetup(storage_problem(Value(:p)), grid)
+        @test kernels_are_typed(setup)
+
+        # The problem is linear and carries no loads, so its residual is its tangent times
+        # the iterate, whatever the coefficients of either field.
+        n = length(setup.state.iterate.solution)
+        setup.state.iterate.solution .= [sin(3.0k) for k in 1:n]
+        residual, tangent = assemble_dense(setup, Hamersley.ResidualAndTangent())
+        @test residual ≈ tangent * setup.state.iterate.solution
+
+        # Storing the rate of the scalar makes its kernel read the field's history too.
+        rate_setup = KernelSetup(
+            storage_problem(Rate(Value(:p)); time_integration=(p=BackwardEuler(),)),
+            grid,
+        )
+        @test any(kernel -> kernel.reads_history, rate_setup.kernels)
+        @test tangent_is_consistent(rate_setup)
+        @test kernels_are_typed(rate_setup)
     end
 
     @testset "Parameters that vary through the body" begin

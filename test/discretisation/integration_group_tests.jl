@@ -43,15 +43,32 @@ points_of(group) = Hamersley.points_per_entity(group)
 
     @testset "Subdomains" begin
         # One cell type is one subdomain; a mixed grid has one per type.
-        only_triangles = Hamersley.subdomains(triangles)
+        elasticity = small_strain_elasticity()
+        only_triangles = Hamersley.subdomains(triangles, elasticity)
         @test length(only_triangles) == 1
         @test only(only_triangles).cells == collect(1:ncells)
+        @test only(only_triangles).fields == [:u]
         @test Hamersley.subdomain_shape(only(only_triangles)) === Ferrite.RefTriangle
 
-        mixed = Hamersley.subdomains(mixed_grid())
+        mixed = Hamersley.subdomains(mixed_grid(), elasticity)
         @test [subdomain.cell_type for subdomain in mixed] ==
             [Ferrite.Quadrilateral, Ferrite.Triangle]
         @test [subdomain.cells for subdomain in mixed] == [[1], [2, 3]]
+
+        # A field defined on part of a mixed grid splits each cell type again, by the
+        # fields present: here a pressure on the quadrilateral and one triangle.
+        mixed_porous = mixed_grid()
+        Ferrite.addcellset!(mixed_porous, "porous", [1, 2])
+        split = Hamersley.subdomains(mixed_porous, partly_porous_problem())
+        described = [
+            (subdomain.cell_type, subdomain.fields, subdomain.cells) for subdomain in split
+        ]
+        @test described ==
+            [
+                (Ferrite.Quadrilateral, [:u, :p], [1]),
+                (Ferrite.Triangle, [:u, :p], [2]),
+                (Ferrite.Triangle, [:u], [3]),
+            ]
     end
 
     @testset "Grouping by rule" begin

@@ -12,6 +12,20 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 jobs:
+  line-length:
+    name: Check line lengths
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Enforce 92-character limit
+        run: |
+          find src test -name '*.jl' -exec awk '
+            length($0) > 92 {
+              printf "%s:%d: %d characters\n", FILENAME, FNR, length($0)
+              failed = 1
+            }
+            END { exit failed }
+          ' {} +
   test:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}

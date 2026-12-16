@@ -306,4 +306,30 @@ the mistakes it must catch.
         problem = Problem(; fields=(u,), kinematics=FiniteStrain(motion=:v))
         @test_throws ArgumentError verification(problem; throw_on_error=true)
     end
+
+    @testset "Sign convention" begin
+        # Tension is positive unless the problem says otherwise, and the report says which.
+        default = small_strain_elasticity()
+        @test Hamersley.sign_convention(default) === TensionPositive()
+        @test occursin("sign convention: TensionPositive()", explain(default))
+
+        # Compression positive is kept as declared, and changes nothing the verification
+        # looks at.
+        compressive = small_strain_elasticity(; sign_convention=CompressionPositive())
+        @test Hamersley.sign_convention(compressive) === CompressionPositive()
+        @test occursin("sign convention: CompressionPositive()", explain(compressive))
+        @test passed(verification(compressive))
+
+        # The convention measures normal quantities along the outward normal, or the
+        # inward one.
+        @test Hamersley.normal_sign(TensionPositive()) == 1
+        @test Hamersley.normal_sign(CompressionPositive()) == -1
+
+        # Anything else is refused when the problem is built.
+        @test_throws TypeError Problem(;
+            fields=(u,),
+            kinematics=SmallStrain(),
+            sign_convention=:compression,
+        )
+    end
 end

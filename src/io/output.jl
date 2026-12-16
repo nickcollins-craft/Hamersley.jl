@@ -15,6 +15,8 @@ XXXX Write the fields of `solution` and the quadrature-point quantities in `stat
 `compiled` to `filename` in VTK format.
 """
 function write_output(filename::AbstractString, compiled::CompiledProblem, solution, state)
+    # A field defined on part of the body (`Field`'s `on`) has no value off its domain, and
+    # will be written there as `NaN` (which ParaView shows as missing), not as zero.
     not_yet_implemented("writing output")
     return nothing
 end

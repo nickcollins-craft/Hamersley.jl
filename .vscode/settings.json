@@ -1,0 +1,6 @@
+{
+    "[julia]": {
+        "editor.rulers": [92],
+        "editor.formatOnSave": true
+    }
+}

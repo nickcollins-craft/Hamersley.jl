@@ -535,10 +535,10 @@ XXXX Return the sign with which a natural condition prescribing the boundary qua
 `quantity` enters the residual, whose other terms are the internal virtual work as written:
 ``-1`` for a quantity that acts on the body (a traction, a pressure, a double force, an
 edge force), so that the residual is internal minus external work, and ``+1`` for a
-quantity that leaves the body (a normal flux, positive outwards). A Robin value follows
-the same convention: `Robin(-k; reference = u_∞)` is an elastic support pulling back
-towards ``u_∞``, and `Robin(h; reference = T_∞)` a convective face losing heat when
-``T > T_∞``.
+quantity that leaves the body (a normal flux, positive outwards). This is the internal
+representation: the user's sign convention (see [`AbstractSignConvention`](@ref)) is
+converted into it, and a [`Robin`](@ref) value takes this sign itself (see
+[`robin_slope`](@ref)), so that its coefficient is physical and a positive one resists.
 
 `BoundaryPressure`, the natural condition of a mixed flux formulation, has no sign yet:
 which sign it takes depends on how the volume term is written, and no kernel integrates it.

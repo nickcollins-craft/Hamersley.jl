@@ -183,8 +183,8 @@ needs_tangent(::ResidualAndTangent) = true
 """
     ClassKernel
 
-The kernel of one class of cells (or facets) of an integration group: those on which the
-same terms are active. It holds what does not change while assembling, concretely typed:
+XXXX The kernel of one class of cells (or facets) of an integration group: those on which
+the same terms are active. It holds what does not change while assembling, concretely typed:
 the terms and the laws they read, lowered into typed nodes (see `evaluation.jl`), each
 field's local degrees of freedom, the fields' histories, where the group's points are
 stored, how each field's quantities are lifted into three dimensions, and the cells or
@@ -204,14 +204,16 @@ one field and one order of derivative alone, and writes no state.
 - `tangent_terms::Tt`: the terms whose tangent it integrates.
 - `laws::L`: the laws they read, in the order they are evaluated, as a tuple of
   [`LawNode`](@ref)s.
-- `ranges::R`: each field's local degrees of freedom on a cell of the subdomain.
+- `ranges::R`: each field's local degrees of freedom on a cell of the subdomain, for the
+  fields defined on the subdomain alone.
 - `columns::Cs`: the [`Direction`](@ref)s of the tangent's columns: a `Val` of each field,
   or the one [`OrderOf`](@ref) of a cached piece.
 - `blocks::B`: which blocks of the tangent are kept ([`FullTangent`](@ref) or
   [`BlockDiagonalTangent`](@ref)).
 - `stores::W`: `Val(true)` when the laws write their new state into the iterate.
-- `histories::H`: each field's [`FieldLevels`](@ref).
-- `lifts::F`: each field's [`FieldLift`](@ref), under the problem's dimensional reduction.
+- `histories::H`: each field's [`FieldLevels`](@ref), for the fields of the subdomain.
+- `lifts::F`: each field's [`FieldLift`](@ref), under the problem's dimensional
+  reduction, for the fields of the subdomain.
 - `reduction::Rd`: the problem's [`AbstractDimensionalReduction`](@ref), which scales the
   measure of every point (see [`measure_factor`](@ref)) and lifts the normals of facets.
 - `reads_history::Bool`: whether some term reads a rate or a previous value.
@@ -448,7 +450,11 @@ function class_kernel(
     subhandler = only(
         filter(handler -> first_cell in handler.cellset, dofhandler.subdofhandlers),
     )
-    names = Tuple(field_names(problem))
+
+    # The kernel holds only the fields defined on the subdomain, which are those its
+    # group has interpolations for (a field defined on part of the body has no degrees of
+    # freedom on the other cells, and no term that reads it is integrated there).
+    names = keys(group.interpolations)
     ranges = NamedTuple{names}(Tuple(Ferrite.dof_range(subhandler, name) for name in names))
     histories = NamedTuple{names}(Tuple(field_entry(state, name) for name in names))
     reads_history = any(
@@ -468,7 +474,7 @@ function class_kernel(
         role.blocks,
         Val(role.stores),
         histories,
-        field_lifts(problem),
+        NamedTuple{names}(field_lifts(problem)),
         dimensional_reduction(problem),
         reads_history,
         state.points[group_index],
@@ -635,26 +641,41 @@ end
     gather!(scratch, kernel, state)
 
 XXXX Copy each field's coefficients on the current cell from the iterate into the
-scratch, and,
-when the kernel reads them, the coefficients of each level of its history.
+scratch, and, when the kernel reads them, the coefficients of each level of its history.
+
+The fields are visited by mapping over the kernel's and the scratch's named tuples
+together (they share the order of `kernel.ranges`), never by indexing them with a field's
+name. A name drawn from `keys` at run time is not a constant once there are two or more
+fields, and indexing a named tuple with it boxes the tuple on every cell.
 """
 function gather!(scratch::ClassScratch, kernel::ClassKernel, state::StepState)
     solution = state.iterate.solution
-    foreach(keys(kernel.ranges)) do name
-        range = kernel.ranges[name]
-        coefficients = scratch.coefficients[name]
+    dofs = scratch.dofs
+
+    # Each field's range, coefficients, history entry and history buffers arrive together,
+    # so that every access inside is resolved when the kernel is compiled.
+    map(
+        kernel.ranges,
+        scratch.coefficients,
+        kernel.histories,
+        scratch.history,
+    ) do range, coefficients, entry, history
+        # The coefficients in the iterate, read through the cell's degrees of freedom.
         for (k, local_dof) in enumerate(range)
-            coefficients[k] = solution[scratch.dofs[local_dof]]
+            coefficients[k] = solution[dofs[local_dof]]
         end
+
+        # The history stores each level over the field's own (sorted) degrees of freedom,
+        # so we find each of the cell's degrees of freedom among them.
         if kernel.reads_history
-            entry = kernel.histories[name]
             for (k, local_dof) in enumerate(range)
-                position = searchsortedfirst(entry.dofs, scratch.dofs[local_dof])
-                for (level, buffer) in zip(entry.levels, scratch.history[name])
+                position = searchsortedfirst(entry.dofs, dofs[local_dof])
+                for (level, buffer) in zip(entry.levels, history)
                     buffer[k] = level[position]
                 end
             end
         end
+        return nothing
     end
     return scratch
 end

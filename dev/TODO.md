@@ -175,8 +175,9 @@ kernels do not yet integrate.
       is a `Float64` (`core/prescriptions.jl`) until then.
 - [ ] YYYY `NormalTangential` with a follower quantity, whose current normal depends on the
       motion and would add to the load stiffness. Not yet designed.
-- [ ] The sign of `BoundaryPressure` in the residual, which depends on how the mixed volume
-      term is written.
+- [ ] YYYY The sign of `BoundaryPressure` in the residual, which depends on how the mixed
+      volume term is written. Its meaning to the user is fixed (compressive positive under
+      either sign convention, `sign_conventions.md`, Phase 3).
 - [ ] A `BoundaryState` with `old` and `new` copies: rate-integrated values, held values and
       the current phase.
 - [ ] `Hold()`: the value at the start of the phase, with a check that a `Hold()` in the
@@ -242,7 +243,10 @@ density from which `inertia` builds the inertial force (`architecture.md`, Inert
       itself of a formulation whose unknown is the velocity has to be built from it (the
       displacement at ``t_n`` plus the increment the integrator gives), which the kinematic
       graph cannot yet express.
-- [ ] Allow the possibiliy of systematically defining compression to be positive.
+- [ ] YYYY The rest of the sign convention (`boundary_conditions.md`, Sign conventions):
+      normal quantities, directed shear loads, normal and tangential Robin
+      coefficients, outputs and initial stresses, and frames, in the phases of
+      `sign_conventions.md`.
 - [ ] YYYY A product vertex of a scalar and a vector, with its variation by the product
       rule, on which `InertialForce` could be rebuilt (it is the only product the graph
       has).
@@ -278,17 +282,15 @@ Only Lagrange elements are admitted, and only scalar and vector fields can be in
 - [ ] Interface terms over interior facets (`ReferenceInterface`), coloured as pairs of
       cells, which `C^0` interior-penalty second-gradient terms and discontinuous Galerkin
       methods need.
-- [ ] YYYY Fields defined on part of the body (`Field(…; on = :porous)`, `architecture.md`,
-      Fields on part of the body): subdomains partitioned by cell type and fields present,
-      sub-handlers that carry only their own fields, and the refusal of a restricted motion
-      field.
 - [ ] YYYY `InterfaceSet` regions, derived from cell sets through Ferrite's topology, and
       the trace status of a restricted field on the interior boundary of its domain
       (`explain`, strict mode).
-- [ ] YYYY The verification of restricted fields: terms that read one only on its domain (a
-      formulation check for an unrestricted term, a grid check for a term on another set),
-      coverage of each equation over its test field's domain, conditions acting on the part
-      of their region that bounds the domain, and nonlocal averages renormalised over it.
+- [ ] YYYY What is left of fields defined on part of the body (`architecture.md`, Fields on
+      part of the body), whose discretisation, assembly and checks exist: essential
+      conditions on such a field acting on the part of their region that bounds its domain
+      (with the constraint handler, section 2), nonlocal averages of a quantity built from
+      one renormalised over its domain (section 9), and its output written as `NaN` off
+      its domain (section 5).
 - [ ] Formulation templates beyond `NoTemplate`, starting with a second-gradient continuum
       discretised micromorphically, which translates continuum boundary conditions onto the
       auxiliary gradient field (`architecture.md`, Boundary traces).

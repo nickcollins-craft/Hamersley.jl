@@ -22,7 +22,8 @@ The rules, in the order they are applied:
 7. Each field's interpolation family is supported and regular enough for the operators
    applied to it, and element-local fields are reported.
 8. Boundary conditions target derived traces, with conjugate quantities, and can be imposed;
-   in strict mode, no non-standard trace is left defaulted.
+   in strict mode, no non-standard trace is left defaulted, and no Robin coefficient is
+   negative.
 9. A claim that the problem is linear agrees with its structure.
 10. Every equation's residual depends on at least one unknown, since otherwise its rows of
     the tangent are empty and the system is singular.
@@ -119,6 +120,7 @@ function verification(problem::Problem; throw_on_error::Bool=false)
 
     # We apply the rules in order, so that the report reads from fields to boundaries.
     append!(messages, verification_fields(problem))
+    append!(messages, verification_field_domains(problem))
     append!(messages, verification_terms(problem))
     append!(messages, verification_kinematics(problem))
     append!(messages, verification_constitutive(problem))
@@ -171,6 +173,52 @@ function verification_fields(problem::Problem)
                             "field $name",
                     )
                 end
+            end
+        end
+    end
+    return messages
+end
+
+
+"""
+    verification_field_domains(problem)
+
+XXXX Rule 1, continued: return a message for every volume term that reads a field defined
+on part of the body (see `Field`'s `on`) but is not itself restricted to a cell set.
+
+A field has no value off its domain, so a term that reads it may only be integrated on
+cells of that domain. A term written without `on` is integrated everywhere, so we ask for
+it to be restricted. (Whether the cell set a restricted term names lies inside the domain
+depends on the grid, and is checked against it, see [`domain_issues`](@ref).) Terms on
+facets are not reported: a facet set drawn around the whole body acts on the part of it
+that bounds the domain.
+"""
+function verification_field_domains(problem::Problem)
+    messages = String[]
+    assumption = kinematic_assumption(problem)
+    for equation in problem.equations
+        name = equation_name(equation)
+        for (index, term) in enumerate(equation_terms(equation))
+            # Only volume terms written everywhere can reach cells off a domain.
+            if !(term isa Term) || !is_volume_term(term) || term_domain(term) !== nothing
+                continue
+            end
+
+            # The restricted fields that the term reads (undeclared fields are reported
+            # by rule 1 itself).
+            for field_symbol in term_fields(term, test_field(equation), assumption)
+                field = field_by_name(problem, field_symbol)
+                if field === nothing || field_domain(field) === nothing
+                    continue
+                end
+                domain = field_domain(field)
+                push!(
+                    messages,
+                    "equation $name, term $index reads field $field_symbol, which is " *
+                        "defined only on the cell set $domain, but the term is " *
+                        "integrated over every cell; please restrict it, for example " *
+                        "with on = :$domain",
+                )
             end
         end
     end
@@ -475,8 +523,10 @@ kinematic_hint(vertex::DeformationGradient, ::Velocity) =
     motion_issues(problem, assumption)
 
 XXXX Return a message if, under finite strains, the motion field of `problem` is
-undeclared or does not represent the displacement (``F = I + ∇_0 u``). Under small strains
-there is no motion to check.
+undeclared, does not represent the displacement (``F = I + ∇_0 u``), or is defined on part
+of the body alone. The motion defines the configurations, which must exist on every cell
+(a void is a hole in the mesh, not a set of cells without a displacement). Under small
+strains there is no motion to check.
 """
 motion_issues(::Problem, ::SmallStrain) = String[]
 
@@ -493,6 +543,17 @@ function motion_issues(problem::Problem, assumption::FiniteStrain)
             messages,
             "FiniteStrain motion field $motion must represent Displacement(), but " *
                 "represents $(field_value_quantity(field))",
+        )
+    end
+
+    # The motion must be defined on every cell, since it carries the configurations.
+    if field !== nothing && field_domain(field) !== nothing
+        push!(
+            messages,
+            "FiniteStrain motion field $motion is defined only on the cell set " *
+                "$(field_domain(field)), but the motion must be defined on every cell; " *
+                "please remove its on = :$(field_domain(field)) (a void is a hole in the " *
+                "mesh)",
         )
     end
     return messages
@@ -826,8 +887,8 @@ end
 XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it
 cannot act on; targets a trace that the weak form does not produce; pairs a quantity with a
 trace it is not conjugate to; cannot be imposed by the field's interpolation; selects
-components badly; has a value of the wrong shape; or depends on the solution in a way its
-category does not allow.
+components badly; has a value of the wrong shape; depends on the solution in a way its
+category does not allow; or, in strict mode, has a negative [`Robin`](@ref) coefficient.
 """
 function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryCondition)
     messages = String[]
@@ -894,6 +955,20 @@ function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryC
     # The value is written for the continuum quantity, so its components and shape are
     # checked against the field it was written on.
     append!(messages, verification_condition_value(bc, written, location))
+
+    # A positive Robin coefficient resists; a negative one pushes the trace away from its
+    # reference, which is almost never physical (a negative stiffness has its uses, so
+    # only strict mode reports it).
+    value = bc_value(bc)
+    if problem.strict_boundaries && value isa Robin && value.coefficient < 0.0
+        push!(
+            messages,
+            "value of $(condition_label(bc)) on field $(bc_field(bc)) $location has a " *
+                "negative Robin coefficient $(value.coefficient), which pushes the trace " *
+                "away from its reference; a positive coefficient resists " *
+                "(strict_boundaries = true)",
+        )
+    end
     return messages
 end
 
@@ -1469,15 +1544,17 @@ end
     explain(problem)
 
 XXXX Return a human-readable summary of `problem`: its kinematic assumption, its dimensional
-reduction, its fields (with the physical axes each vector field lies along), its equations,
-constitutive laws, whether it is linear, the time integrator of each field, the history kept
-from one step to the next, how each term is integrated, and, phase by phase, the status of
-every derived boundary trace and the discrete conditions (at points and along edges).
+reduction, its sign convention, its fields (with the physical axes each vector field lies
+along), its equations, constitutive laws, whether it is linear, the time integrator of each
+field, the history kept from one step to the next, how each term is integrated, and, phase
+by phase, the status of every derived boundary trace and the discrete conditions (at
+points and along edges).
 """
 function explain(problem::Problem)
     lines = String["Problem under $(kinematic_assumption(problem))"]
     reduction = dimensional_reduction(problem)
     push!(lines, "  reduction: $(reduction_label(reduction))")
+    push!(lines, "  sign convention: $(convention_label(sign_convention(problem)))")
 
     # Fields, with their interpolations and, for a vector field, the axes it lies along.
     push!(lines, "  fields:")

@@ -291,13 +291,48 @@ end
         @test Hamersley.term_dependencies(term, robin.kinematics) == [:T]
         @test Hamersley.is_affine(robin, 1) == Hamersley.is_affine(thermomechanics)
 
-        # q_n = h (T - T_∞) + q_0, entry by entry for vectors.
-        @test Hamersley.prescribed_value(convection.value, nothing, 0.0; trace=303.15) ≈
-            105.0
-        support = Robin(-2.0; reference=(0.0, 1.0))
+        # A positive coefficient resists. A normal flux leaves the body, so it loads
+        # q_n = h (T - T_∞) + q_0; a traction acts on the body, so it loads
+        # t = -k (u - u_∞), entry by entry for vectors.
+        @test Hamersley.robin_value(
+            convection.value,
+            ReferenceNormalFlux(),
+            nothing,
+            0.0,
+            303.15,
+        ) ≈ 105.0
+        support = Robin(2.0; reference=(0.0, 1.0))
         @test all(
-            Hamersley.prescribed_value(support, nothing, 0.0; trace=(1.0, 1.0)) .≈
+            Hamersley.robin_value(support, ReferenceTraction(), nothing, 0.0, (1.0, 1.0)) .≈
                 (-2.0, 0.0)
+        )
+        @test Hamersley.robin_slope(support, ReferenceTraction()) == -2.0
+        @test Hamersley.robin_slope(convection.value, ReferenceNormalFlux()) == 10.0
+
+        # The sign depends on the quantity, so a Robin value is never evaluated without it.
+        @test_throws ArgumentError Hamersley.prescribed_value(
+            support,
+            nothing,
+            0.0;
+            trace=(1.0, 1.0),
+        )
+
+        # A negative coefficient pushes the trace away from its reference. It has its uses,
+        # so only strict mode reports it.
+        heating = NaturalBC(
+            :T;
+            on=:outer,
+            quantity=ReferenceNormalFlux(),
+            value=Robin(-10.0; reference=293.15),
+        )
+        @test passed(verification(with_conditions(thermomechanics, (heating,))))
+        @test has_issue(
+            verification(with_conditions(thermomechanics, (heating,); strict=true)),
+            "negative Robin coefficient",
+        )
+        @test !has_issue(
+            verification(with_conditions(thermomechanics, (convection,); strict=true)),
+            "negative Robin coefficient",
         )
 
         # Being natural, it shares a face with neither another natural condition nor an

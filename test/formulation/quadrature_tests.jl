@@ -188,7 +188,7 @@ struct UnknownVertex <: Hamersley.AbstractVertex end
         @test Hamersley.automatic_degree(varying_load, elasticity, triangle) == 2
         support = Hamersley.condition_term(
             elasticity,
-            NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=Robin(-1.0)),
+            NaturalBC(:u; on=:right, quantity=ReferenceTraction(), value=Robin(1.0)),
         )
         @test Hamersley.automatic_degree(support, elasticity, triangle) == 2
 

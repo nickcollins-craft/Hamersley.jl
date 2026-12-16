@@ -2,10 +2,13 @@
 YYYY
 Subdomains and integration groups.
 
-A grid is split into subdomains, one per concrete cell type, because a Ferrite
-`SubDofHandler`, a set of cell values and a quadrature rule each belong to one reference
-shape (and one geometric interpolation). A mesh of triangles alone is one subdomain; a mesh
-mixing triangles and quadrilaterals is two.
+A grid is split into subdomains, one per pair of a concrete cell type and the set of fields
+present on the cells. A Ferrite `SubDofHandler`, a set of cell values and a quadrature rule
+each belong to one reference shape (and one geometric interpolation), and a sub-handler
+carries the same fields on every one of its cells. A mesh of triangles alone, with every
+field defined everywhere, is one subdomain; a mesh mixing triangles and quadrilaterals is
+two; and a pore pressure defined only on the cell set `porous` splits each of those again,
+into the cells that carry it and those that do not (see `Field`'s `on`).
 
 Within a subdomain, terms are grouped by how they are integrated: on cells or on facets,
 and with which rule. An integration group holds what does not change while assembling (the
@@ -19,16 +22,19 @@ reading the same state at the same points read one copy of it.
 
 
 """
-    Subdomain(cell_type, cells)
+    Subdomain(cell_type, fields, cells)
 
-XXXX The cells of a grid that share one concrete cell type.
+XXXX The cells of a grid that share one concrete cell type and carry the same fields.
 
 # Fields
 - `cell_type::DataType`: the Ferrite cell type (`Ferrite.Triangle`, say).
+- `fields::Vector{Symbol}`: the names of the fields defined on the cells, in the order in
+  which the problem declares them.
 - `cells::Vector{Int}`: the indices of the cells, in increasing order.
 """
 struct Subdomain
     cell_type::DataType
+    fields::Vector{Symbol}
     cells::Vector{Int}
 end
 
@@ -42,24 +48,40 @@ subdomain_shape(subdomain::Subdomain) = Ferrite.getrefshape(subdomain.cell_type)
 
 
 """
-    subdomains(grid)
+    subdomains(grid, problem)
 
-XXXX Return the subdomains of `grid`, one per concrete cell type, in the order in which the
-cell types first appear.
+XXXX Return the subdomains of `grid` for `problem`: one per pair of a concrete cell type
+and the set of fields of `problem` defined on the cells, in the order in which the pairs
+first appear. Every cell of a subdomain carries every field of the subdomain, and no
+other.
 """
-function subdomains(grid::Ferrite.AbstractGrid)
-    cell_types = DataType[]
+function subdomains(grid::Ferrite.AbstractGrid, problem::Problem)
+    # The cells of each restricted field's domain, looked up once (a field without `on`
+    # is defined on every cell, and needs no lookup).
+    domains = Dict(
+        field_name(field) => field_cells(grid, field) for
+        field in restricted_fields(problem)
+    )
+    present_on(name, cell) = !haskey(domains, name) || cell in domains[name]
+
+    # Each cell joins the subdomain of its type and its fields, which we key by both.
+    keys_in_order = Tuple{DataType,Vector{Symbol}}[]
     cells_of = Vector{Int}[]
     for (index, cell) in enumerate(Ferrite.getcells(grid))
-        position = findfirst(==(typeof(cell)), cell_types)
+        fields = Symbol[name for name in field_names(problem) if present_on(name, index)]
+        key = (typeof(cell), fields)
+        position = findfirst(==(key), keys_in_order)
         if position === nothing
-            push!(cell_types, typeof(cell))
+            push!(keys_in_order, key)
             push!(cells_of, [index])
         else
             push!(cells_of[position], index)
         end
     end
-    return [Subdomain(cell_type, cells) for (cell_type, cells) in zip(cell_types, cells_of)]
+    return [
+        Subdomain(cell_type, fields, cells) for
+        ((cell_type, fields), cells) in zip(keys_in_order, cells_of)
+    ]
 end
 
 
@@ -122,8 +144,9 @@ with the same Ferrite rule.
 - `on_facets::Bool`: whether the points lie on facets.
 - `order::Int`: the Ferrite order of the rule (see [`ferrite_quadrature_order`](@ref)).
 - `rule::R`: the `QuadratureRule` or `FacetQuadratureRule`.
-- `interpolations::I`: a named tuple of the interpolation of every field on the
-  subdomain.
+- `interpolations::I`: a named tuple of the interpolation of every field defined on the
+  subdomain (and of no other), which decides the fields the group's values, kernels and
+  scratch hold.
 - `geometric_interpolation::G`: the interpolation of the cells' geometry.
 - `hessians::Vector{Symbol}`: the fields whose second derivatives the group's terms need.
 - `terms::Vector{GroupTerm}`: the terms, with what each covers.
@@ -144,10 +167,10 @@ end
     integration_groups(problem, grid)
 
 XXXX Return the integration groups of `problem` on `grid`: for every subdomain, the
-terms (of
-every phase, including the boundary terms of natural conditions) grouped by whether they
-are integrated on cells or on facets and by their rule. A term restricted to a cell set or
-facet set covers only its part of each subdomain, and a subdomain it does not reach gives
+terms (of every phase, including the boundary terms of natural conditions) grouped by
+whether they are integrated on cells or on facets and by their rule. A term restricted to a
+cell set or facet set covers only its part of each subdomain, a term that reads a field
+the subdomain does not carry covers none of it, and a subdomain a term does not reach gives
 it no group.
 
 The groups hold the terms of every phase, each marked with the phases in which it is
@@ -159,16 +182,16 @@ function integration_groups(problem::Problem, grid::Ferrite.AbstractGrid)
     # The interpolations depend on the reduction, which must suit the grid.
     check_grid_dimension(grid, problem)
     groups = IntegrationGroup[]
-    for subdomain in subdomains(grid)
+    for subdomain in subdomains(grid, problem)
         shape = subdomain_shape(subdomain)
-        interpolations = field_interpolations(problem, shape)
+        interpolations = field_interpolations(problem, subdomain)
         geometry = Ferrite.geometric_interpolation(subdomain.cell_type)
 
         # Each term joins the group of its rule, if it covers any of the subdomain.
         keyed = Dict{Tuple{Bool,Int},Vector{GroupTerm}}()
         keys_in_order = Tuple{Bool,Int}[]
         for (label, field, term, phases) in tested_terms(problem)
-            member = group_term(label, field, term, phases, subdomain, grid)
+            member = group_term(problem, label, field, term, phases, subdomain, grid)
             if member === nothing
                 continue
             end
@@ -206,29 +229,38 @@ end
 
 
 """
-    field_interpolations(problem, shape)
+    field_interpolations(problem, subdomain)
 
-XXXX Return a named tuple of the interpolation of every field of `problem` on cells of
-reference shape `shape`, under the problem's dimensional reduction.
+XXXX Return a named tuple of the interpolation of every field of `problem` defined on
+`subdomain`, on cells of its reference shape, under the problem's dimensional reduction.
+The fields of `problem` that are not defined there are left out.
 """
-function field_interpolations(problem::Problem, shape::RefShape)
-    names = Tuple(field_names(problem))
+function field_interpolations(problem::Problem, subdomain::Subdomain)
+    names = Tuple(subdomain.fields)
+    shape = subdomain_shape(subdomain)
     reduction = dimensional_reduction(problem)
     interpolations = Tuple(
-        resolve_interpolation(field, shape, reduction) for field in problem.fields
+        resolve_interpolation(field_by_name(problem, name), shape, reduction) for
+        name in names
     )
     return NamedTuple{names}(interpolations)
 end
 
 
 """
-    group_term(label, test_field, term, phases, subdomain, grid)
+    group_term(problem, label, test_field, term, phases, subdomain, grid)
 
-XXXX Return the [`GroupTerm`](@ref) of `term`, active in `phases`, on `subdomain`, or
-`nothing`
-when the term covers none of it.
+XXXX Return the [`GroupTerm`](@ref) of `term` of `problem`, active in `phases`, on
+`subdomain`, or `nothing` when the term covers none of it.
+
+A term covers nothing on a subdomain that lacks one of the fields it reads (see
+[`term_fields`](@ref)). For a volume term the grid check has already made sure that
+this happens only off the term's cells. For a term on facets it is what makes a facet set
+drawn around the whole body act only on the facets that bound the domain of a field
+defined on part of it.
 """
 function group_term(
+    problem::Problem,
     label::String,
     test_field::Symbol,
     term::Term,
@@ -236,6 +268,12 @@ function group_term(
     subdomain::Subdomain,
     grid::Ferrite.AbstractGrid,
 )
+    # A term can only be integrated where every field it reads is defined.
+    assumption = kinematic_assumption(problem)
+    if !all(in(subdomain.fields), term_fields(term, test_field, assumption))
+        return nothing
+    end
+
     domain = term_domain(term)
     if is_volume_term(term)
         cells = if domain === nothing

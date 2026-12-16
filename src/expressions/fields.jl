@@ -69,9 +69,11 @@ interpolation_order(spec::FamilySpec) = spec.order
 # ---------------------------------------------------------------------------------------- #
 
 """
-    Field(name, shape, family, order; represents, element_local = false, axes = nothing)
+    Field(name, shape, family, order; represents, element_local = false, axes = nothing,
+          on = nothing)
 
-XXXX An unknown field of the problem.
+XXXX An unknown field of the problem, defined on every cell of the body or, with `on`, on
+the cells of one cell set alone.
 
 # Fields
 - `name::Symbol`: the symbol of the field (for example `:u` or `:T`).
@@ -91,6 +93,12 @@ XXXX An unknown field of the problem.
   Its value is lifted into three dimensions with zeros on the other axes. A field's
   components are numbered in this order wherever a boundary condition selects some of
   them.
+- `domain::Union{Symbol,Nothing}`: the cell set on which the field is defined (its
+  _domain_), given as `on`, or `nothing` for a field defined on every cell. A field is
+  continuous within its domain, so the nodes on the edge of the domain carry its degrees
+  of freedom. The motion of a finite-strain problem cannot be restricted, since the
+  configurations it defines must exist on every cell (the formulation verification reports
+  it).
 
 # Examples
 ```julia
@@ -101,6 +109,10 @@ T = Field(:T, ScalarField(), Lagrange, 1; represents = Temperature())
 # of a Cosserat continuum, which turns about the out-of-plane axis alone.
 u = Field(:u, VectorField(), Lagrange, 2; represents = Displacement(), axes = (1, 2, 3))
 ω = Field(:ω, VectorField(), Lagrange, 1; represents = MicroRotation(), axes = (3,))
+
+# The pore pressure of a porous body with impermeable inclusions, defined only on the
+# cells of the cell set `porous`.
+p = Field(:p, ScalarField(), Lagrange, 1; represents = Pressure(), on = :porous)
 ```
 """
 struct Field{
@@ -115,6 +127,7 @@ struct Field{
     represents::Q
     element_local::Bool
     axes::A
+    domain::Union{Symbol,Nothing}
 end
 
 
@@ -126,6 +139,7 @@ function Field(
     represents::Union{AbstractQuantity,Nothing}=nothing,
     element_local::Bool=false,
     axes::Union{Tuple,Nothing}=nothing,
+    on::Union{Symbol,Nothing}=nothing,
 )
     # Every field says what it represents, so that every binding of it to a law can be
     # checked. (The keyword defaults to `nothing` only so that we can say how to fix its
@@ -147,7 +161,7 @@ function Field(
         axes = Tuple(Int(axis) for axis in axes)
     end
     spec = FamilySpec(family, order)
-    field = Field(name, shape, spec, tag, element_local, axes)
+    field = Field(name, shape, spec, tag, element_local, axes, on)
     return field
 end
 
@@ -212,6 +226,15 @@ represents_examples(shape::AbstractFieldShape) =
 field_name(field::Field) = field.name
 field_shape(field::Field) = field.shape
 field_interpolation(field::Field) = field.interpolation
+
+
+"""
+    field_domain(field)
+
+XXXX Return the cell set on which `field` is defined (its domain), or `nothing` for a
+field defined on every cell.
+"""
+field_domain(field::Field) = field.domain
 
 
 """

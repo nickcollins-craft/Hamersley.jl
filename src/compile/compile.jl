@@ -34,17 +34,15 @@ struct CompiledProblem end
 """
     compile(problem, grid)
 
-XXXX Compile `problem` against `grid`.
+Compile the general formulation contained in `problem` over the discretisation contained in `grid`.
 
-We first verify the formulation of the problem (throwing on any issue) and check that the
-grid provides every
-set the problem names; both checks are implemented. Building the kernels is not yet.
+We first verify the formulation of the problem in its generality (i.e. does it make sense?), and raise an error if there are any issues, then check that the grid provides all of the sets required by the problem.
 """
 function compile(problem::Problem, grid::Ferrite.AbstractGrid)
-    # The formulation must be sound before anything is discretised.
+    # Check that the formulation makes sense and is consistent, outside of any particular discretisation. An error is thrown if there are any issues.
     verification(problem; throw_on_error=true)
 
-    # The grid must provide every set the problem names.
+    # Check that the grid is suitable for the requirements of the problem, and throw an error if not
     validate_grid(grid, problem)
 
     not_yet_implemented("compilation of a problem into element kernels")

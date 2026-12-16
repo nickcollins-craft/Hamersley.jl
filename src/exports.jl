@@ -16,9 +16,10 @@ export ReferenceConfiguration, CurrentConfiguration, IntermediateConfiguration
 export ReferenceVolume, CurrentVolume, ReferenceBoundary, CurrentBoundary
 export ReferenceInterface
 
-# Kinematic assumptions and dimensional reductions.
+# Kinematic assumptions, dimensional reductions and sign conventions.
 export SmallStrain, FiniteStrain
 export NoReduction, PlaneStrain, Axisymmetric, UniaxialStrain
+export TensionPositive, CompressionPositive
 
 # Field shapes.
 export ScalarField, VectorField, SymmetricTensorField, TensorField

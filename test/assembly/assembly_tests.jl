@@ -588,7 +588,7 @@ end
             :u;
             on=:top,
             quantity=ReferenceTraction(),
-            value=Robin(-4.0; reference=(0.1, 0.0)),
+            value=Robin(4.0; reference=(0.1, 0.0)),
         )
         schedule = Schedule(
             Phase(:pull; conditions=(pull,), until=AtTime(1.0)),
@@ -646,7 +646,7 @@ end
             :u;
             on=:top,
             quantity=ReferenceTraction(),
-            value=Robin(-4.0; reference=0.0),
+            value=Robin(4.0; reference=0.0),
             components=2,
         )
         narrowed_setup = KernelSetup(narrowed, grid)

@@ -127,20 +127,28 @@ end
 XXXX A value affine in the trace it works against: the quantity of a natural condition is
 
 ```math
-Q = h \\, (v - v_\\text{ref}) + Q_0,
+Q = σ_Q \\, h \\, (v - v_\\text{ref}) + Q_0,
 ```
 
-with ``v`` the trace, ``h`` the coefficient, ``v_\\text{ref}`` the reference value and
-``Q_0`` the offset. This is a Robin condition, as a *value* of a natural condition rather
-than a category of its own. The coefficient is a constant, since it multiplies the
-unknown and so enters the tangent; the reference and the offset are prescriptions of
-``(X, t)``, since they only enter the right-hand side.
+with ``v`` the trace, ``h`` the coefficient, ``v_\\text{ref}`` the reference value, ``Q_0``
+the offset, and ``σ_Q`` the [`residual_sign`](@ref) of the quantity loaded. This is a Robin
+condition, as a *value* of a natural condition rather than a category of its own. The
+coefficient is a constant, since it multiplies the unknown and so enters the tangent; the
+reference and the offset are prescriptions of ``(X, t)``, since they only enter the
+right-hand side.
 
-The sign follows the convention of the quantity. A normal flux leaves the body, so a
-convective face is `Robin(h; reference = T_∞)`, giving ``q_n = h (T - T_∞)``. A traction
-acts on the body, so an elastic support of stiffness ``k`` is
-`Robin(-k; reference = u_∞)`, giving ``t = -k (u - u_∞)``. An imposed flux on a convective
-face is the offset.
+The coefficient is physical: a positive coefficient resists a departure of the trace from
+its reference, whatever the quantity. The factor ``σ_Q`` makes the contribution of the
+value to the residual ``+h ∫ δv \\cdot (v - v_\\text{ref})`` for every quantity, so a
+positive coefficient always adds a positive term to the tangent, and the user never
+chooses its sign. A normal flux leaves the body (``σ_Q = +1``), so a convective face is
+`Robin(h; reference = T_∞)`, giving ``q_n = h (T - T_∞)``; a traction acts on the body
+(``σ_Q = -1``), so an elastic support of stiffness ``k`` is `Robin(k; reference = u_∞)`,
+giving ``t = -k (u - u_∞)``. An imposed flux on a convective face is the offset, which
+keeps the sign convention of its quantity.
+
+A Robin value is evaluated by [`robin_value`](@ref), which needs the quantity, rather than
+by [`prescribed_value`](@ref).
 
 # Fields
 - `coefficient::Float64`: the coefficient ``h``.
@@ -228,13 +236,70 @@ prescribed_value(constant::Constant, X, t; x=X, trace=nothing) = constant.value
 prescribed_value(varying::SpatiallyVarying, X, t; x=X, trace=nothing) = varying.f(X)
 
 function prescribed_value(robin::Robin, X, t; x=X, trace=nothing)
-    # Q = h (v - v_ref) + Q_0, componentwise for tuples and vectors.
+    # The sign of a Robin value depends on the quantity it loads, which a prescription does
+    # not know, so it is evaluated through `robin_value` instead.
+    throw(
+        ArgumentError(
+            "a Robin value is evaluated with the quantity it loads, through robin_value, " *
+                "since the sign that makes its coefficient resist depends on that quantity",
+        ),
+    )
+end
+
+
+"""
+    robin_value(robin, quantity, X, t, trace; offset_factor = 1)
+
+XXXX Evaluate the [`Robin`](@ref) value `robin` of a natural condition that prescribes the
+boundary quantity `quantity`, at the reference position `X` and the time `t`, for the value
+`trace` of the trace it works against:
+
+```math
+Q = σ_Q \\, h \\, (v - v_\\text{ref}) + f \\, Q_0,
+```
+
+entry by entry for tuples and vectors, with ``σ_Q`` the [`residual_sign`](@ref) of
+`quantity`, so that a positive coefficient ``h`` resists, and ``f`` the `offset_factor`
+that converts the offset from the user's sign convention into the internal one (see
+[`convention_factor`](@ref)). The coefficient is physical, so only the offset is converted.
+"""
+function robin_value(
+    robin::Robin,
+    quantity::AbstractBoundaryQuantity,
+    X,
+    t,
+    trace;
+    offset_factor::Integer=1,
+)
+    # The reference and the offset are prescriptions of (X, t) alone.
     reference = prescribed_value(robin.reference, X, t)
     offset = prescribed_value(robin.offset, X, t)
-    h = robin.coefficient
-    value = map_entries((v, v_ref, Q_0) -> h*(v - v_ref) + Q_0, trace, reference, offset)
+
+    # σ_Q h, the coefficient with the sign that makes a positive h resist.
+    σ_Q_h = robin_slope(robin, quantity)
+    f = offset_factor
+
+    # Q = σ_Q h (v - v_ref) + f Q_0, componentwise for tuples and vectors.
+    value = map_entries(
+        (v, v_ref, Q_0) -> σ_Q_h*(v - v_ref) + f*Q_0,
+        trace,
+        reference,
+        offset,
+    )
     return value
 end
+
+
+"""
+    robin_slope(robin, quantity)
+
+XXXX Return ``σ_Q \\, h``, the derivative of the [`Robin`](@ref) value `robin` with respect
+to the trace it works against, for a natural condition that prescribes `quantity`: the
+coefficient ``h`` with the [`residual_sign`](@ref) ``σ_Q`` of the quantity, which makes a
+positive coefficient resist.
+"""
+robin_slope(robin::Robin, quantity::AbstractBoundaryQuantity) =
+    residual_sign(quantity)*robin.coefficient
 
 
 """

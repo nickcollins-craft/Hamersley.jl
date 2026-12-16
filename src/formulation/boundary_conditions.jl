@@ -107,13 +107,19 @@ end
     NaturalBC(field; on, quantity, value, components = nothing,
               trace = conjugate_trace(quantity), quadrature = AutomaticQuadrature())
 
-Prescribe the boundary quantity `quantity` on the region `on`, doing work against a trace
-of `field`. The trace is inferred from the quantity (a traction works against the value, a
-double force against the normal derivative), and may be given explicitly only to document
-intent. The value is measured per unit of the quantity's configuration: a
+XXXX Prescribe the boundary quantity `quantity` on the region `on`, doing work against a
+trace of `field`. The trace is inferred from the quantity (a traction works against the
+value, a double force against the normal derivative), and may be given explicitly only to
+document intent. The value is measured per unit of the quantity's configuration: a
 `ReferenceTraction` per unit reference area, a `SpatialTraction` or `SpatialPressure` per
 unit current area (a follower load). A [`Robin`](@ref) value makes the quantity affine in
 the trace it works against (a convective face, an elastic support).
+
+Normal quantities follow the problem's sign convention (see
+[`AbstractSignConvention`](@ref)): a normal flux, and a traction on `components =
+Normal()` (a scalar along the reference normal), are positive outwards under
+`TensionPositive()` and inwards under `CompressionPositive()`. A traction on the axes means
+the same under both, and a pressure is compressive positive under both.
 
 # Fields
 - `field::Symbol`: the field whose test function the load does work against.

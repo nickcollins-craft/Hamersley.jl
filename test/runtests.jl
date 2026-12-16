@@ -55,12 +55,13 @@ include("shared/test_helpers.jl")
         include("time/integrator_tests.jl")
     end
 
-    # Discretisation on a grid: interpolations, nonlocal averages, integration groups, and
-    # the degrees of freedom and state of a step.
+    # Discretisation on a grid: interpolations, nonlocal averages, integration groups,
+    # fields defined on part of the body, and the degrees of freedom and state of a step.
     @testset "Discretisation" begin
         include("discretisation/interpolation_tests.jl")
         include("discretisation/nonlocal_tests.jl")
         include("discretisation/integration_group_tests.jl")
+        include("discretisation/restricted_field_tests.jl")
         include("discretisation/step_state_tests.jl")
     end
 

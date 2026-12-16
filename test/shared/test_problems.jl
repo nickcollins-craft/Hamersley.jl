@@ -10,7 +10,9 @@ integration group tests; and integral-type nonlocal plasticity, which averages i
 lagged state. It also holds `elastic_problem`, a single-field displacement problem built
 from a chosen flux and test quantity, for the kernel and global assembly tests. The
 displacement problems are written in plane strain, the reduction of the two-dimensional
-grids most tests use, unless they are given another.
+grids most tests use, unless they are given another. Last, `partly_porous_problem` couples
+a displacement defined everywhere to a pore pressure defined on the cell set `porous` of
+`porous_grid` alone, for the tests of fields defined on part of the body.
 =#
 
 
@@ -20,7 +22,11 @@ grids most tests use, unless they are given another.
 XXXX Small-strain linear elasticity, ``∫ σ : δε \\, \\mathrm{d}v_0``, clamped on `left` and
 loaded by a traction on `right`, on a plane mesh under `reduction`.
 """
-function small_strain_elasticity(; linear=nothing, reduction=PlaneStrain())
+function small_strain_elasticity(;
+    linear=nothing,
+    reduction=PlaneStrain(),
+    sign_convention=TensionPositive(),
+)
     u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
     elasticity = ConstitutiveClosure(
         IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
@@ -40,6 +46,7 @@ function small_strain_elasticity(; linear=nothing, reduction=PlaneStrain())
         ),
         kinematics=SmallStrain(),
         reduction=reduction,
+        sign_convention=sign_convention,
         linear=linear,
     )
     return problem
@@ -314,6 +321,7 @@ function elastic_problem(;
     schedule=nothing,
     kinematics=SmallStrain(),
     reduction=PlaneStrain(),
+    sign_convention=TensionPositive(),
     time_integration=(;),
     order=1,
 )
@@ -332,6 +340,72 @@ function elastic_problem(;
         schedule=schedule,
         kinematics=kinematics,
         reduction=reduction,
+        sign_convention=sign_convention,
         time_integration=time_integration,
+    )
+end
+
+
+"""
+    porous_grid(; cell = Ferrite.Quadrilateral)
+
+XXXX A grid of 4 × 2 cells of type `cell` over ``[-1, 1]^2``, with the cell set `porous`
+(the left half, ``X_1 ≤ 0``) and `inclusions` (the right half, ``X_1 ≥ 0``), alongside
+Ferrite's facet sets `left`, `right`, `bottom` and `top`. The nodes on ``X_1 = 0`` are
+shared by both halves.
+"""
+function porous_grid(; cell=Ferrite.Quadrilateral)
+    grid = Ferrite.generate_grid(cell, (4, 2))
+    Ferrite.addcellset!(grid, "porous", X -> X[1] ≤ 1e-12)
+    Ferrite.addcellset!(grid, "inclusions", X -> X[1] ≥ -1e-12)
+    return grid
+end
+
+
+"""
+    partly_porous_problem(; pressure_on = :porous, storage_on = :porous,
+                          coupling_on = :porous, kinematics = SmallStrain(),
+                          boundary_conditions = ())
+
+XXXX A Biot-type problem whose displacement `u` is defined everywhere and whose pore
+pressure `p` is defined only on the cell set `pressure_on` (or everywhere, for
+`nothing`). Momentum is linear elasticity everywhere plus the coupling
+``∫ p \\, ∇ \\cdot δu \\, \\mathrm{d}v_0`` on `coupling_on`; the pressure equation pairs a
+storage ``∫ p \\, δp \\, \\mathrm{d}v_0`` on `storage_on` with the coupling
+``∫ (∇ \\cdot u) \\, δp \\, \\mathrm{d}v_0`` on `coupling_on`. Each `*_on` may be `nothing`
+for a term written without `on`, so that the verification can be tested.
+"""
+function partly_porous_problem(;
+    pressure_on=:porous,
+    storage_on=:porous,
+    coupling_on=:porous,
+    kinematics=SmallStrain(),
+    boundary_conditions=(),
+)
+    u = Field(:u, VectorField(), Lagrange, 1; represents=Displacement())
+    p = Field(:p, ScalarField(), Lagrange, 1; represents=Pressure(), on=pressure_on)
+    elasticity = ConstitutiveClosure(
+        IsotropicLinearElasticity(bulk_modulus=1.0, shear_modulus=1.0),
+        (ε=InfinitesimalStrain(:u),),
+    )
+    ε = InfinitesimalStrain(:u)
+    momentum = Equation(
+        :momentum,
+        :u,
+        Term(Variation(ε), output(elasticity, :σ), ReferenceVolume()),
+        Term(Variation(Divergence(:u)), Value(:p), ReferenceVolume(); on=coupling_on),
+    )
+    pressure = Equation(
+        :pressure,
+        :p,
+        Term(Variation(Value(:p)), Value(:p), ReferenceVolume(); on=storage_on),
+        Term(Variation(Value(:p)), Divergence(:u), ReferenceVolume(); on=coupling_on),
+    )
+    return Problem(;
+        fields=(u, p),
+        equations=(momentum, pressure),
+        boundary_conditions=boundary_conditions,
+        kinematics=kinematics,
+        reduction=PlaneStrain(),
     )
 end

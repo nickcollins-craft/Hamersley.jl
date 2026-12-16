@@ -283,15 +283,18 @@ YYYY The field of the motion cannot be restricted. The deformation defines the
 configurations, which must exist on every cell, so the verification reports a `motion` field
 with `on`. (A void is a hole in the mesh, not a set of cells without a displacement.)
 
-YYYY **Discretisation.** A subdomain is currently the set of cells of one type. With
-restricted fields it becomes a set of cells of one type that carry the same fields, so
-`subdomains` partitions the grid by the pair (cell type, fields present), and
-`build_dofhandler` adds to each `SubDofHandler` only the fields of its own cells, which
-Ferrite supports directly. A field is continuous within its domain, so a node on the edge of
-the domain carries the field's degrees of freedom, taken from the cells of the domain.
-Little else changes: the history of each field is already held over its own degrees of
+YYYY **Discretisation.** A subdomain is the set of cells of one type that carry the same
+fields: `subdomains(grid, problem)` partitions the grid by the pair (cell type, fields
+present), and `build_dofhandler` adds to each `SubDofHandler` only the fields of its own
+cells, which Ferrite supports directly. A field is continuous within its domain, so a node
+on the edge of the domain carries the field's degrees of freedom, taken from the cells of
+the domain. Little else changes: the history of each field is held over its own degrees of
 freedom (`field_dofs` gathers them per sub-handler), the integration groups follow the
 subdomains, and the sparsity pattern only couples two fields on the cells that carry both.
+A group's interpolations, and so its values, kernels and scratch, hold only the fields of
+its subdomain, and a term covers nothing on a subdomain that lacks one of the fields it
+reads (`term_fields`: its test field, every field named beneath either side, and those of
+its measure).
 
 YYYY **The boundary of a field's domain.** Where a domain meets the rest of the body, the
 field has a boundary inside the mesh, and the traces that its operators leave (see Boundary
@@ -325,7 +328,9 @@ verification and some, where they need the cell sets themselves, by the grid che
 - YYYY A condition or boundary term on a field acts on the part of its region that bounds
   the field's domain, so that a facet set drawn around the whole specimen may be used for a
   field that covers only part of it. A region with no facet on the domain is reported by the
-  grid check.
+  grid check (`domain_issues`). For a boundary term this follows from the subdomains, since
+  its facets on cells that do not carry the field are left out of its groups; an essential
+  condition will do the same through the constraint handler, which is not yet built.
 - YYYY An integral nonlocal average of a quantity built from a restricted field averages
   over the field's domain only. `Renormalised()` renormalises over that domain, so a
   constant is still preserved next to an inclusion.
