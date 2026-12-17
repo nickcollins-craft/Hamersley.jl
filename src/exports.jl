@@ -42,8 +42,9 @@ export RateOf
 # Traces, regions and prescribed values.
 export ValueTrace, NormalGradientTrace, NormalComponentTrace, TangentialComponentTrace
 export EdgeValueTrace
-export FacetSet, EdgeSet, VertexSet, Normal, Tangential
-export Constant, Prescribed, SpatiallyVarying, Tabulated, Robin
+export FacetSet, EdgeSet, VertexSet, Normal, Tangential, FrameComponents
+export AutomaticFrame, ReferenceAxisFrame, CylindricalFrame, PrescribedFrame
+export Constant, Prescribed, SpatiallyVarying, Tabulated, Robin, NormalTangential
 
 # Constitutive laws.
 export PlaceholderConstitutiveLaw, IsotropicLinearElasticity, NeoHookean

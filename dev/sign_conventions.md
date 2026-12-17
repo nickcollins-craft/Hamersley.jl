@@ -23,9 +23,12 @@ YYYY These were agreed, and are what the phases below implement.
   under `CompressionPositive()`. So the normal traction ``N \cdot P N`` is positive in
   tension under the first and in compression under the second, and a normal flux is
   positive leaving the body under the first and entering it under the second.
-- YYYY **Only normal components flip.** Vectors given on the global axes (tractions,
-  displacements, edge forces, reactions on the axes) mean the same thing under both
-  conventions. Tangential components are never flipped by the convention.
+- YYYY **Directional quantities never flip; frames follow the right-hand rule about the
+  user's normal.** Vectors given on the global axes (tractions, displacements, edge forces,
+  reactions on the axes) and shears along a given direction mean the same thing under both
+  conventions. Components written in a frame, and the automatic in-plane tangent of a
+  two-dimensional mesh, are taken about the user's normal ``ν`` (``N`` or ``-N``), so the
+  frame the user writes in is right-handed under either convention.
 - YYYY **Quantities whose name fixes their sign never flip.** A pressure
   (`ReferencePressure`, `SpatialPressure`, `BoundaryPressure`, the `Pressure` field value,
   a mean effective stress) is compressive positive under both conventions. Under
@@ -49,9 +52,12 @@ YYYY These were agreed, and are what the phases below implement.
   shear output as a vector); (2) a shear load whose direction the user gives as a global
   vector, projected onto the face; (3) an explicit frame, only where the two tangential
   directions are treated differently.
-- YYYY **Frames are built from the outward normal and are right-handed**, ``(N, t_1, t_2)``
-  with ``t_2 = N \times t_1``. The convention flips the sign of the normal component only,
-  and never the tangents.
+- YYYY **Frames are built on the user's normal and are right-handed**, ``(ν, t_1, t_2)``
+  with ``ν = s N`` and ``t_2 = ν \times t_1``. Reversing ``ν`` reverses ``t_2``; ``t_1``
+  is kept, except on a two-dimensional mesh, where the in-plane tangent reverses with ``ν``
+  so that ``t_2`` stays the fixed direction off the plane. (This revises the first version
+  of the plan, under which the convention flipped the normal component only, which made
+  the user's frame left-handed under `CompressionPositive()`.)
 - YYYY **Defaults for a frame.** On a reduced mesh it is automatic. On a flat
   three-dimensional boundary set it is automatic (from the set's normal, by the cyclic rule
   below) and recorded where the user can see it. On a curved three-dimensional set there is
@@ -66,6 +72,8 @@ YYYY Every entry below is what a positive value means.
 | traction on the global axes | along the axis | along the axis |
 | normal traction (`components = Normal()`) | outwards (tensile) | inwards (compressive) |
 | shear traction (`Tangential(direction = d)`) | along projected ``d`` | the same |
+| shear traction (`Tangential()`, 2D mesh) | along ``N`` turned a quarter turn | along ``-N`` turned a quarter turn |
+| frame components (`FrameComponents`) | ``(N, t_1, N \times t_1)`` | ``(-N, t_1, -N \times t_1)`` (2D: ``t_1`` reversed too) |
 | pressure (any) | compressive | compressive |
 | normal flux | leaving the body | entering the body |
 | normal displacement (`Normal()`) | outwards | inwards |
@@ -126,60 +134,42 @@ finite strains is refused as a follower load, as before. `BoundaryPressure` is
 compressive positive under both conventions; its `residual_sign` still waits on the mixed
 volume term (`TODO.md` section 8). Essential `Normal()` values and outputs are Phase 6.
 
-## Phase 4: directed shear loads and the two-dimensional tangent
+## Phase 4: built
 
-YYYY Case (2) of the preference order, and the automatic tangent of reduced meshes.
+YYYY `Tangential(; direction = d)` carries an optional direction (three numbers on the
+global axes). A natural condition on it takes a scalar and claims every tangential
+component. The kernels lower the selection to a tangent rule (`lowered_selection`):
+`ShearDirection` (the normalised projection of ``d``, `projected_direction`),
+`InPlaneTangent` on a two-dimensional mesh without a direction (the user's normal ``ν``
+turned a quarter turn from the first mesh axis towards the second, `in_plane_tangent`, so
+that it reverses with the convention, as revised with Phase 7), or `NoTangent` on a
+three-dimensional mesh without a direction, where the verification admits only a value of
+zero (`tangential_issues`). The verification also reports a direction on an essential
+condition, any tangential selection under `UniaxialStrain()`, a direction off the plane of
+a two-dimensional mesh and a direction of zero length; `grid_issues` reports a direction
+whose projection onto some facet is shorter than `MINIMUM_SHEAR_PROJECTION` (``10^{-2}``),
+naming the facet (`shear_direction_issues`). The kernels refuse a pressure or a Robin value
+on tangential components, and the tangential part of a traction written on the axes (what
+remains when a later phase takes its normal component), which is not yet evaluated.
 
-- YYYY `src/core/regions.jl`: `Tangential(; direction = nothing)`. With a direction ``d``
-  (a tuple of three numbers on the global axes) a natural condition on `Tangential(...)`
-  prescribes the whole tangential traction: a scalar ``τ`` along the projection of ``d``,
+## Phase 5: built
 
-  ```math
-  s = τ \, \frac{(I - N \otimes N) \, d}{\lVert (I - N \otimes N) \, d \rVert} ,
-  ```
-
-  and zero across it. It claims every tangential component, so it overlaps `Tangential()`
-  and any other `Tangential(direction = ...)`, and never `Normal()`. Two shear loads in two
-  directions on one face are therefore one condition of a frame (Phase 7), not two.
-- YYYY Reduced meshes: on a mesh whose axes are ``(a, b)`` (``(1, 2)`` in plane strain,
-  ``(1, 3)`` axisymmetric) the in-plane tangent is ``N`` turned a quarter turn from axis
-  ``a`` towards axis ``b``, ``t_1 = -N_b \, e_a + N_a \, e_b``, which gives ``t_1 = e_2``
-  on a face with ``N = e_1`` in plane strain and ``t_1 = e_z`` on the outer face of an
-  axisymmetric body. On these meshes `Tangential()` without a direction takes a scalar
-  along ``t_1``. Under `UniaxialStrain()` there is no tangential component, and a
-  tangential selection is reported.
-- YYYY Three-dimensional meshes: `Tangential()` without a direction is accepted with a
-  value of zero (the homogeneous natural condition, which needs no frame) and otherwise
-  reported, asking for a direction or a frame.
-- YYYY `src/discretisation/grids.jl`: `grid_issues` checks every directed condition against
-  every facet of its set, and reports one whose ``\lVert (I - N \otimes N) \, \hat{d}
-  \rVert`` falls below a named tolerance anywhere, naming the set and the worst facet. This
-  turns ``d \parallel N`` into an input error rather than a silent division by zero.
-- YYYY `src/assembly/evaluation.jl`: `shaped_load` for `Tangential(direction = d)` and for
-  the two-dimensional tangent, from the lifted normal; `vertex_issue` admits both.
-- YYYY Tests: on a face inclined in the ``x``–``z`` plane, a shear with ``d = e_z`` loads
-  down the slope with magnitude ``τ``; ``d = N`` on a flat face is reported by
-  `grid_issues`; a `Normal()` load and a `Tangential(direction = d)` load on one face are
-  not in conflict, and two directed shears are; the two-dimensional tangent on each edge of
-  a square, in plane strain and axisymmetric; `Tangential()` with a non-zero value on a
-  three-dimensional face is reported.
-
-## Phase 5: normal and tangential Robin coefficients
-
-YYYY Case (1) of the preference order, already designed (`boundary_conditions.md`,
-*Coefficients*) and listed in `TODO.md` section 8, now with positive coefficients.
-
-- YYYY `src/core/prescriptions.jl`: `NormalTangential(c_n, c_t)`, standing for ``c_n \, N
-  \otimes N + c_t \, (I - N \otimes N)``, as a Robin coefficient on the value trace of a
-  vector field with a reference quantity. The coefficient of `Robin` widens from
-  `Float64` to a number or a `NormalTangential`; `SpatiallyVarying` coefficients come with
-  the same item of `TODO.md` and are not part of this plan.
-- YYYY Under the convention, a `NormalTangential` coefficient is unaffected: the normal
-  part pairs ``u \cdot N`` with a load along ``N``, and both flip together.
-- YYYY Tests: the tangent of a `NormalTangential` support is ``c_n`` along ``N`` and
-  ``c_t`` across it on an oblique face; it is the same under both conventions; it is
-  consistent. Once Robin values of rates exist (`TODO.md` section 8), the Lysmer–Kuhlemeyer
-  example of `boundary_conditions.md` is a test with `NormalTangential(ρ*c_p, ρ*c_s)`.
+YYYY `NormalTangential(c_n, c_t)` (`core/prescriptions.jl`) is a Robin coefficient; the
+coefficient of `Robin` is a `Float64` or a `NormalTangential`, a type parameter, so a
+kernel knows which it has. The kernels evaluate a split Robin load themselves, since it
+needs the lifted reference normal: ``σ_Q (c_n w_n + c_t (w - w_n)) + f Q_0`` with ``w = v -
+v_\text{ref}``, and its variation ``σ_Q (c_n δv_n + c_t (δv - δv_n))``
+(`normal_tangential_product`). The convention converts only the offset, a traction on the
+axes, which is never flipped, so the whole load is the same under both conventions. The
+verification refuses a split coefficient on anything but every component of the value of a
+vector field loaded by a `ReferenceTraction` (or a `SpatialTraction` under small strains),
+and strict mode reports a negative part; the kernels refuse the same, as a guard. The
+refusals of a Robin value on `Normal()` and on `Tangential(...)` point to it. Tests: on a
+face turned by 30°, the tangent of `NormalTangential(4, 1)` is ``4`` along the normal and
+``1`` across it, with no coupling; it and the load are the same under both conventions;
+equal parts are a plain Robin value; `NormalTangential(k, 0)` lets the face slide; the
+tangent is consistent. Coefficients that vary over the face, and the Lysmer–Kuhlemeyer
+example (which needs Robin values of rates), are left to `TODO.md` section 8.
 
 ## Phase 6: essential values, outputs and initial stresses
 
@@ -203,43 +193,46 @@ YYYY The rest of the convention, each piece built with the runtime item it belon
   preconsolidation pressure) are not converted: each is a magnitude whose sign the law
   defines, and its docstring says so.
 
-## Phase 7: frames
+## Phase 7: built
 
-YYYY Case (3) of the preference order. Deferred until a condition or law treats the two
-tangential directions differently (anisotropic shear stiffness, a joint with distinct
-strike and dip behaviour, directional friction later), but designed now so that Phases 3
-to 5 do not have to change when it arrives.
+YYYY `core/frames.jl` holds the frames (`AutomaticFrame`, `ReferenceAxisFrame`,
+`CylindricalFrame`, `PrescribedFrame`) and the tangent rules that evaluate them and shear
+directions (moved there from `evaluation.jl`, so that the grid check can use them):
+`CyclicTangent`, `CylindricalTangent` and `PrescribedTangent` join `ShearDirection`,
+`InPlaneTangent` and `NoTangent`. `FrameComponents(frame, components)` (`core/regions.jl`)
+selects frame components by index, with the overlaps and removals planned (what is left of
+a frame selection stays in the frame, as `AllComponentsExcept` where needed, since the
+number of components is not known there). A load lowers it to a `FrameRule{A,K,V}`, which
+knows the mesh axes (to lift the position), the frame components acted on and those the
+value is written for; the load is ``s c_1 N + c_2 t_1 + c_3 t_2``. The verification refuses
+frame components on an essential condition, on anything but the value of a vector field
+loaded by a traction, and beyond the field's components; the kernels refuse a Robin value
+on them. `grid_issues` runs `frame_set_issues`: a curved set (or one whose normals choose
+different dominant axes) under `AutomaticFrame()` on a three-dimensional mesh, an axis
+(nearly) parallel to a normal, a point on a cylinder's axis or a facet in a radial plane, a
+prescribed tangent that is not three numbers, of unit length and normal, and a tangent off
+the plane of a two-dimensional mesh.
 
-- YYYY `src/core/frames.jl` (new): `AbstractBoundaryFrame` and
+YYYY Frames are built on the user's normal ``ν = s N`` (`user_normal`), in the kernels and
+in the grid check: the load is ``c_1 ν + c_2 t_1 + c_3 (ν \times t_1)``, and a
+`PrescribedFrame` is called as ``f(X, ν)``. The automatic in-plane tangent is that of
+``ν``, for `Tangential()` as well as for `AutomaticFrame()`. A shear direction, the cyclic
+rule and the circumferential direction project the same way onto ``ν`` and ``N``, so they
+do not change with the convention.
 
-  - YYYY `AutomaticFrame()`: on a reduced mesh, ``(N, t_1, N \times t_1)`` with ``t_1``
-    as in Phase 4; on a flat three-dimensional set, the cyclic rule applied once to the
-    set's normal: with ``k`` the axis of the largest ``\lvert N_k \rvert`` (the lowest
-    index breaking ties), ``t_1`` is the normalised projection of ``e_{k+1}``
-    (cyclically), so ``e_1 \to (e_2, e_3)``, ``e_2 \to (e_3, e_1)``, ``e_3 \to (e_1,
-    e_2)``. The projection never has a length below ``1/\sqrt{2}``. A curved set (normals
-    that differ by more than a tolerance) is reported, asking for a frame.
-  - YYYY `ReferenceAxisFrame(a)`: ``t_1`` the normalised projection of ``a``, checked like a
-    shear direction (Phase 4).
-  - YYYY `CylindricalFrame(axis, origin)`: axial and circumferential tangents, for tunnels
-    and boreholes; a facet whose normal is parallel to the axis (an end face) is reported.
-  - YYYY `PrescribedFrame(f)`: ``t_1 = f(X, N)``, checked at every point of its set to be
-    of unit length and normal to ``N``.
-
-- YYYY A selection `FrameComponents(frame, components)`, with component 1 the normal and
-  components 2 and 3 the tangents. Its normal component overlaps `Normal()`, and its
-  tangential components overlap `Tangential(...)` and the tangential components of any
-  other frame (overlap between two frames cannot be decided without the mesh, so it is
-  assumed). The convention flips component 1 only.
-- YYYY Uses: natural loads with per-component values; a Robin coefficient diagonal in the
-  frame, generalising `NormalTangential`; later, essential conditions imposed by affine
-  constraints. The frame chosen for each set is listed in the compile report.
-- YYYY Documentation: a worked example of simple shear of a box, showing that in any
-  right-handed frame one tangential component of a uniform stress state has the same sign
-  on opposite faces and the other the opposite sign.
-- YYYY Tests: each frame on a box, a cylinder and an inclined plane; the reports for a
-  curved set under `AutomaticFrame()`, an end face under `CylindricalFrame`, and a
-  `ReferenceAxisFrame` parallel to a face normal.
+YYYY Departures from the plan. `CylindricalFrame` is ``(ν, θ̂, ν \times θ̂)``, with the
+circumferential direction ``θ̂`` (projected onto the face) as ``t_1``, rather than ``t_1``
+axial. The origin then matters, the circumferential direction is kept on every face, and
+end faces work, so the check reports points on the axis and radial planes instead of end
+faces. Wherever ``ν = e_r`` the frame is the cylindrical basis ``(e_r, e_θ, e_z)``: on a
+tunnel or borehole wall under `CompressionPositive()`, and on the outer surface of a
+cylinder under `TensionPositive()`; where ``ν = -e_r`` it is ``(-e_r, e_θ, -e_z)``. No
+right-handed frame keeps both tangents on faces whose normals are opposite, and the
+circumferential direction is the one with a direction everywhere but on the axis (on a
+closed surface every tangent field vanishes somewhere). The frame chosen for each set is
+not listed in a compile report, which does not yet exist; the label of a frame selection
+names its frame in every message. Robin coefficients diagonal in a frame, and essential
+conditions in a frame (affine constraints), are not built.
 
 ## Phase 8: the volume term of scalar diffusion
 

@@ -41,6 +41,7 @@ include("core/sign_conventions.jl")
 include("core/field_shapes.jl")
 include("core/quantities.jl")
 include("core/traces.jl")
+include("core/frames.jl")
 include("core/regions.jl")
 include("core/prescriptions.jl")
 

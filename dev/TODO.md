@@ -170,9 +170,12 @@ kernels do not yet integrate.
       `Robin((0 => k, 1 => c); …)`, compiled to boundary terms that read rates of the trace,
       with the check that the field's integrator defines every order
       (`boundary_conditions.md`, Robin values of rates).
-- [ ] YYYY Robin coefficients that vary over the face (`SpatiallyVarying`), and
-      `NormalTangential` coefficients on the value trace of a vector field. The coefficient
-      is a `Float64` (`core/prescriptions.jl`) until then.
+- [x] YYYY `NormalTangential` coefficients on the value trace of a vector field, with
+      numbers for both coefficients (`sign_conventions.md`, Phase 5).
+- [ ] YYYY Robin coefficients that vary over the face (`SpatiallyVarying`), both for a
+      number and for either part of a `NormalTangential` coefficient. The coefficient is a
+      `Float64` or a `NormalTangential` of two `Float64` (`core/prescriptions.jl`) until
+      then.
 - [ ] YYYY `NormalTangential` with a follower quantity, whose current normal depends on the
       motion and would add to the load stiffness. Not yet designed.
 - [ ] YYYY The sign of `BoundaryPressure` in the residual, which depends on how the mixed
@@ -244,9 +247,11 @@ density from which `inertia` builds the inertial force (`architecture.md`, Inert
       displacement at ``t_n`` plus the increment the integrator gives), which the kinematic
       graph cannot yet express.
 - [ ] YYYY The rest of the sign convention (`boundary_conditions.md`, Sign conventions):
-      normal quantities, directed shear loads, normal and tangential Robin
-      coefficients, outputs and initial stresses, and frames, in the phases of
-      `sign_conventions.md`.
+      outputs, essential values and initial stresses (Phase 6 of `sign_conventions.md`,
+      which waits on the runtime) and the volume term of scalar diffusion (Phase 8).
+- [ ] YYYY In a frame (`FrameComponents`): Robin coefficients diagonal in the frame,
+      generalising `NormalTangential`, and essential conditions imposed by affine
+      constraints; a report of the frame chosen for each set once a compile report exists.
 - [ ] YYYY A product vertex of a scalar and a vector, with its variation by the product
       rule, on which `InertialForce` could be rebuilt (it is the only product the graph
       has).

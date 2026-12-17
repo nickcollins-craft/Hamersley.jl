@@ -699,7 +699,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         # The kernels refuse what a normal load cannot yet be: a pressure on the normal
         # component (a pressure already lies along the normal, on every component), a
         # load on components of the normal contraction, and a Robin value (a normal
-        # spring will be a NormalTangential coefficient).
+        # spring is a NormalTangential coefficient on every component).
         refusal(condition) =
             try
                 KernelSetup(loaded(condition, TensionPositive()), grid)
@@ -731,6 +731,632 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         @test occursin("a pressure on some components", refusal(normal_pressure))
         @test occursin("components of the normal contraction", refusal(normal_part))
         @test occursin("a Robin value on the normal component", refusal(normal_spring))
+    end
+
+    @testset "Shear loads" begin
+        stiffness = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        sheared(condition; reduction=PlaneStrain(), convention=TensionPositive()) =
+            elastic_problem(;
+                test=ε,
+                flux=stiffness,
+                boundary_conditions=(condition,),
+                reduction=reduction,
+                sign_convention=convention,
+            )
+        residual_of(problem, mesh) =
+            first(assemble_dense(KernelSetup(problem, mesh), Hamersley.ResidualOnly()))
+        totals(residual, count) = ntuple(k -> sum(residual[k:count:end]), count)
+        shear(on, value; direction=nothing) = NaturalBC(
+            :u;
+            on=on,
+            quantity=ReferenceTraction(),
+            components=Tangential(; direction=direction),
+            value=value,
+        )
+
+        # On a face inclined in the x-z plane (the right face of a cube of side 2, turned
+        # by 30° about y, so that its normal is (cos 30°, 0, -sin 30°)), a shear along
+        # d = e_z loads along its projection onto the face, (sin 30°, 0, cos 30°), with
+        # the magnitude it was given, over an area of 4. Loads enter with a minus sign,
+        # and a shear is the same under both conventions.
+        θ = π/6
+        cube = Ferrite.generate_grid(Ferrite.Hexahedron, (1, 1, 1))
+        Ferrite.transform_coordinates!(
+            cube,
+            X -> Ferrite.Vec{3}((
+                cos(θ)*X[1] + sin(θ)*X[3],
+                X[2],
+                -sin(θ)*X[1] + cos(θ)*X[3],
+            )),
+        )
+        upwards = shear(:right, 2.0; direction=(0.0, 0.0, 1.0))
+        up_slope = (-8.0*sin(θ), 0.0, -8.0*cos(θ))
+        for convention in (TensionPositive(), CompressionPositive())
+            problem = sheared(upwards; reduction=NoReduction(), convention=convention)
+            @test all(totals(residual_of(problem, cube), 3) .≈ up_slope)
+        end
+        cube_problem = sheared(upwards; reduction=NoReduction())
+        @test kernels_are_typed(KernelSetup(cube_problem, cube))
+        @test isempty(Hamersley.grid_issues(cube, cube_problem))
+
+        # On a two-dimensional mesh a shear without a direction lies along the in-plane
+        # tangent, the normal turned a quarter turn from the first mesh axis towards the
+        # second: e_2 on the right edge, -e_1 on the top, -e_2 on the left and e_1 on the
+        # bottom of a square of side 2.
+        in_plane = Dict(
+            :right => (0.0, -2.0),
+            :top => (2.0, 0.0),
+            :left => (0.0, 2.0),
+            :bottom => (-2.0, 0.0),
+        )
+        for (edge, expected) in in_plane
+            @test all(totals(residual_of(sheared(shear(edge, 1.0)), grid), 2) .≈ expected)
+        end
+
+        # The in-plane tangent is that of the user's normal, so under compression positive
+        # (ν = -e_1 on the right edge) it is -e_2, right-handed about e_3; a shear with a
+        # direction is the same under both conventions.
+        reversed = sheared(shear(:right, 1.0); convention=CompressionPositive())
+        @test all(totals(residual_of(reversed, grid), 2) .≈ (0.0, 2.0))
+        directed(convention) = sheared(
+            shear(:right, 1.0; direction=(0.0, 1.0, 0.0));
+            convention=convention,
+        )
+        @test residual_of(directed(CompressionPositive()), grid) ≈
+            residual_of(directed(TensionPositive()), grid)
+        @test kernels_are_typed(KernelSetup(sheared(shear(:right, 1.0)), grid))
+
+        # A direction in the plane gives the same shear, whatever its normal part.
+        @test residual_of(sheared(shear(:right, 1.0; direction=(1.0, 1.0, 0.0))), grid) ≈
+            residual_of(sheared(shear(:right, 1.0)), grid)
+
+        # In axisymmetry the mesh axes are (r, z), so the tangent of the outer face is e_z
+        # and that of the top face -e_r. On the annulus 1 ≤ r ≤ 3, -1 ≤ z ≤ 1, a unit
+        # shear over the outer face (r = 3, height 2) totals 2π 3 2 = 12π along z, and
+        # over the top face ∫ 2π r dr = 8π along -r; components are laid out as (r, z).
+        annulus = Ferrite.generate_grid(
+            Ferrite.Triangle,
+            (2, 2),
+            Ferrite.Vec{2}((1.0, -1.0)),
+            Ferrite.Vec{2}((3.0, 1.0)),
+        )
+        axisymmetric(edge) = sheared(shear(edge, 1.0); reduction=Axisymmetric())
+        @test all(totals(residual_of(axisymmetric(:right), annulus), 2) .≈ (0.0, -12.0π))
+        @test all(totals(residual_of(axisymmetric(:top), annulus), 2) .≈ (8.0π, 0.0))
+
+        # The grid check reports a direction parallel to the normal of a facet it loads,
+        # since its projection onto the face has no direction.
+        along_normal = sheared(shear(:right, 1.0; direction=(1.0, 0.0, 0.0)))
+        @test any(contains("(nearly) parallel"), Hamersley.grid_issues(grid, along_normal))
+
+        # A normal load and a shear on one face claim different components, but two
+        # shears on one face claim the same ones, whatever their directions.
+        normal_pull = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(),
+            value=1.0,
+        )
+        verified(conditions...; reduction=PlaneStrain()) = verification(
+            elastic_problem(;
+                test=ε,
+                flux=stiffness,
+                boundary_conditions=conditions,
+                reduction=reduction,
+            ),
+        )
+        @test passed(verified(normal_pull, shear(:right, 1.0)))
+        @test has_issue(
+            verified(
+                shear(:right, 1.0; direction=(0.0, 1.0, 0.0)),
+                shear(:right, 1.0; direction=(1.0, 1.0, 0.0)),
+            ),
+            "claimed by both",
+        )
+
+        # The verification refuses what a tangential selection cannot be: a load without
+        # a direction on a three-dimensional face (unless it is zero), a direction off the
+        # plane of a two-dimensional mesh, any tangential load where facets have no
+        # tangent, a direction on an essential condition, a direction of zero length, and
+        # a value that is not a scalar.
+        @test has_issue(
+            verified(shear(:right, 1.0); reduction=NoReduction()),
+            "without a direction",
+        )
+        @test passed(verified(shear(:right, 0.0); reduction=NoReduction()))
+        @test has_issue(
+            verified(shear(:right, 1.0; direction=(0.0, 1.0, 1.0))),
+            "off the plane",
+        )
+        @test has_issue(
+            verified(shear(:right, 1.0); reduction=UniaxialStrain()),
+            "has none of",
+        )
+        @test has_issue(
+            verified(
+                EssentialBC(
+                    :u;
+                    on=:right,
+                    components=Tangential(; direction=(0.0, 1.0, 0.0)),
+                    value=0.0,
+                ),
+            ),
+            "only a natural condition may have",
+        )
+        @test has_issue(
+            verified(shear(:right, 1.0; direction=(0.0, 0.0, 0.0))),
+            "zero length",
+        )
+        @test has_issue(verified(shear(:right, (1.0, 0.0))), "but needs")
+        @test_throws ArgumentError Tangential(; direction=(0.0, 1.0))
+
+        # The kernels refuse what a shear load cannot yet be: a pressure on tangential
+        # components, and a Robin value (an isotropic shear spring is a
+        # NormalTangential coefficient on every component).
+        refusal(condition) =
+            try
+                KernelSetup(sheared(condition), grid)
+                nothing
+            catch caught
+                sprint(showerror, caught)
+            end
+        tangential_pressure = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferencePressure(),
+            components=Tangential(),
+            value=1.0,
+        )
+        @test occursin("a pressure on some components", refusal(tangential_pressure))
+        @test occursin(
+            "a Robin value on the tangential components",
+            refusal(shear(:right, Robin(4.0))),
+        )
+    end
+
+    @testset "Normal and tangential supports" begin
+        stiffness = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        mode = Hamersley.ResidualAndTangent()
+
+        # A Robin value on a vector field has a reference and an offset on its components,
+        # which default to zero here.
+        support(c_n, c_t; reference=(0.0, 0.0), offset=(0.0, 0.0)) =
+            Robin(NormalTangential(c_n, c_t); reference=reference, offset=offset)
+        supported(value; convention=TensionPositive(), components=nothing) =
+            elastic_problem(;
+                test=ε,
+                flux=stiffness,
+                boundary_conditions=(
+                    NaturalBC(
+                        :u;
+                        on=:right,
+                        quantity=ReferenceTraction(),
+                        components=components,
+                        value=value,
+                    ),
+                ),
+                sign_convention=convention,
+            )
+        moved(setup) = begin
+            n = length(setup.state.iterate.solution)
+            setup.state.iterate.solution .= [0.02 * sin(1.3j) for j in 1:n]
+            setup
+        end
+
+        # On an oblique face (the right edge of the square turned by 30°, with normal
+        # n = (cos 30°, sin 30°) and tangent t = (-sin 30°, cos 30°)), a support of
+        # NormalTangential(4, 1) adds c_n = 4 along the normal and c_t = 1 across it to the
+        # tangent, times the boundary mass, with no coupling between the two: a uniform
+        # unit displacement along n sees 4 times the length of 2, and one along t sees 2.
+        θ = π/6
+        turned = Ferrite.generate_grid(Ferrite.Triangle, (2, 2))
+        Ferrite.transform_coordinates!(
+            turned,
+            X -> Ferrite.Vec{2}((cos(θ)*X[1] - sin(θ)*X[2], sin(θ)*X[1] + cos(θ)*X[2])),
+        )
+        split = support(4.0, 1.0; reference=(0.1, 0.0))
+        bare = elastic_problem(; test=ε, flux=stiffness)
+        _, bare_tangent = assemble_dense(KernelSetup(bare, turned), mode)
+        slopes = map((TensionPositive(), CompressionPositive())) do convention
+            setup = KernelSetup(supported(split; convention=convention), turned)
+            _, tangent = assemble_dense(setup, mode)
+            tangent - bare_tangent
+        end
+        dof_count = Ferrite.ndofs(KernelSetup(bare, turned).dofhandler)
+        uniform(a) = [isodd(j) ? a[1] : a[2] for j in 1:dof_count]
+        along_n = uniform((cos(θ), sin(θ)))
+        along_t = uniform((-sin(θ), cos(θ)))
+        slope = first(slopes)
+        @test slope ≈ transpose(slope)
+        @test transpose(along_n) * slope * along_n ≈ 8.0
+        @test transpose(along_t) * slope * along_t ≈ 2.0
+        @test abs(transpose(along_n) * slope * along_t) < 1e-10
+
+        # The split is not changed by the convention: its normal part pairs u · n with a
+        # load along n, and its offset is a traction on the axes.
+        @test slopes[1] ≈ slopes[2]
+        with_offset = support(4.0, 1.0; offset=(0.5, -0.2))
+        @test first(assemble_dense(KernelSetup(supported(with_offset), turned), mode)) ≈
+            first(
+                assemble_dense(
+                    KernelSetup(
+                        supported(with_offset; convention=CompressionPositive()),
+                        turned,
+                    ),
+                    mode,
+                ),
+            )
+
+        # Equal coefficients are a plain Robin value, at any iterate, and the tangent of a
+        # split support is that of its residual.
+        same = moved(KernelSetup(supported(support(3.0, 3.0)), turned))
+        isotropic = Robin(3.0; reference=(0.0, 0.0), offset=(0.0, 0.0))
+        plain = moved(KernelSetup(supported(isotropic), turned))
+        same_residual, same_tangent = assemble_dense(same, mode)
+        plain_residual, plain_tangent = assemble_dense(plain, mode)
+        @test same_residual ≈ plain_residual
+        @test same_tangent ≈ plain_tangent
+        split_setup = moved(KernelSetup(supported(split), turned))
+        @test tangent_is_consistent(split_setup)
+        @test kernels_are_typed(split_setup)
+
+        # A support that resists penetration only, NormalTangential(k, 0), lets the face
+        # slide: it adds nothing across the normal.
+        sliding = KernelSetup(supported(support(4.0, 0.0)), turned)
+        _, sliding_tangent = assemble_dense(sliding, mode)
+        @test abs(transpose(along_t) * (sliding_tangent - bare_tangent) * along_t) < 1e-10
+
+        # The verification refuses a split coefficient where it cannot hold: on a scalar
+        # trace, or on some components only. Strict mode reports a negative part.
+        T = Field(:T, ScalarField(), Lagrange, 1; represents=Temperature())
+        split_flux = Problem(;
+            fields=(T,),
+            equations=(
+                Equation(
+                    :heat,
+                    :T,
+                    Term(Variation(Value(:T)), Value(:T), ReferenceVolume()),
+                ),
+            ),
+            boundary_conditions=(
+                NaturalBC(
+                    :T;
+                    on=:right,
+                    quantity=ReferenceNormalFlux(),
+                    value=Robin(NormalTangential(1.0, 1.0)),
+                ),
+            ),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+        )
+        @test has_issue(verification(split_flux), "has a NormalTangential coefficient")
+        @test has_issue(
+            verification(supported(Robin(NormalTangential(1.0, 1.0)); components=1)),
+            "has a NormalTangential coefficient",
+        )
+        @test passed(verification(supported(split)))
+        negative = elastic_problem(;
+            test=ε,
+            flux=stiffness,
+            boundary_conditions=(
+                NaturalBC(
+                    :u;
+                    on=:right,
+                    quantity=ReferenceTraction(),
+                    value=support(1.0, -1.0),
+                ),
+            ),
+        )
+        strict_negative = Problem(;
+            fields=negative.fields,
+            equations=negative.equations,
+            boundary_conditions=Tuple(Hamersley.phase_conditions(negative, 1)),
+            kinematics=SmallStrain(),
+            reduction=PlaneStrain(),
+            strict_boundaries=true,
+        )
+        @test passed(verification(negative))
+        @test has_issue(verification(strict_negative), "negative Robin coefficient")
+    end
+
+    @testset "Frames" begin
+        stiffness = output(ConstitutiveClosure(elastic, (ε=ε,)), :σ)
+        framed_problem(
+            conditions...;
+            reduction=PlaneStrain(),
+            convention=TensionPositive(),
+        ) = elastic_problem(;
+                test=ε,
+                flux=stiffness,
+                boundary_conditions=conditions,
+                reduction=reduction,
+                sign_convention=convention,
+            )
+        residual_of(problem, mesh) =
+            first(assemble_dense(KernelSetup(problem, mesh), Hamersley.ResidualOnly()))
+        totals(residual, count) = ntuple(k -> sum(residual[k:count:end]), count)
+        in_frame(on, frame, components, value) = NaturalBC(
+            :u;
+            on=on,
+            quantity=ReferenceTraction(),
+            components=FrameComponents(frame, components),
+            value=value,
+        )
+        issues_of(problem, mesh) = Hamersley.grid_issues(mesh, problem)
+        cube = Ferrite.generate_grid(Ferrite.Hexahedron, (1, 1, 1))
+
+        # On the right face of the cube [-1, 1]^3 (N = e_1) the automatic frame is (e_1,
+        # e_2, e_3), and on the top face (N = e_3) it is (e_3, e_1, e_2). Loads enter with
+        # a minus sign over an area of 4. Under compression positive the frame is built on
+        # the user's normal ν = -e_1, which keeps t_1 = e_2 and reverses t_2 = ν × t_1, so
+        # that it is right-handed about ν: the first and third components flip.
+        box(convention) = framed_problem(
+            in_frame(:right, AutomaticFrame(), nothing, (1.0, 2.0, 3.0));
+            reduction=NoReduction(),
+            convention=convention,
+        )
+        pulled = totals(residual_of(box(TensionPositive()), cube), 3)
+        pushed = totals(residual_of(box(CompressionPositive()), cube), 3)
+        @test all(pulled .≈ (-4.0, -8.0, -12.0))
+        @test all(pushed .≈ (4.0, -8.0, 12.0))
+        on_top = framed_problem(
+            in_frame(:top, AutomaticFrame(), 3, 1.0);
+            reduction=NoReduction(),
+        )
+        @test all(totals(residual_of(on_top, cube), 3) .≈ (0.0, -4.0, 0.0))
+        @test isempty(issues_of(box(TensionPositive()), cube))
+        @test kernels_are_typed(KernelSetup(box(TensionPositive()), cube))
+
+        # On the inclined face of the cube turned by 30° about y (N = (cos 30°, 0, -sin
+        # 30°)), the automatic frame has t_1 = e_2 and t_2 = (sin 30°, 0, cos 30°), the
+        # direction up the slope; a reference axis e_3 gives t_1 up the slope, and so does
+        # a prescribed tangent of (sin 30°, 0, cos 30°).
+        θ = π/6
+        turned = Ferrite.generate_grid(Ferrite.Hexahedron, (1, 1, 1))
+        Ferrite.transform_coordinates!(
+            turned,
+            X -> Ferrite.Vec{3}((
+                cos(θ)*X[1] + sin(θ)*X[3],
+                X[2],
+                -sin(θ)*X[1] + cos(θ)*X[3],
+            )),
+        )
+        up_slope = (-8.0*sin(θ), 0.0, -8.0*cos(θ))
+        slope = (sin(θ), 0.0, cos(θ))
+        sloped = (
+            in_frame(:right, AutomaticFrame(), 3, 2.0),
+            in_frame(:right, ReferenceAxisFrame((0.0, 0.0, 1.0)), 2, 2.0),
+            in_frame(:right, PrescribedFrame((X, n) -> slope), 2, 2.0),
+        )
+        for condition in sloped
+            problem = framed_problem(condition; reduction=NoReduction())
+            @test all(totals(residual_of(problem, turned), 3) .≈ up_slope)
+            @test isempty(issues_of(problem, turned))
+        end
+        prescribed = framed_problem(sloped[3]; reduction=NoReduction())
+        @test kernels_are_typed(KernelSetup(prescribed, turned))
+
+        # A cylindrical shell, 1.5 ≤ r ≤ 2.5 over a quarter turn, -1 ≤ z ≤ 1, whose inner
+        # wall (the left face) faces the axis e_z like the wall of a tunnel. The
+        # cylindrical frame has t_1 the circumferential direction under either convention
+        # and t_2 = ν × t_1: under compression positive ν = e_r points into the ground and
+        # the frame is (e_r, e_θ, e_z); under tension positive it is (-e_r, e_θ, -e_z).
+        # Each of the four flat facets of the wall has an area of 2 × 3 sin(π/16).
+        shell = Ferrite.generate_grid(Ferrite.Hexahedron, (1, 4, 1))
+        Ferrite.transform_coordinates!(
+            shell,
+            X -> begin
+                r = 2.0 + 0.5*X[1]
+                φ = X[2]*π/4
+                Ferrite.Vec{3}((r*cos(φ), r*sin(φ), X[3]))
+            end,
+        )
+        tunnel = CylindricalFrame((0.0, 0.0, 1.0), (0.0, 0.0, 0.0))
+        facet_area = 6.0*sin(π/16)
+        axial(convention) = framed_problem(
+            in_frame(:left, tunnel, 3, 1.0);
+            reduction=NoReduction(),
+            convention=convention,
+        )
+        downwards = (0.0, 0.0, 4.0*facet_area)
+        upwards = (0.0, 0.0, -4.0*facet_area)
+        @test all(totals(residual_of(axial(TensionPositive()), shell), 3) .≈ downwards)
+        @test all(totals(residual_of(axial(CompressionPositive()), shell), 3) .≈ upwards)
+        hoop = framed_problem(in_frame(:left, tunnel, 2, 1.0); reduction=NoReduction())
+        around = -2.0*facet_area*(cos(π/16) + cos(3π/16))
+        hoop_totals = totals(residual_of(hoop, shell), 3)
+        @test abs(hoop_totals[1]) < 1e-10 && abs(hoop_totals[3]) < 1e-10
+        @test hoop_totals[2] ≈ around
+        @test isempty(issues_of(axial(CompressionPositive()), shell))
+        @test kernels_are_typed(KernelSetup(axial(CompressionPositive()), shell))
+
+        # The grid check reports a frame that gives no reliable tangent: an automatic frame
+        # on a curved set, a cylindrical frame on a radial plane (the front face of the
+        # shell), a reference axis parallel to a normal, a prescribed tangent that is not
+        # three numbers, of unit length and normal to the facet, and, on a
+        # two-dimensional mesh, a tangent off the plane. A condition on the normal
+        # component alone needs no tangent.
+        reported(condition, mesh; reduction=NoReduction()) =
+            issues_of(framed_problem(condition; reduction=reduction), mesh)
+        curved = reported(in_frame(:left, AutomaticFrame(), 2, 1.0), shell)
+        @test any(contains("the normals of this set differ"), curved)
+        @test isempty(reported(in_frame(:left, AutomaticFrame(), 1, 1.0), shell))
+        radial = reported(in_frame(:front, tunnel, 2, 1.0), shell)
+        @test any(contains("radial plane"), radial)
+        along_x = ReferenceAxisFrame((1.0, 0.0, 0.0))
+        parallel = reported(in_frame(:right, along_x, 2, 1.0), cube)
+        @test any(contains("(nearly) parallel to the normal"), parallel)
+        for (tangent, message) in (
+            ((0.0, 2.0, 0.0), "not of unit length"),
+            ((1.0, 0.0, 0.0), "not normal to the facet"),
+            ((0.0, 1.0), "returns 2 number(s)"),
+        )
+            given = PrescribedFrame((X, n) -> tangent)
+            bad = reported(in_frame(:right, given, 2, 1.0), cube)
+            @test any(contains(message), bad)
+        end
+        off_plane = reported(
+            in_frame(:right, ReferenceAxisFrame((0.0, 0.0, 1.0)), 2, 1.0),
+            grid;
+            reduction=PlaneStrain(),
+        )
+        @test any(contains("off the plane of the mesh"), off_plane)
+
+        # On a two-dimensional mesh the automatic frame is (ν, t_1) with t_1 the in-plane
+        # tangent of ν, and a field of two components has two frame components: on the
+        # right edge of the square, (e_1, e_2) over a length of 2 under tension positive,
+        # and (-e_1, -e_2) under compression positive, both right-handed about e_3. In
+        # axisymmetry the outer face of the annulus 1 ≤ r ≤ 3 has t_1 = e_z, over an area
+        # of 2π 3 2 = 12π.
+        flat(convention) = framed_problem(
+            in_frame(:right, AutomaticFrame(), nothing, (1.0, 2.0));
+            convention=convention,
+        )
+        @test all(totals(residual_of(flat(TensionPositive()), grid), 2) .≈ (-2.0, -4.0))
+        @test all(totals(residual_of(flat(CompressionPositive()), grid), 2) .≈ (2.0, 4.0))
+        annulus = Ferrite.generate_grid(
+            Ferrite.Triangle,
+            (2, 2),
+            Ferrite.Vec{2}((1.0, -1.0)),
+            Ferrite.Vec{2}((3.0, 1.0)),
+        )
+        outer = framed_problem(
+            in_frame(:right, AutomaticFrame(), 2, 1.0);
+            reduction=Axisymmetric(),
+        )
+        @test all(totals(residual_of(outer, annulus), 2) .≈ (0.0, -12.0π))
+
+        # In a uniform simple shear, σ = τ (e_1 ⊗ e_2 + e_2 ⊗ e_1), under tension positive,
+        # the traction on opposite faces is opposite, while the automatic frames of
+        # opposite faces share t_1 and have opposite t_2 = N × t_1: the t_1 component of
+        # the traction changes sign between opposite faces, and the t_2 component keeps it.
+        τ = 1.5
+        σ = Ferrite.Tensor{2,3}((0.0, τ, 0.0, τ, 0.0, 0.0, 0.0, 0.0, 0.0))
+        frame_components(n) = begin
+            t_1 = Hamersley.cyclic_tangent(n)
+            t = Ferrite.dot(σ, n)
+            t_2 = Ferrite.:×(n, t_1)
+            (Ferrite.dot(t, n), Ferrite.dot(t, t_1), Ferrite.dot(t, t_2))
+        end
+        e(k) = Ferrite.Vec{3}(j -> j == k ? 1.0 : 0.0)
+        @test all(frame_components(e(1)) .≈ (0.0, τ, 0.0))
+        @test all(frame_components(-e(1)) .≈ (0.0, -τ, 0.0))
+        @test all(frame_components(e(2)) .≈ (0.0, 0.0, τ))
+        @test all(frame_components(-e(2)) .≈ (0.0, 0.0, τ))
+
+        # Frame components overlap a normal or tangential selection, or another frame's,
+        # as their components do; what is left when a later condition takes some over
+        # stays in the frame.
+        verified(conditions...) = verification(framed_problem(conditions...))
+        sliding = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Tangential(),
+            value=1.0,
+        )
+        @test passed(verified(in_frame(:right, AutomaticFrame(), 1, 1.0), sliding))
+        normal_pull = NaturalBC(
+            :u;
+            on=:right,
+            quantity=ReferenceTraction(),
+            components=Normal(),
+            value=1.0,
+        )
+        @test has_issue(
+            verified(in_frame(:right, AutomaticFrame(), (1, 2), (1.0, 1.0)), normal_pull),
+            "claimed by both",
+        )
+        other = ReferenceAxisFrame((0.0, 1.0, 0.0))
+        @test has_issue(
+            verified(
+                in_frame(:right, AutomaticFrame(), 2, 1.0),
+                in_frame(:right, other, 2, 1.0),
+            ),
+            "claimed by both",
+        )
+        @test passed(
+            verified(
+                in_frame(:right, AutomaticFrame(), 1, 1.0),
+                in_frame(:right, other, 2, 1.0),
+            ),
+        )
+        f = AutomaticFrame()
+        remove = Hamersley.remove_components
+        @test remove(FrameComponents(f), Normal()) ==
+            FrameComponents(f, Hamersley.AllComponentsExcept((1,)))
+        @test remove(FrameComponents(f, (1, 2)), FrameComponents(f, 1)) ==
+            FrameComponents(f, 2)
+        @test remove(FrameComponents(f, (1, 2)), Tangential()) == FrameComponents(f, 1)
+        @test remove(FrameComponents(f, (1, 2)), FrameComponents(other, 1)) ==
+            FrameComponents(f, (1, 2))
+        @test remove(Normal(), FrameComponents(f, (1, 3))) === nothing
+        @test remove(Tangential(), FrameComponents(f)) === nothing
+        @test remove(Tangential(), FrameComponents(f, 2)) == Tangential()
+        @test Hamersley.selection_label(FrameComponents(f, (2, 3))) ==
+            " [components 2, 3 in AutomaticFrame()]"
+        @test Hamersley.selection_label(FrameComponents(f)) ==
+            " [every component in AutomaticFrame()]"
+
+        # The verification refuses frame components where they cannot be used: beyond the
+        # field's components, in an essential condition, on a pressure, numbered above
+        # three, and in a frame whose axis has no length; a frame within a frame, and an
+        # axis that is not three numbers, are refused at once.
+        @test has_issue(
+            verified(in_frame(:right, AutomaticFrame(), 3, 1.0)),
+            "selects frame component(s) 3, but field u has 2 component(s)",
+        )
+        @test has_issue(
+            verified(
+                EssentialBC(:u; on=:right, components=FrameComponents(f, 2), value=0.0),
+            ),
+            "in which essential conditions",
+        )
+        @test has_issue(
+            verified(
+                NaturalBC(
+                    :u;
+                    on=:right,
+                    quantity=ReferencePressure(),
+                    components=FrameComponents(f, 1),
+                    value=1.0,
+                ),
+            ),
+            "only the value of a vector field loaded by a traction",
+        )
+        @test has_issue(
+            verified(in_frame(:right, AutomaticFrame(), 4, 1.0)),
+            "numbered above three",
+        )
+        @test has_issue(
+            verified(in_frame(:right, ReferenceAxisFrame((0.0, 0.0, 0.0)), 2, 1.0)),
+            "frame axis of zero length",
+        )
+        @test_throws ArgumentError FrameComponents(f, Normal())
+        @test_throws ArgumentError ReferenceAxisFrame((1.0, 0.0))
+        @test_throws ArgumentError CylindricalFrame((0.0, 0.0, 1.0), (0.0, 0.0))
+
+        # The kernels refuse a Robin value on frame components: a coefficient diagonal in a
+        # frame is not yet built.
+        refusal =
+            try
+                KernelSetup(
+                    framed_problem(
+                        in_frame(
+                            :right,
+                            f,
+                            nothing,
+                            Robin(1.0; reference=(0.0, 0.0), offset=(0.0, 0.0)),
+                        ),
+                    ),
+                    grid,
+                )
+                ""
+            catch caught
+                sprint(showerror, caught)
+            end
+        @test occursin("a Robin value on frame components", refusal)
     end
 
     @testset "Laws with state" begin
@@ -1126,8 +1752,7 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
             "CountingElasticity (varying initial evaluations)"
         @test Hamersley.binding_label(counting) == "soil: CountingElasticity"
 
-        # Materials that leave a cell uncovered are an error on the grid, and two given on
-        # overlapping cell sets a warning (a composite is written the same way).
+        # Both gaps and overlapping material assignments are errors.
         @test isempty(Hamersley.grid_issues(regions_grid, two_regions))
         gap = momentum(on(plain, :left))
         @test any(
@@ -1140,7 +1765,16 @@ in_plane(C) = Ferrite.SymmetricTensor{4,2}((i, j, k, l) -> C[i, j, k, l])
         overlaps = Hamersley.region_overlaps(regions_grid, overlapping)
         @test length(overlaps) == 2
         @test any(contains("shared by left and lower"), overlaps)
-        @test_logs (:warn,) (:warn,) Hamersley.validate_grid(regions_grid, overlapping)
+        @test Hamersley.grid_issues(regions_grid, overlapping) == overlaps
+        @test_throws ArgumentError Hamersley.validate_grid(regions_grid, overlapping)
+
+        for region in (:left, nothing)
+            duplicate = momentum(on(counting, nothing), on(plain, region))
+            shared = isnothing(region) ? Ferrite.getncells(regions_grid) : left_cells
+            issue = only(Hamersley.grid_issues(regions_grid, duplicate))
+            @test contains(issue, "$shared cell(s) shared by the whole grid")
+            @test_throws ArgumentError Hamersley.validate_grid(regions_grid, duplicate)
+        end
     end
 
     @testset "What cannot yet be evaluated" begin

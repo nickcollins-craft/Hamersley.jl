@@ -454,15 +454,22 @@ function lower(load::BoundaryLoad, lowering::Lowering)
         nothing
     end
 
-    # The normal sign converts the user's normal quantities into the internal ones.
+    # The normal sign converts the user's normal quantities into the internal ones, and a
+    # tangential selection becomes the rule by which its tangent is found on the mesh.
     s = normal_sign(sign_convention(lowering.problem))
+    selection = lowered_selection(
+        load.components,
+        load.value_components,
+        dimensional_reduction(lowering.problem),
+        field,
+    )
     return LoadNode{typeof(shape)}(
         load.quantity,
         load.value,
         indices,
         value_indices,
         trace,
-        load.components,
+        selection,
         s,
     )
 end
@@ -510,11 +517,13 @@ selected_indices(selection::AllComponentsExcept, count::Integer) =
 
 XXXX Return the physical axes of the components a load on a vector field called `field`
 (whose components lie along `axes`) acts on, and of those its value is written for. A load
-on `Normal()` acts on every component, along the normal, and its value is a scalar written
-for none of them; any other load acts on the components it selects (see
-[`selected_axes`](@ref)).
+on `Normal()` or on `Tangential(...)` acts on every component, along the normal or a
+tangent, and its value is a scalar written for none of them; any other load acts on the
+components it selects (see [`selected_axes`](@ref)).
 """
 load_axes(::Normal, ::Normal, axes::Tuple, field::Symbol) = (axes, ())
+load_axes(::Tangential, ::Tangential, axes::Tuple, field::Symbol) = (axes, ())
+load_axes(::FrameComponents, ::FrameComponents, axes::Tuple, field::Symbol) = (axes, ())
 
 load_axes(components, value_components, axes::Tuple, field::Symbol) = (
     selected_axes(components, axes, field),
@@ -885,6 +894,33 @@ function node_variation(
     return robin_slope(load.value, load.quantity) * mask_components(δ, load.indices)
 end
 
+function node_variation(
+    load::LoadNode{VectorField,Q,<:Robin{NormalTangential}},
+    context::PointContext,
+    field::Direction,
+    index,
+) where {Q}
+    # δQ = σ_Q (c_n δv_n + c_t (δv - δv_n)), with δv_n = (δv · n_0) n_0.
+    δ = node_variation(load.trace, context, field, index)
+    return normal_tangential_variation(load, δ, context.normal)
+end
+
+
+"""
+    normal_tangential_variation(load, δ, n)
+
+XXXX Return the variation of the load of a Robin value with a [`NormalTangential`](@ref)
+coefficient for the variation `δ` of its trace on a facet with lifted normal `n`, or
+`Zero()` when `δ` is structurally zero.
+"""
+normal_tangential_variation(::LoadNode, ::Zero, ::Vec) = Zero()
+
+function normal_tangential_variation(load::LoadNode, δ::Vec, n::Vec)
+    σ_Q = residual_sign(load.quantity)
+    δQ = σ_Q*normal_tangential_product(load.value.coefficient, n, δ)
+    return mask_components(δQ, load.indices)
+end
+
 
 """
     law_variation(names, tangents, inputs, context, field, index)
@@ -932,6 +968,77 @@ pair(test::SecondOrderTensor, flux::SecondOrderTensor) = test ⊡ flux
 
 
 # ---------------------------------------------------------------------------------------- #
+# --------------------------------- Selections of loads --------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    lowered_selection(selection, reduction)
+
+XXXX Return what a load keeps of the component selection `selection` of its condition, on a
+mesh placed by `reduction`: a [`Tangential`](@ref) selection becomes the
+[`AbstractTangentRule`](@ref) that finds its tangent, and any other selection is kept as
+it is.
+"""
+lowered_selection(selection::AbstractComponentSelection, ::AbstractDimensionalReduction) =
+    selection
+
+function lowered_selection(
+    selection::Tangential,
+    reduction::AbstractDimensionalReduction,
+)
+    axes = mesh_axes(reduction)
+    if selection.direction !== nothing
+        return ShearDirection(Vec{PHYSICAL_DIMENSION}(selection.direction))
+    elseif length(axes) == 2
+        return InPlaneTangent{axes[1],axes[2]}()
+    else
+        return NoTangent()
+    end
+end
+
+# The selection of a load also knows the components its value was written for, and the
+# field it acts on, which only frame components need.
+lowered_selection(
+    selection::AbstractComponentSelection,
+    ::AbstractComponentSelection,
+    reduction::AbstractDimensionalReduction,
+    ::Field,
+) = lowered_selection(selection, reduction)
+
+function lowered_selection(
+    selection::FrameComponents,
+    written::FrameComponents,
+    reduction::AbstractDimensionalReduction,
+    field::Field,
+)
+    # The frame has as many components as the field; the load acts on some of them and
+    # its value is written for some (the same, unless a later phase took some over).
+    count = component_count(field, reduction)
+    acting = Tuple(selected_indices(selection.components, count))
+    value = Tuple(selected_indices(written.components, count))
+    axes = mesh_axes(reduction)
+    rule = frame_tangent_rule(selection.frame, reduction)
+    return FrameRule{axes,acting,value}(rule)
+end
+
+
+"""
+    FrameRule{A,K,V}(rule)
+
+XXXX The lowered form of [`FrameComponents`](@ref): the [`AbstractTangentRule`](@ref) `rule`
+that finds the first tangent ``t_1`` of the frame, on a mesh whose axes are `A` (by which
+the position of a point is lifted), with the frame components `K` that the load acts on and
+the frame components `V` its value is written for, each a tuple of indices among 1 (the
+normal), 2 (``t_1``) and 3 (``t_2 = N \\times t_1``).
+"""
+struct FrameRule{A,K,V,R<:AbstractTangentRule}
+    rule::R
+end
+
+FrameRule{A,K,V}(rule::R) where {A,K,V,R<:AbstractTangentRule} = FrameRule{A,K,V,R}(rule)
+
+
+# ---------------------------------------------------------------------------------------- #
 # ----------------------------------------- Loads ---------------------------------------- #
 # ---------------------------------------------------------------------------------------- #
 
@@ -952,6 +1059,54 @@ function load_value(load::LoadNode, context::PointContext)
     value = load_prescribed_value(load, context.position, time, trace)
     return shaped_load(load, value, context)
 end
+
+@doc raw"""
+    load_value(load::LoadNode{VectorField,Q,<:Robin{NormalTangential}}, context)
+
+XXXX Return the load of a Robin value with a [`NormalTangential`](@ref) coefficient at the
+point of `context`,
+
+```math
+Q = σ_Q \left( c_n \, w_n + c_t \, (w - w_n) \right) + f \, Q_0 ,
+\qquad w = v - v_\text{ref} , \quad w_n = (w \cdot n_0) \, n_0 ,
+```
+
+laid out on the physical axes, with the lifted trace ``v`` and the lifted reference normal
+``n_0``. The split acts on every component, so the reference and the offset are expanded
+from the components they are written for onto the axes.
+"""
+function load_value(
+    load::LoadNode{VectorField,Q,P,N,M},
+    context::PointContext,
+) where {Q,P<:Robin{NormalTangential},N,M}
+    X = context.position
+    time = end_time(context.step)
+    robin = load.value
+
+    # The trace, its reference and the offset, all on the physical axes.
+    v = node_value(load.trace, context)
+    v_ref = expanded_value(prescribed_value(robin.reference, X, time), load, Val(M))
+    Q_0 = expanded_value(prescribed_value(robin.offset, X, time), load, Val(M))
+
+    # Q = σ_Q (c_n w_n + c_t (w - w_n)) + f Q_0, with the sign that makes a positive
+    # coefficient resist, and the offset converted from the user's convention.
+    σ_Q = residual_sign(load.quantity)
+    f = convention_factor(load)
+    split = normal_tangential_product(robin.coefficient, context.normal, v - v_ref)
+    Q_val = σ_Q*split + f*Q_0
+    return mask_components(Q_val, load.indices)
+end
+
+
+"""
+    expanded_value(value, load, Val(M))
+
+XXXX Return `value`, written for the `M` components the value of `load` is written for, as
+a three-dimensional vector on the physical axes those components lie along, and zero on the
+others.
+"""
+expanded_value(value, load::LoadNode, ::Val{M}) where {M} =
+    expand_components(load_entries(value, Val(M)), load.value_indices)
 
 
 """
@@ -1015,10 +1170,89 @@ shaped_load(
     context::PointContext,
 ) where {Q,P,N,M,T} = mask_components(Float64(value) * context.normal, load.indices)
 
-# Protect against a pressure on the normal component, which `vertex_issue` refuses before
-# any kernel is built (a pressure already acts along the normal, on every component).
+# A shear traction lies along the tangent its rule gives, on the components the load still
+# acts on. The tangent is found from the user's normal ν = s N (see `user_normal`), so that
+# the in-plane tangent of a reduced mesh follows the right-hand rule about it; a shear
+# direction projects the same way onto either normal.
+shaped_load(
+    load::LoadNode{VectorField,Q,P,N,M,T,<:AbstractTangentRule},
+    value,
+    context::PointContext,
+) where {Q,P,N,M,T} = mask_components(
+    Float64(value) * tangent_vector(load.selection, user_normal(load, context)),
+    load.indices,
+)
+
+# A load in a frame is laid out over the frame components its value is written for, kept
+# on those the load still acts on, and turned onto the physical axes. The frame is built
+# on the user's normal ν, so it is right-handed under either convention.
 function shaped_load(
-    ::LoadNode{VectorField,<:Union{ReferencePressure,SpatialPressure},P,N,M,T,<:Normal},
+    load::LoadNode{VectorField,Q,P,N,M,T,<:FrameRule},
+    value,
+    context::PointContext,
+) where {Q,P,N,M,T}
+    c = frame_entries(load.selection, value)
+
+    # t = c_1 ν + c_2 t_1 + c_3 t_2, with ν = s N and t_2 = ν × t_1.
+    ν = user_normal(load, context)
+    X = lifted_position(load.selection, context.position)
+    t_1 = first_tangent(load.selection.rule, ν, X)
+    t_2 = ν × t_1
+    t = c[1] * ν + c[2] * t_1 + c[3] * t_2
+    return mask_components(t, load.indices)
+end
+
+
+@doc raw"""
+    user_normal(load, context)
+
+XXXX Return the normal as the user of `load` sees it at the point of `context`, ``ν = s \,
+N``, with ``N`` the lifted outward reference normal and ``s`` the [`normal_sign`](@ref) of
+the convention: outwards under `TensionPositive()`, inwards under `CompressionPositive()`.
+Tangents and frames are built on it, so that the right-hand rule holds about the normal the
+user's components are measured along.
+"""
+user_normal(load::LoadNode, context::PointContext) = load.normal_sign * context.normal
+
+"""
+    frame_entries(rule, value)
+
+XXXX Return the value `value` of a load in a frame, written for the frame components `V`
+of the [`FrameRule`](@ref) `rule`, as the three frame components ``(c_1, c_2, c_3)``, zero
+on the components it is not written for and on those the load no longer acts on (outside
+`K`).
+"""
+function frame_entries(::FrameRule{A,K,V}, value) where {A,K,V}
+    entries = load_entries(value, Val(length(V)))
+    c = Vec{PHYSICAL_DIMENSION}(
+        k -> (k in K && k in V) ? entries[findfirst(==(k), V)] : 0.0,
+    )
+    return c
+end
+
+
+"""
+    lifted_position(rule, X)
+
+XXXX Return the position `X`, in the coordinates of a mesh whose axes are those of the
+[`FrameRule`](@ref) `rule`, lifted into three dimensions.
+"""
+lifted_position(::FrameRule{A}, X::Vec) where {A} = embed_vector(X, Val(A))
+
+
+# Protect against a pressure on the normal or tangential components, which `vertex_issue`
+# refuses before any kernel is built (a pressure acts along the normal, on every
+# component).
+function shaped_load(
+    ::LoadNode{
+        VectorField,
+        <:Union{ReferencePressure,SpatialPressure},
+        P,
+        N,
+        M,
+        T,
+        <:Union{Normal,AbstractTangentRule,FrameRule},
+    },
     value,
     context::PointContext,
 ) where {P,N,M,T}
@@ -1204,6 +1438,10 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
         return "a pressure on some components, or with a Robin value"
     elseif load.components isa Normal
         return normal_load_issue(load)
+    elseif load.components isa Tangential
+        return tangential_load_issue(load)
+    elseif load.components isa FrameComponents
+        return frame_load_issue(load)
     elseif !(load.components isa Union{AllComponents,SomeComponents,AllComponentsExcept})
         return "a load on $(nameof(typeof(load.components))) components"
     elseif !(
@@ -1212,6 +1450,11 @@ function vertex_issue(load::BoundaryLoad, assumption::AbstractKinematicAssumptio
         return "a load written on $(nameof(typeof(load.value_components))) components"
     elseif load.value isa Robin && !(load.trace isa ValueTrace)
         return "a Robin value on the $(load.trace) trace"
+    elseif load.value isa Robin{NormalTangential} &&
+        (!(quantity isa Union{ReferenceTraction,SpatialTraction}) ||
+        !(load.components isa AllComponents))
+        return "a NormalTangential coefficient on anything but every component of a " *
+               "traction"
     end
     return nothing
 end
@@ -1226,8 +1469,8 @@ normal, so it must be a traction (a [`ReferenceTraction`](@ref), or a
 [`SpatialTraction`](@ref) under small strains, where the two agree; under finite strains a
 spatial traction is already refused as a follower load), on the whole contraction (not on
 components of it, which only a tensor trace has), written for the normal component, and
-without a [`Robin`](@ref) value (a normal spring is a `NormalTangential` coefficient, which
-is not yet built).
+without a [`Robin`](@ref) value (a normal spring is a [`NormalTangential`](@ref)
+coefficient on every component).
 """
 function normal_load_issue(load::BoundaryLoad)
     if !(load.quantity isa Union{ReferenceTraction,SpatialTraction})
@@ -1238,7 +1481,55 @@ function normal_load_issue(load::BoundaryLoad)
         return "a load on the normal component, written on " *
                "$(nameof(typeof(load.value_components))) components"
     elseif load.value isa Robin
-        return "a Robin value on the normal component"
+        return "a Robin value on the normal component (a normal spring is a " *
+               "NormalTangential coefficient on every component)"
+    end
+    return nothing
+end
+
+
+"""
+    tangential_load_issue(load)
+
+XXXX Return why the kernels cannot evaluate `load`, a load on the [`Tangential`](@ref)
+components of its trace, or `nothing` when they can. A shear traction is a scalar along a
+tangent, so it must be a traction (a [`ReferenceTraction`](@ref), or a
+[`SpatialTraction`](@ref) under small strains), written for the tangential components it
+loads (the tangential part of a traction written on the axes, which is what remains when a
+later phase takes its normal component, is not yet evaluated), and without a
+[`Robin`](@ref) value (an isotropic shear spring is a [`NormalTangential`](@ref)
+coefficient on every component).
+"""
+function tangential_load_issue(load::BoundaryLoad)
+    if !(load.quantity isa Union{ReferenceTraction,SpatialTraction})
+        return "a $(load.quantity) load on the tangential components"
+    elseif !(load.value_components isa Tangential)
+        return "a load on the tangential components, written on " *
+               "$(nameof(typeof(load.value_components))) components"
+    elseif load.value isa Robin
+        return "a Robin value on the tangential components (a shear spring is a " *
+               "NormalTangential coefficient on every component)"
+    end
+    return nothing
+end
+
+
+"""
+    frame_load_issue(load)
+
+XXXX Return a description of what cannot yet be evaluated in the load `load` on
+[`FrameComponents`](@ref), or `nothing`: only a traction, written in the same frame, and
+without a [`Robin`](@ref) value (a coefficient diagonal in a frame is not yet built).
+"""
+function frame_load_issue(load::BoundaryLoad)
+    if !(load.quantity isa Union{ReferenceTraction,SpatialTraction})
+        return "a $(load.quantity) load on frame components"
+    elseif !(load.value_components isa FrameComponents) ||
+        !isequal(load.value_components.frame, load.components.frame)
+        return "a load on frame components, written on other components"
+    elseif load.value isa Robin
+        return "a Robin value on frame components (a coefficient diagonal in a frame " *
+               "is not yet built)"
     end
     return nothing
 end

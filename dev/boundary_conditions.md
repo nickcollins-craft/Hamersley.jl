@@ -257,9 +257,11 @@ through ``t = σ N``, which is why one setting governs both the stresses and the
 | a Robin coefficient | resists | resists |
 | a stress or strain (output, initial stress) | tensile | compressive |
 
-YYYY Only normal components flip. A vector on the global axes (a traction, a displacement,
-a reaction) means the same under both conventions, since it has no inwards or outwards, and
-tangential components are never flipped. A quantity whose name fixes its sign is never
+YYYY Only normal components and the frames built on them flip. A vector on the global axes
+(a traction, a displacement, a reaction) and a shear along a given direction mean the same
+under both conventions, since they have no inwards or outwards; components in a frame are
+taken about the user's normal, so that the frame is right-handed under either convention
+(see Frames, below). A quantity whose name fixes its sign is never
 flipped either: every pressure (`ReferencePressure`, `SpatialPressure`, `BoundaryPressure`,
 the `Pressure` field value) is compressive positive under both conventions, so that under
 `CompressionPositive()` a pressure and a normal traction are the same number, and under
@@ -281,12 +283,52 @@ tangent frame is avoided wherever it can be. In order of preference: what depend
 `NormalTangential` coefficients, rollers, shear output as a vector); a shear whose direction
 the user gives as a global vector ``d``, projected onto the face and checked against
 ``d \parallel N`` on every facet before the analysis; and only where the two tangential
-directions are treated differently, an explicit frame. Frames are right-handed, ``(N, t_1,
-N \times t_1)``, built from the outward normal, and the convention flips only their normal
-component. On a reduced mesh the in-plane tangent is automatic (``N`` turned a quarter turn
-from the first mesh axis towards the second); on a flat three-dimensional set a default
-frame is chosen from the set's normal and reported; on a curved three-dimensional set a
-direction or a frame must be given.
+directions are treated differently, an explicit frame. Frames are right-handed about the
+user's normal ``ν = s N`` (outwards under `TensionPositive()`, inwards under
+`CompressionPositive()`), ``(ν, t_1, ν \times t_1)``. On a reduced mesh the in-plane
+tangent is automatic (``ν`` turned a quarter turn from the first mesh axis towards the
+second, so that it reverses with the convention); on a flat three-dimensional set a default
+frame is chosen from the set's normal; on a curved three-dimensional set a direction or a
+frame must be given, and the grid check reports a curved set under the default frame.
+
+YYYY **Frames.** A condition writes components in a frame with `components =
+FrameComponents(frame, components)`: component 1 along ``ν``, 2 along ``t_1`` and 3 along
+``t_2 = ν \times t_1``, as many as the field has components. The frame says how ``t_1`` is
+found:
+
+- YYYY `AutomaticFrame()`: on a reduced mesh, the in-plane tangent of ``ν``; on a
+  three-dimensional mesh, the projection of ``e_{k+1}`` (cyclically) with ``k`` the axis
+  along which ``\lvert N_k \rvert`` is largest, on a flat set only;
+- YYYY `ReferenceAxisFrame(a)`: the projection of ``a`` onto the face, which must not be
+  (nearly) parallel to any normal of the set;
+- YYYY `CylindricalFrame(a, o)`, for tunnels, boreholes and shafts about the line through
+  ``o`` along ``a``: ``t_1`` is the circumferential direction ``a \times (X - o)``
+  projected onto the face, under either convention. Wherever ``ν = e_r`` the frame is the
+  cylindrical basis ``(e_r, e_θ, e_z)``: on a tunnel or borehole wall under
+  `CompressionPositive()` and on the outer surface of a cylinder under `TensionPositive()`;
+  where ``ν = -e_r`` it is ``(-e_r, e_θ, -e_z)``, and on an end face it is ``(\pm e_z,
+  e_θ, \mp e_r)``. A point on the axis, and a facet in a radial plane, are reported;
+- YYYY `PrescribedFrame(f)`: ``t_1 = f(X, ν)``, checked at every quadrature point of the set
+  to be of unit length and normal to ``ν``.
+
+YYYY A natural traction in a frame takes one value per selected component and loads ``c_1 ν
++ c_2 t_1 + c_3 t_2``. Component 1 overlaps `Normal()`, components 2 and 3 overlap
+`Tangential(...)`, and the tangential components of two different frames are taken to
+overlap. Essential conditions in a frame (affine constraints) and Robin coefficients
+diagonal in a frame are not yet built.
+
+YYYY A frame is not a way to give the tangential components a meaning independent of the
+face. Under `TensionPositive()`, in a uniform simple shear, ``σ = τ (e_1 \otimes e_2 +
+e_2 \otimes e_1)``, the automatic frames of the faces ``N = \pm e_1`` share ``t_1 =
+e_2`` and have opposite ``t_2 = \pm e_3``; the traction ``σ N = \pm τ e_2`` then has the
+component ``\pm τ`` along ``t_1``, which changes sign between the two faces. On the faces
+``N = \pm e_2`` the
+frames share ``t_1 = e_3`` and have ``t_2 = \pm e_1``; the traction ``\pm τ e_1`` has the
+component ``+τ`` along ``t_2`` on both. Any right-handed frame does the same: a component
+along a tangent the two faces share changes sign with the traction, and one along
+``ν \times t_1`` keeps it, so a uniform stress state is not written with the same frame
+components on opposite faces. The same holds under `CompressionPositive()`, with every
+frame built on ``-N``.
 
 ## Follower loads
 
@@ -430,9 +472,11 @@ YYYY A coefficient that varies in space changes the tangent from point to point,
 from step to step, so the tangent is cached as it is for a `SpatiallyVarying` law parameter,
 and the automatic quadrature adds a degree of 1 for it. `NormalTangential` acts on every
 component of the trace (the split means nothing for a selection of Cartesian components),
-and only with a reference quantity. With a follower quantity its normal would be the current
-one, whose dependence on the motion would have to enter the load stiffness; that is not yet
-designed.
+and only with a reference quantity (or a spatial one under small strains, where the two
+agree). With a follower quantity its normal would be the current one, whose dependence on
+the motion would have to enter the load stiffness; that is not yet designed. For now both
+of its coefficients are numbers. Like a number, it is unaffected by the sign convention:
+its normal part pairs ``u \cdot N`` with a load along ``N``, and the two flip together.
 
 ## Absorbing boundaries
 
@@ -750,8 +794,9 @@ natural condition, so at most one natural condition loads each component, with n
 - YYYY **One sign convention per problem, chosen by the user**, `TensionPositive()` or
   `CompressionPositive()`. It is a choice of normal: every normal quantity is measured along
   the outward normal under the first and the inward normal under the second. Only normal
-  components flip; vectors on the global axes and tangential components never do, and
-  quantities whose name fixes their sign (pressures) are compressive positive under both.
+  components, and the frames built on that normal, flip; vectors on the global axes and
+  shears along a given direction never do, and quantities whose name fixes their sign
+  (pressures) are compressive positive under both.
 - YYYY **Robin coefficients are physical**: a positive coefficient resists, whatever the
   quantity and the convention, and the code supplies the sign the residual needs. So
   `Robin(k; reference = u_∞)` is an elastic support and `Robin(h; reference = T_∞)` a

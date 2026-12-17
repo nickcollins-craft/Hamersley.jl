@@ -121,6 +121,57 @@ function Tabulated(times, values)
 end
 
 
+@doc raw"""
+    NormalTangential(normal, tangential)
+
+XXXX A [`Robin`](@ref) coefficient on the value trace of a vector field that distinguishes
+the normal direction of a facet from its tangential ones. It stands for
+
+```math
+h = c_n \, n_0 \otimes n_0 + c_t \left( I - n_0 \otimes n_0 \right) ,
+```
+
+with ``n_0`` the lifted reference normal of the facet, so that a Robin value of it loads
+``σ_Q \, \left( c_n \, (w \cdot n_0) \, n_0 + c_t \, (w - (w \cdot n_0) \, n_0) \right)
++ Q_0`` with ``w = v - v_\text{ref}`` (see [`normal_tangential_product`](@ref)). As for a
+number, positive coefficients resist. The split involves both sides of the trace, so it
+acts on every component of a traction measured per unit reference area, and it is not
+changed by the sign convention: its normal part pairs ``u \cdot n_0`` with a load along
+``n_0``, and the two would flip together.
+
+An elastic support that resists penetration with stiffness ``k`` and lets the face slide is
+`Robin(NormalTangential(k, 0.0))`; the viscous boundary of Lysmer and Kuhlemeyer (1969) is
+`NormalTangential(ρ*c_p, ρ*c_s)` on the velocity.
+
+# Fields
+- `normal::Float64`: ``c_n``, the coefficient along the normal.
+- `tangential::Float64`: ``c_t``, the coefficient across it.
+"""
+struct NormalTangential
+    normal::Float64
+    tangential::Float64
+end
+
+
+@doc raw"""
+    normal_tangential_product(coefficient, n, w)
+
+XXXX Return the [`NormalTangential`](@ref) coefficient `coefficient` applied to the vector
+`w` on a facet with unit normal `n`,
+
+```math
+\left( c_n \, n \otimes n + c_t \, (I - n \otimes n) \right) w
+= c_n \, w_n + c_t \, (w - w_n) , \qquad w_n = (n \cdot w) \, n .
+```
+"""
+function normal_tangential_product(coefficient::NormalTangential, n::Vec, w::Vec)
+    # The normal part of w, and what is left of it across the normal.
+    w_n = (n ⋅ w)*n
+    product = coefficient.normal*w_n + coefficient.tangential*(w - w_n)
+    return product
+end
+
+
 """
     Robin(coefficient; reference = 0.0, offset = 0.0)
 
@@ -147,22 +198,46 @@ chooses its sign. A normal flux leaves the body (``σ_Q = +1``), so a convective
 giving ``t = -k (u - u_∞)``. An imposed flux on a convective face is the offset, which
 keeps the sign convention of its quantity.
 
-A Robin value is evaluated by [`robin_value`](@ref), which needs the quantity, rather than
-by [`prescribed_value`](@ref).
+The coefficient is a number, or, on the value trace of a vector field, a
+[`NormalTangential`](@ref) coefficient that treats the normal and tangential directions
+differently (an elastic support that resists sliding less than it resists penetration, or
+the impedances of an absorbing boundary).
+
+A Robin value with a number for its coefficient is evaluated by [`robin_value`](@ref),
+which needs the quantity, rather than by [`prescribed_value`](@ref); one with a
+`NormalTangential` coefficient needs the normal as well, so the kernels evaluate it.
 
 # Fields
-- `coefficient::Float64`: the coefficient ``h``.
+- `coefficient::C`: the coefficient ``h``, a `Float64` or a [`NormalTangential`](@ref).
 - `reference::R`: the reference value, an [`AbstractPrescription`](@ref).
 - `offset::O`: the offset, an [`AbstractPrescription`](@ref).
 """
-struct Robin{R<:AbstractPrescription,O<:AbstractPrescription} <: AbstractPrescription
-    coefficient::Float64
+struct Robin{
+    C<:Union{Float64,NormalTangential},
+    R<:AbstractPrescription,
+    O<:AbstractPrescription,
+} <: AbstractPrescription
+    coefficient::C
     reference::R
     offset::O
 end
 
 Robin(coefficient::Real; reference=0.0, offset=0.0) =
     Robin(Float64(coefficient), prescription(reference), prescription(offset))
+
+Robin(coefficient::NormalTangential; reference=0.0, offset=0.0) =
+    Robin(coefficient, prescription(reference), prescription(offset))
+
+
+"""
+    coefficient_values(coefficient)
+
+XXXX Return the numbers that make up the Robin coefficient `coefficient`: the number
+itself, or the normal and tangential coefficients of a [`NormalTangential`](@ref) one.
+"""
+coefficient_values(coefficient::Float64) = (coefficient,)
+coefficient_values(coefficient::NormalTangential) =
+    (coefficient.normal, coefficient.tangential)
 
 
 """
@@ -264,7 +339,7 @@ that converts the offset from the user's sign convention into the internal one (
 [`convention_factor`](@ref)). The coefficient is physical, so only the offset is converted.
 """
 function robin_value(
-    robin::Robin,
+    robin::Robin{Float64},
     quantity::AbstractBoundaryQuantity,
     X,
     t,
@@ -298,7 +373,7 @@ to the trace it works against, for a natural condition that prescribes `quantity
 coefficient ``h`` with the [`residual_sign`](@ref) ``σ_Q`` of the quantity, which makes a
 positive coefficient resist.
 """
-robin_slope(robin::Robin, quantity::AbstractBoundaryQuantity) =
+robin_slope(robin::Robin{Float64}, quantity::AbstractBoundaryQuantity) =
     residual_sign(quantity)*robin.coefficient
 
 
@@ -500,8 +575,8 @@ end
 function prescription_shape_issues(robin::Robin, shape::AbstractValueShape)
     messages = String[]
 
-    # The coefficient multiplies the unknown, so it must be a finite number.
-    if !isfinite(robin.coefficient)
+    # The coefficient multiplies the unknown, so it must be finite.
+    if !all(isfinite, coefficient_values(robin.coefficient))
         push!(messages, "has a Robin coefficient that is not finite")
     end
 

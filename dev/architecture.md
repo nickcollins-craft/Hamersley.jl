@@ -187,8 +187,8 @@ of its own (`StepState.state_points`), and the kernel finds a law's slot by the 
 cell. Two bindings of the same law (steel and aluminium, both linear elastic) are told apart
 by name, `ConstitutiveClosure(…; name = :steel)`, which is how messages and a lagged
 `StateOf` refer to them. Against the grid, a cell that no volume term of an equation covers is an
-error (its rows would be empty), and materials given on overlapping cell sets are a warning,
-since a composite is written the same way.
+error (its rows would be empty), as are overlapping volume terms with the same material role
+in one equation. A term without an explicit domain covers the whole grid.
 
 YYYY A material parameter that varies continuously (a graded modulus, a density that increases
 with depth) is given on the binding, not in the law:

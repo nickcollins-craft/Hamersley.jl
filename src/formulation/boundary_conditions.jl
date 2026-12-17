@@ -119,7 +119,12 @@ Normal quantities follow the problem's sign convention (see
 [`AbstractSignConvention`](@ref)): a normal flux, and a traction on `components =
 Normal()` (a scalar along the reference normal), are positive outwards under
 `TensionPositive()` and inwards under `CompressionPositive()`. A traction on the axes means
-the same under both, and a pressure is compressive positive under both.
+the same under both, and a pressure is compressive positive under both. A shear traction is
+a scalar on `components = Tangential(direction = d)`, along the projection of ``d`` onto
+the face, the same under both conventions; on a two-dimensional mesh `Tangential()` loads
+along the in-plane tangent, the user's normal turned a quarter turn, which reverses with
+the convention. Components in a frame (`FrameComponents`) follow the right-hand rule about
+the user's normal.
 
 # Fields
 - `field::Symbol`: the field whose test function the load does work against.
@@ -383,6 +388,195 @@ selected_shape(::VectorValue, ::Normal) = ScalarValue()
 selected_shape(::TensorValue, selection::Normal) =
     selected_shape(VectorValue(nothing), selection.components)
 selected_shape(::VectorValue, ::Tangential) = VectorValue(nothing)
+
+# Frame components are counted like the components of the vector they are written for.
+selected_shape(shape::VectorValue, selection::FrameComponents) =
+    selected_shape(shape, selection.components)
+
+
+"""
+    condition_value_shape(bc, full_shape)
+
+XXXX Return the shape of the value of `bc` as it is written for its selected components,
+given the shape `full_shape` of a value on every component (see
+[`selected_shape`](@ref)). A natural condition on [`Tangential`](@ref) components takes a
+scalar: a shear along its direction, or along the in-plane tangent of a reduced mesh.
+"""
+condition_value_shape(bc::AbstractBoundaryCondition, full_shape::AbstractValueShape) =
+    selected_shape(full_shape, bc_components(bc))
+
+condition_value_shape(
+    ::NaturalBC{T,R,<:Tangential},
+    ::VectorValue,
+) where {T<:AbstractTrace,R<:AbstractRegion} = ScalarValue()
+
+
+"""
+    normal_tangential_issues(bc, field_shape, assumption)
+
+XXXX Return a message when `bc` has a [`Robin`](@ref) value with a
+[`NormalTangential`](@ref) coefficient where the split cannot hold: anything but a natural
+condition on every component of the value trace of a vector field (a field of shape
+`field_shape`), loaded by a traction per unit reference area. Under small strains a
+traction per unit current area is the same thing; under finite strains its normal would be
+the current one, whose dependence on the motion is not yet designed.
+"""
+function normal_tangential_issues(
+    bc::AbstractBoundaryCondition,
+    field_shape::AbstractFieldShape,
+    assumption::AbstractKinematicAssumption,
+)
+    messages = String[]
+    value = bc_value(bc)
+    if !(value isa Robin{NormalTangential}) || !(bc isa NaturalBC)
+        return messages
+    end
+
+    # The split pairs the normal part of the trace with a load along the normal, so it
+    # needs the whole value of a vector field, loaded by a traction.
+    quantity = bc_quantity(bc)
+    is_reference_traction =
+        quantity isa ReferenceTraction ||
+        (quantity isa SpatialTraction && assumption isa SmallStrain)
+    if !(field_shape isa VectorField) ||
+        !(bc_trace(bc) isa ValueTrace) ||
+        !selects_all(bc_components(bc)) ||
+        !is_reference_traction
+        push!(
+            messages,
+            "has a NormalTangential coefficient, which acts only on every component of " *
+                "the value of a vector field loaded by a ReferenceTraction (or a " *
+                "SpatialTraction under small strains)",
+        )
+    end
+    return messages
+end
+
+
+"""
+    tangential_issues(bc, reduction)
+
+XXXX Return a message for every way in which the [`Tangential`](@ref) selection of `bc`
+cannot hold on a mesh placed by `reduction`: a shear direction on an essential condition
+(one tangential direction of a constraint needs a frame, which is not yet built); any
+tangential load under a reduction whose facets have no tangent; a shear direction off the
+plane of a two-dimensional mesh (whose field components cannot carry it); and a non-zero
+tangential load without a direction on a three-dimensional mesh, where nothing says which
+way it points.
+"""
+tangential_issues(::AbstractBoundaryCondition, ::AbstractDimensionalReduction) = String[]
+
+function tangential_issues(bc::EssentialBC, ::AbstractDimensionalReduction)
+    messages = String[]
+    if bc_components(bc) isa Tangential && bc_components(bc).direction !== nothing
+        push!(
+            messages,
+            "has a shear direction, which only a natural condition may have; " *
+                "constraining one tangential direction needs a frame, in which essential " *
+                "conditions are not yet built",
+        )
+    end
+    return messages
+end
+
+function tangential_issues(bc::NaturalBC, reduction::AbstractDimensionalReduction)
+    messages = String[]
+    selection = bc_components(bc)
+    if !(selection isa Tangential)
+        return messages
+    end
+    axes = mesh_axes(reduction)
+    label = reduction_label(reduction)
+
+    # The facets of a mesh of one dimension are points, whose only direction is the normal.
+    if length(axes) == 1
+        push!(messages, "selects tangential components, which a $label mesh has none of")
+        return messages
+    end
+
+    # On a two-dimensional mesh the field has no component off the mesh's plane, so a
+    # shear direction there would be lost when the load is restricted to the field.
+    direction = selection.direction
+    if direction !== nothing && length(axes) == 2
+        off_plane = Tuple(k for k in 1:PHYSICAL_DIMENSION if !(k in axes))
+        if any(k -> !iszero(direction[k]), off_plane)
+            push!(
+                messages,
+                "has a shear direction $direction off the plane of its $label mesh, " *
+                    "which lies along the axes $axes",
+            )
+        end
+    end
+
+    # On a three-dimensional mesh, a tangential load without a direction has no
+    # direction to point in, so only a zero load (the homogeneous condition) makes sense.
+    value = bc_value(bc)
+    is_zero = value isa Constant && all(iszero, value.value)
+    if direction === nothing && length(axes) == 3 && !is_zero
+        push!(
+            messages,
+            "loads the tangential components of a three-dimensional face without a " *
+                "direction; give one, Tangential(direction = (d_1, d_2, d_3)), or a " *
+                "value of zero",
+        )
+    end
+    return messages
+end
+
+
+"""
+    frame_component_issues(bc, field, reduction)
+
+XXXX Return a message for every way in which the [`FrameComponents`](@ref) of `bc`, on the
+field `field` of a mesh placed by `reduction`, cannot be used: in an essential condition
+(whose imposition in a frame needs affine constraints, not yet built), on anything but the
+value of a vector field loaded by a traction, or on a component the field does not have (a
+vector field has as many frame components as it has components).
+"""
+function frame_component_issues(
+    bc::AbstractBoundaryCondition,
+    field::Field,
+    reduction::AbstractDimensionalReduction,
+)
+    messages = String[]
+    selection = bc_components(bc)
+    if !(selection isa FrameComponents)
+        return messages
+    end
+    if bc isa EssentialBC
+        push!(
+            messages,
+            "selects frame components, in which essential conditions (imposed by affine " *
+                "constraints) are not yet built",
+        )
+        return messages
+    end
+
+    # A frame splits a vector along the normal and the tangents of the facet.
+    shape = field_shape(field)
+    is_traction =
+        bc isa NaturalBC && bc_quantity(bc) isa Union{ReferenceTraction,SpatialTraction}
+    if !(shape isa VectorField) || !(bc_trace(bc) isa ValueTrace) || !is_traction
+        push!(
+            messages,
+            "selects frame components, which only the value of a vector field loaded by " *
+                "a traction has",
+        )
+        return messages
+    end
+
+    # The frame has as many components as the field.
+    count = component_count(field, reduction)
+    beyond = filter(>(count), collect(explicit_indices(selection.components)))
+    if selection.components isa SomeComponents && !isempty(beyond)
+        push!(
+            messages,
+            "selects frame component(s) $(join(beyond, ", ")), but field " *
+                "$(field_name(field)) has $count component(s)",
+        )
+    end
+    return messages
+end
 
 
 # ---------------------------------------------------------------------------------------- #

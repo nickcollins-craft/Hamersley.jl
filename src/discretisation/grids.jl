@@ -6,9 +6,8 @@ Hamersley takes its meshes as Ferrite grids with named cell, facet and vertex se
 wherever they come from: the `Meshing` submodule, Ferrite's own `generate_grid`, or a
 user's file. This file checks that a grid provides every set and region a problem refers
 to, and that the terms of each equation cover every cell between them: a material given
-on cell sets that leave a gap would leave rows of the tangent empty there. Where two
-materials restricted to cell sets overlap, the problem may be a composite or a mistake, so
-that is reported as a warning rather than an error. It also checks that the grid has the
+on cell sets that leave a gap would leave rows of the tangent empty there. Two volume terms
+with the same material role in one equation must have disjoint domains. It also checks that the grid has the
 dimension that the problem's dimensional reduction says it has, which is checked again
 wherever the problem first meets a grid (the degree-of-freedom handler and the integration
 groups), since everything after that relies on it.
@@ -22,8 +21,11 @@ This function checks the `grid` for aspects that are required by `problem`. The 
     1. The grid has the dimensionality that is expected by the problem (see [`grid_dimension_issues`](@ref) for more details on this check);
     2. The grid has all of the named cell/facet/edge/vertex sets that the problem expects (such as a named boundary like `:support`, a named region like `:specimen`, or the cell set (e.g. `:porous`) that a field is defined `on`), for every distinct phase of the simulation for which they are required (see [`region_grid_issues`](@ref) for more details on this check);
     3. Whether there are any parts of the grid that are not covered by any volume (as opposed to boundary) term of the equations in the problem, among the cells on which each equation's test field is defined (see [`coverage_issues`](@ref) for more details on this check);
-    4. The terms that read a field defined on only part of the body stay on just that part. A volume term that is restricted to one part of the domain lies inside the field's domain, and a boundary term's facet set has some non-zero number of facets in it (see [`domain_issues`](@ref) for more details on this check);
-    5. The (effective) radius of any nonlocal weighting kernel is larger than the largest cell of the grid (see [`nonlocal_grid_issues`](@ref) for more details on this check).
+    4. Volume terms with the same material role in one equation have disjoint domains (see [`region_overlaps`](@ref)).
+    5. The terms that read a field defined on only part of the body stay on just that part. A volume term that is restricted to one part of the domain lies inside the field's domain, and a boundary term's facet set has some non-zero number of facets in it (see [`domain_issues`](@ref) for more details on this check);
+    6. The (effective) radius of any nonlocal weighting kernel is larger than the largest cell of the grid (see [`nonlocal_grid_issues`](@ref) for more details on this check);
+    7. The direction of every shear load is "sufficiently far" enough from the normal of all of the facet its applied to. This ensure that its projection onto the facet isn't degenerate (see [`shear_direction_issues`](@ref) for more details on this check);
+    8. All of the frames in which the tangential components of a boundary condition are written give at least one tangential component at every point of all the facets contained in the appropriate boundary set (see [`frame_set_issues`](@ref) for more details on this check).
 
 The function returns a list of messages that describe any issues found with the grid. If a region has a problem over several phases of boundary conditions, it is reported only once to make the message list easier to parse. If there are no issues, an empty list is returned and the check has passed.
 """
@@ -77,10 +79,17 @@ function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
     if isempty(messages)
         append!(messages, coverage_issues(grid, problem))
         append!(messages, domain_issues(grid, problem))
+        append!(messages, region_overlaps(grid, problem))
     end
 
     # A nonlocal average must have a weighted-averaging kernel with a(n effective) radius bigger than the largest cell (otherwise the behaviour within this cell would be local).
     append!(messages, nonlocal_grid_issues(grid, problem))
+
+    # The direction of a shear load should not be close-to-parallel to the normal of any facet it is acting on.
+    if isempty(messages)
+        append!(messages, shear_direction_issues(grid, problem))
+        append!(messages, frame_set_issues(grid, problem))
+    end
 
     # A region named in several phases is reported once to make the message list easier to parse.
     return unique(messages)
@@ -155,15 +164,14 @@ end
 """
     cell_set_cells(grid, domain)
 
-XXXX Return the cells of the cell set `domain` of `grid` as a `Set`, or every cell of
-`grid` when `domain` is `nothing` (which is how both a term and a field say that they
-cover the whole body).
+This function returns the cells that belong to a `domain` in the `grid` as a set. If `domain` is nothing then a set with all of the cells is returned.
 """
 function cell_set_cells(grid::Ferrite.AbstractGrid, domain::Union{Symbol,Nothing})
+    # If the domain is nothing, all of the cells are in the set
     if domain === nothing
         return Set(1:Ferrite.getncells(grid))
     end
-    # Ferrite keys its sets by strings, while Hamersley names them with symbols.
+    # Ferrite uses strings to indicate the names of sets of cells, but Hamersley uses Symbols, so there is a conversion before they are passed to Ferrite. The result is then returned as a Set.
     return Set(Ferrite.getcellset(grid, String(domain)))
 end
 
@@ -197,24 +205,20 @@ volume_terms(equation::Equation) =
 """
     coverage_issues(grid, problem)
 
-XXXX Return a message for every equation of `problem` that has volume terms, but none on
-some of the cells of `grid` on which its test field is defined (every cell, or the cells
-of the field's domain, see `Field`'s `on`). The equation's rows there (those of the test
-field's degrees of freedom on those cells) would receive nothing from the body, which is
-usually a material given on cell sets that leave a gap. Cells off the test field's
-domain carry none of its degrees of freedom, so they need no term.
+This function checks whether all of the (volume terms of the) equations declared in `problem` are defined over the cells which make up the `domain` for which its corresponding field is defined.
 """
 function coverage_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    # Create the messages array
     messages = String[]
+    # Loop through every equation specified in the problem
     for equation in problem.equations
+        # Get the volume terms of the equation. If there are none, continue to the next equation.
         terms = volume_terms(equation)
         if isempty(terms)
             continue
         end
 
-        # The cells the equation must cover are those of its test field's domain (an
-        # undeclared test field is reported by the formulation verification, so we take
-        # every cell for it here).
+        # We get all of the cells that are covered by a given field's domain. If it is undeclared, we take the entire grid.
         field = field_by_name(problem, test_field(equation))
         required = if field === nothing
             Set(1:Ferrite.getncells(grid))
@@ -222,9 +226,11 @@ function coverage_issues(grid::Ferrite.AbstractGrid, problem::Problem)
             field_cells(grid, field)
         end
 
-        # The cells no volume term reaches, of which we name the first few.
+        # If there are cells that don't have any volume term being integrated over them, then we report an error. We only do this ffor the first few, as this is sufficient to diagnose an issue.
         covered = reduce(union, [term_cells(grid, term) for term in terms])
+        # The uncovered cells (which are the problematic ones) are the difference between the required cells and those that we have verified to be covered.
         uncovered = sort!(collect(setdiff(required, covered)))
+        # If there are any entries in the uncovered set, then we report the error.
         if !isempty(uncovered)
             shown = join(first(uncovered, 5), ", ")
             more = length(uncovered) > 5 ? ", …" : ""
@@ -243,27 +249,23 @@ end
 """
     domain_issues(grid, problem)
 
-XXXX Return a message for every term of `problem` (natural conditions included) that
-reads a field defined on part of the body (see [`term_fields`](@ref)) but does not stay on
-the field's domain: a volume term restricted to a cell set with cells outside the domain,
-or a term on a facet set none of whose facets belongs to a cell of the domain.
-
-A volume term written without `on` is reported by the formulation verification instead
-(see [`verification_field_domains`](@ref)), since that needs no grid. A facet set may reach
-beyond the domain: a set drawn around the whole specimen acts on the part of it that bounds
-the domain, and only a set with no facet there at all is a mistake.
+This function checks that for all of the terms that are found in a `problem`, the cells and facets over which the field is defined are coherent with the declared domain for that field.
 """
 function domain_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    # Get the messages array
     messages = String[]
+    # Get the relevant kinematic assumption made for the problem
     assumption = kinematic_assumption(problem)
+    # Loop through all of the labels/test fields/terms of the problem
     for (label, test_field, term, _) in tested_terms(problem)
+        # Get the domain of the term
         domain = term_domain(term)
+        # If the domain is nothing, continue on to the next term (we automatically have full coverage)
         if domain === nothing
             continue
         end
 
-        # The restricted fields the term reads, with the cells of their domains.
-        # (Undeclared fields are reported by the formulation verification, and skipped.)
+        # Here we only need to consider the "restricted" fields, that is those that are only defined on part of the grid.
         fields_read = [
             field_by_name(problem, name) for
             name in term_fields(term, test_field, assumption)
@@ -272,11 +274,14 @@ function domain_issues(grid::Ferrite.AbstractGrid, problem::Problem)
             field for
             field in fields_read if field !== nothing && field_domain(field) !== nothing
         ]
+        # Now, we loop through each restricted field
         for field in restricted
+            # Get the cells that are inside the field's domain.
             inside = field_cells(grid, field)
 
-            # A volume term must lie inside the domain, cell by cell.
+            # For a given term in the field, check if it is a volume term.
             if is_volume_term(term)
+                # Check if the term is outside the field's domain. If it is, we report an error message.
                 outside = length(setdiff(term_cells(grid, term), inside))
                 if outside > 0
                     push!(
@@ -288,9 +293,11 @@ function domain_issues(grid::Ferrite.AbstractGrid, problem::Problem)
                     )
                 end
 
-            # A term on facets must reach the domain through at least one facet.
+            # In the case that the term is on a facet, it has to be on at at least one facet that is on the boundary of the domain.
             elseif is_boundary_term(term)
+                # Get the list of facets that belong to the domain
                 facets = Ferrite.getfacetset(grid, String(domain))
+                # If there is no facet that is part of the boundary of the domain, then throw an error.
                 if !any(facet -> first(facet.idx) in inside, facets)
                     push!(
                         messages,
@@ -309,28 +316,24 @@ end
 """
     region_overlaps(grid, problem)
 
-XXXX Return a message for every pair of volume terms of one equation that look like
-materials
-given on overlapping cell sets: both restricted to cell sets that share cells, with the
-same test side, and with fluxes that are the same output of a law (of two bindings, or of
-one given twice). This is reported as a warning, since a composite (reinforcement smeared
-over a matrix, say) is written the same way.
+Report each pair of volume terms in one equation that play the same material role
+on shared cells. A term without an explicit domain covers the whole grid.
 """
 function region_overlaps(grid::Ferrite.AbstractGrid, problem::Problem)
+    # Get the message vector
     messages = String[]
+    # Loop through each equation in the problem
     for equation in problem.equations
-        terms = [term for term in volume_terms(equation) if term_domain(term) !== nothing]
+        terms = volume_terms(equation)
         for (k, a) in enumerate(terms), b in terms[(k + 1):end]
-            if !plays_same_material_role(a, b)
-                continue
-            end
+            plays_same_material_role(a, b) || continue
             shared = intersect(term_cells(grid, a), term_cells(grid, b))
             if !isempty(shared)
                 push!(
                     messages,
-                    "equation $(equation_name(equation)) integrates two materials on " *
-                        "the $(length(shared)) cell(s) shared by $(term_domain(a)) and " *
-                        "$(term_domain(b)); their contributions add there",
+                    "equation $(equation_name(equation)) has overlapping material terms " *
+                        "on $(length(shared)) cell(s) shared by $(something(term_domain(a), "the whole grid")) " *
+                        "and $(something(term_domain(b), "the whole grid"))",
                 )
             end
         end
@@ -342,21 +345,23 @@ end
 """
     plays_same_material_role(a, b)
 
-XXXX Return `true` when the terms `a` and `b` pair the same test side with the same
-output of a law, or both with an inertial force, as the materials of different parts of one
-body do (and as one material given twice does).
+This function returns `true` when `a` and `b` are doing the same thing in some sense (specifically they are pairing the same test functions with the same output/inertia etc).
 """
 function plays_same_material_role(a::Term, b::Term)
+    # Get the two fluxes associated with a and b
     flux_a, flux_b = term_flux(a), term_flux(b)
+    # Check whether the fluxes are being tested against the same expression
     same_test = isequal(term_test(a), term_test(b))
 
-    # The inertia of two materials plays the same role when it is tested alike.
+    # We also check the case that the fluxes are inertias. If they are we return that it's the same test (in a weak form sense)
     if flux_a isa InertialForce && flux_b isa InertialForce
         return same_test
     end
+    # If we don't have both fluxes as constitutive outputs, then we can return false (we're not overlapping two things that shouldn't be overlapped)
     if !(flux_a isa ConstitutiveOutput && flux_b isa ConstitutiveOutput)
         return false
     end
+    # If the outputs have the same name (e.g. both sigma, we take out it that they are the same thing and therefore we need to return that fact)
     same_output = flux_a.name === flux_b.name
     return same_test && same_output
 end
@@ -365,21 +370,25 @@ end
 """
     nonlocal_grid_issues(grid, problem)
 
-XXXX Return a message for every nonlocal average of `problem` whose interaction radius is no
-larger than the largest cell of `grid`: its neighbourhood would hold only the points of one
-or two cells, so the average would not be resolved (a radius of several cells is usual).
+This function checks whether any of the cells in `grid` are too big to allow nonlocal effects to occur, by finding the largest cell diameter and then checking that all of the effective radii of the averaging kernels are larger than this diameter.
 """
 function nonlocal_grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    # Get the message array
     messages = String[]
+    # Get the nonlocal averaging kernels that will be used
     averages = nonlocal_averages(problem)
+    # If there are no averages, there is no problem
     if isempty(averages)
         return messages
     end
 
-    # One measure of the mesh serves every average.
+    # Get the largest cell diameter.
     h = largest_cell_diameter(grid)
+    # Loop through all of the averageing kernels
     for average in averages
+        # Get the effective radius of the kernel
         R = interaction_radius(average.kernel)
+        # If the radius is smaller than the biggest cell diameter, throw an error (because this cell won't experience any nonlocal behaviour)
         if R <= h
             push!(
                 messages,
@@ -395,12 +404,16 @@ end
 """
     largest_cell_diameter(grid)
 
-XXXX Return the largest distance between two nodes of any cell of `grid`.
+This function returns the largest distance between any two nodes of an cell that belongs to `grid`. This is the largest possible interpretation of "diameter".
 """
 function largest_cell_diameter(grid::Ferrite.AbstractGrid)
+    # Assume the diamater starts at zero
     h = 0.0
+    # Loop through each cell in the grid
     for cell_index in 1:Ferrite.getncells(grid)
+        # Get the coordinates of the nodes of the curent cell
         coordinates = Ferrite.getcoordinates(grid, cell_index)
+        # Go through all the pairs of nodes and find the largest distance in the Euclidian norm
         for a in coordinates, b in coordinates
             h = max(h, norm(a - b))
         end
@@ -469,9 +482,7 @@ end
 """
     validate_grid(grid, problem)
 
-XXXX Throw an `ArgumentError` listing every issue of `problem` on `grid` (see
-[`grid_issues`](@ref)), and warn of every pair of materials given on overlapping cell sets
-(see [`region_overlaps`](@ref)).
+Throw an `ArgumentError` listing all issues returned by [`grid_issues`](@ref).
 """
 function validate_grid(grid::Ferrite.AbstractGrid, problem::Problem)
     # We report every issue at once, rather than only the first.
@@ -479,10 +490,303 @@ function validate_grid(grid::Ferrite.AbstractGrid, problem::Problem)
     if !isempty(messages)
         throw(ArgumentError(join(messages, "\n")))
     end
+    return nothing
+end
 
-    # An overlap may be intended, so it does not stop the compilation.
-    for message in region_overlaps(grid, problem)
-        @warn message
+
+# ---------------------------------------------------------------------------------------- #
+# ----------------------------------- Shear directions ----------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    MINIMUM_SHEAR_PROJECTION
+
+XXXX The smallest length that the projection of a unit shear direction onto a facet may
+have, ``\\lVert (I - n_0 \\otimes n_0) \\, \\hat{d} \\rVert``, which is the sine of the
+angle between the direction and the normal. Below it (an angle of about half a degree) the
+direction of the projection is decided by round-off and by the faceting of a curved
+surface rather than by the user, so the grid check reports it.
+"""
+const MINIMUM_SHEAR_PROJECTION = 1.0e-2
+
+
+"""
+    shear_direction_issues(grid, problem)
+
+XXXX Return a message for every natural condition on [`Tangential`](@ref) components with a
+direction ``d`` whose projection onto some facet of its region is too short to have a
+direction of its own (see [`MINIMUM_SHEAR_PROJECTION`](@ref)): ``d`` (nearly) parallel to
+the normal there. The normals are the lifted reference normals at the points of a facet
+quadrature rule, as the kernels see them, and the message names the region and the facet
+where the projection is shortest.
+"""
+function shear_direction_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    reduction = dimensional_reduction(problem)
+    facet_sets = Ferrite.getfacetsets(grid)
+    for bc in written_conditions(problem)
+        # Only shear loads with a direction, on facet sets that the grid has, are checked
+        # (a missing set, and a direction of zero length, are reported elsewhere).
+        selection = bc_components(bc)
+        name = facet_set_name(bc_region(bc))
+        if !(bc isa NaturalBC && selection isa Tangential) ||
+            selection.direction === nothing ||
+            name === nothing ||
+            !haskey(facet_sets, String(name)) ||
+            all(iszero, selection.direction)
+            continue
+        end
+
+        # The unit direction d̂, and the facet where its projection is shortest.
+        d = Vec{PHYSICAL_DIMENSION}(selection.direction)
+        d_hat = d / norm(d)
+        shortest, worst = Inf, nothing
+        for facet in facet_sets[String(name)]
+            for n in lifted_facet_normals(grid, facet, reduction)
+                length_of_projection = norm(projected_direction(d_hat, n))
+                if length_of_projection < shortest
+                    shortest, worst = length_of_projection, facet
+                end
+            end
+        end
+
+        # A projection shorter than the tolerance has no reliable direction.
+        if worst !== nothing && shortest < MINIMUM_SHEAR_PROJECTION
+            cell, local_facet = worst.idx
+            push!(
+                messages,
+                "the shear direction $(selection.direction) of a natural condition on " *
+                    "field $(bc_field(bc)) on $(region_label(bc_region(bc))) is (nearly) " *
+                    "parallel to the normal of facet $local_facet of cell $cell, so its " *
+                    "projection onto the face has no direction; choose a direction that " *
+                    "lies along the face",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    lifted_facet_normals(grid, facet, reduction)
+
+XXXX Return the outward reference normals of the facet `facet` of `grid`, lifted into three
+dimensions by `reduction`, at the points of a facet quadrature rule of degree 2 (enough to
+see a curved facet of a quadratic cell turn).
+"""
+lifted_facet_normals(
+    grid::Ferrite.AbstractGrid,
+    facet::Ferrite.FacetIndex,
+    reduction::AbstractDimensionalReduction,
+) = last.(lifted_facet_points(grid, facet, reduction))
+
+
+"""
+    lifted_facet_points(grid, facet, reduction)
+
+XXXX Return the reference positions and outward reference normals of the facet `facet` of
+`grid`, each lifted into three dimensions by `reduction` as the kernels lift them, as
+pairs, at the points of a facet quadrature rule of degree 2.
+"""
+function lifted_facet_points(
+    grid::Ferrite.AbstractGrid,
+    facet::Ferrite.FacetIndex,
+    reduction::AbstractDimensionalReduction,
+)
+    # The facet's geometry is that of its cell, described by the cell's own interpolation.
+    cell_index, local_facet = facet.idx
+    cell = Ferrite.getcells(grid, cell_index)
+    geometry = Ferrite.geometric_interpolation(typeof(cell))
+    rule = Ferrite.FacetQuadratureRule{Ferrite.getrefshape(cell)}(2)
+    values = Ferrite.FacetValues(rule, geometry, geometry)
+    coordinates = Ferrite.getcoordinates(grid, cell_index)
+    Ferrite.reinit!(values, cell, coordinates, local_facet)
+
+    # Each position and normal is lifted as the kernels lift it.
+    axes = Val(mesh_axes(reduction))
+    points = [
+        (
+            embed_vector(Ferrite.spatial_coordinate(values, point, coordinates), axes),
+            lift_normal(reduction, Ferrite.getnormal(values, point)),
+        ) for point in 1:Ferrite.getnquadpoints(values)
+    ]
+    return points
+end
+
+
+# ---------------------------------------------------------------------------------------- #
+# --------------------------------- Frames of facet sets --------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    FRAME_TOLERANCE
+
+XXXX The tolerance with which the grid check compares the normals of a set for flatness,
+and the tangent of a [`PrescribedFrame`](@ref) with a unit vector normal to the facet (and,
+on a two-dimensional mesh, in its plane).
+"""
+const FRAME_TOLERANCE = 1.0e-6
+
+
+"""
+    frame_set_issues(grid, problem)
+
+XXXX Return a message for every natural condition of `problem` whose tangential components
+are written in a frame (see [`FrameComponents`](@ref)) that gives no first tangent, or an
+unreliable one, somewhere on its facet set in `grid`, naming the frame and the first facet
+where it fails (see [`frame_issues_at`](@ref) and [`automatic_frame_issue`](@ref)). A
+condition on the normal component alone needs no tangent and is not checked.
+"""
+function frame_set_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    reduction = dimensional_reduction(problem)
+    facet_sets = Ferrite.getfacetsets(grid)
+    for bc in written_conditions(problem)
+        # Only natural conditions on tangential frame components of a well-formed frame,
+        # on facet sets that the grid has, are checked.
+        selection = bc_components(bc)
+        name = facet_set_name(bc_region(bc))
+        if !(bc isa NaturalBC && selection isa FrameComponents) ||
+            !selects_tangential(selection) ||
+            !isempty(frame_issues(selection.frame)) ||
+            name === nothing ||
+            !haskey(facet_sets, String(name))
+            continue
+        end
+        facets = facet_sets[String(name)]
+        label =
+            "the frame $(frame_label(selection.frame)) of a natural condition on field " *
+            "$(bc_field(bc)) on $(region_label(bc_region(bc)))"
+
+        # An automatic frame is checked over the whole set at once.
+        if selection.frame isa AutomaticFrame
+            issue = automatic_frame_issue(grid, facets, reduction)
+            if issue !== nothing
+                push!(messages, "$label $issue")
+            end
+            continue
+        end
+
+        # Any other frame is checked point by point, and reported at its first failure.
+        # The frame is built on the user's normal ν = s N, as the kernels build it.
+        rule = frame_tangent_rule(selection.frame, reduction)
+        axes = mesh_axes(reduction)
+        s = normal_sign(sign_convention(problem))
+        failure = nothing
+        for facet in facets, (X, n) in lifted_facet_points(grid, facet, reduction)
+            issue = frame_issues_at(rule, s*n, X, axes)
+            if issue !== nothing
+                cell, local_facet = facet.idx
+                failure = "$issue (facet $local_facet of cell $cell)"
+                break
+            end
+        end
+        if failure !== nothing
+            push!(messages, "$label $failure")
+        end
+    end
+    return messages
+end
+
+
+"""
+    automatic_frame_issue(grid, facets, reduction)
+
+XXXX Return a description of why an [`AutomaticFrame`](@ref) cannot be used on the facets
+`facets` of `grid`, or `nothing`. On a mesh of fewer than three dimensions it always can.
+On a three-dimensional mesh the set must be flat, its normals all within
+[`FRAME_TOLERANCE`](@ref) of each other, and all choose the same dominant axis (see
+[`cyclic_tangent`](@ref)), or its first tangent would jump from facet to facet.
+"""
+function automatic_frame_issue(
+    grid::Ferrite.AbstractGrid,
+    facets,
+    reduction::AbstractDimensionalReduction,
+)
+    if length(mesh_axes(reduction)) < 3
+        return nothing
+    end
+    first_normal = nothing
+    for facet in facets, n in lifted_facet_normals(grid, facet, reduction)
+        if first_normal === nothing
+            first_normal = n
+        elseif norm(n - first_normal) > FRAME_TOLERANCE ||
+            dominant_axis(n) != dominant_axis(first_normal)
+            return "chooses its tangents from the normal of a flat set, but the normals " *
+                   "of this set differ; give a ReferenceAxisFrame, a CylindricalFrame or a " *
+                   "PrescribedFrame"
+        end
+    end
+    return nothing
+end
+
+
+"""
+    frame_issues_at(rule, n, X, axes)
+
+XXXX Return a description of why the [`AbstractTangentRule`](@ref) `rule` of a frame gives
+no reliable first tangent at a point with lifted reference position `X` and lifted
+reference normal `n`, on a mesh whose axes are `axes`, or `nothing`: an axis (nearly)
+parallel to the normal, a point on the axis of a cylinder or a facet in one of its radial
+planes, a prescribed tangent that is not three numbers, not of unit length or not normal to
+the facet, or, on a two-dimensional mesh, a tangent off the plane.
+"""
+function frame_issues_at(rule::AbstractTangentRule, n::Vec, X::Vec, axes::Tuple)
+    issue = tangent_rule_issue(rule, n, X)
+    if issue !== nothing
+        return issue
+    end
+
+    # On a two-dimensional mesh the first tangent stays in the plane, so that the second
+    # is the direction off it.
+    t_1 = first_tangent(rule, n, X)
+    off_plane = Tuple(k for k in 1:PHYSICAL_DIMENSION if !(k in axes))
+    if length(axes) == 2 && any(k -> abs(t_1[k]) > FRAME_TOLERANCE, off_plane)
+        return "gives a first tangent $(Tuple(t_1)) off the plane of the mesh, which " *
+               "lies along the axes $axes"
+    end
+    return nothing
+end
+
+
+"""
+    tangent_rule_issue(rule, n, X)
+
+XXXX Return a description of why `rule` gives no reliable first tangent at a point with
+lifted position `X` and normal `n`, before any tangent is computed, or `nothing`.
+"""
+tangent_rule_issue(::AbstractTangentRule, ::Vec, ::Vec) = nothing
+
+function tangent_rule_issue(rule::ShearDirection, n::Vec, ::Vec)
+    d_hat = rule.d / norm(rule.d)
+    if norm(projected_direction(d_hat, n)) < MINIMUM_SHEAR_PROJECTION
+        return "has an axis (nearly) parallel to the normal, so its projection onto the " *
+               "face has no direction"
+    end
+    return nothing
+end
+
+function tangent_rule_issue(rule::CylindricalTangent, n::Vec, X::Vec)
+    θ = rule.a × (X - rule.o)
+    if iszero(norm(θ))
+        return "has no circumferential direction at the point $(Tuple(X)) on its axis"
+    elseif norm(projected_direction(θ / norm(θ), n)) < MINIMUM_SHEAR_PROJECTION
+        return "has a circumferential direction (nearly) parallel to the normal (the " *
+               "facet lies in a radial plane), so it gives no tangent"
+    end
+    return nothing
+end
+
+function tangent_rule_issue(rule::PrescribedTangent, n::Vec, X::Vec)
+    t = rule.f(X, n)
+    if length(t) != PHYSICAL_DIMENSION
+        return "returns $(length(t)) number(s), not the three of a first tangent"
+    end
+    t_1 = Vec{PHYSICAL_DIMENSION}(NTuple{PHYSICAL_DIMENSION,Float64}(Tuple(t)))
+    if abs(norm(t_1) - 1) > FRAME_TOLERANCE
+        return "returns a first tangent $(Tuple(t_1)) that is not of unit length"
+    elseif abs(t_1 ⋅ n) > FRAME_TOLERANCE
+        return "returns a first tangent $(Tuple(t_1)) that is not normal to the facet"
     end
     return nothing
 end

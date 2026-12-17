@@ -887,8 +887,10 @@ end
 XXXX Return a message if `bc` targets an undeclared field; acts on a kind of region it
 cannot act on; targets a trace that the weak form does not produce; pairs a quantity with a
 trace it is not conjugate to; cannot be imposed by the field's interpolation; selects
-components badly; has a value of the wrong shape; depends on the solution in a way its
-category does not allow; or, in strict mode, has a negative [`Robin`](@ref) coefficient.
+components badly (including a [`Tangential`](@ref) selection that cannot hold on its
+mesh, see [`tangential_issues`](@ref)); has a value of the wrong shape; depends on the
+solution in a way its category does not allow; or, in strict mode, has a negative
+[`Robin`](@ref) coefficient.
 """
 function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryCondition)
     messages = String[]
@@ -956,11 +958,27 @@ function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryC
     # checked against the field it was written on.
     append!(messages, verification_condition_value(bc, written, location))
 
+    # A tangential selection must make sense on the mesh the reduction describes, and a
+    # coefficient split along the normal needs a vector trace to split.
+    label = "$(condition_label(bc)) on field $(bc_field(bc)) $location"
+    for issue in tangential_issues(bc, dimensional_reduction(problem))
+        push!(messages, "$label $issue")
+    end
+    assumption = kinematic_assumption(problem)
+    for issue in normal_tangential_issues(bc, field_shape(written), assumption)
+        push!(messages, "$label $issue")
+    end
+    for issue in frame_component_issues(bc, written, dimensional_reduction(problem))
+        push!(messages, "$label $issue")
+    end
+
     # A positive Robin coefficient resists; a negative one pushes the trace away from its
     # reference, which is almost never physical (a negative stiffness has its uses, so
     # only strict mode reports it).
     value = bc_value(bc)
-    if problem.strict_boundaries && value isa Robin && value.coefficient < 0.0
+    if problem.strict_boundaries &&
+        value isa Robin &&
+        any(<(0.0), coefficient_values(value.coefficient))
         push!(
             messages,
             "value of $(condition_label(bc)) on field $(bc_field(bc)) $location has a " *
@@ -1000,7 +1018,7 @@ function verification_condition_value(
     end
 
     # The value (or the reference value of a Robin condition) must have the right shape.
-    shape = selected_shape(full_shape, components)
+    shape = condition_value_shape(bc, full_shape)
     for issue in prescription_shape_issues(bc_value(bc), shape)
         push!(messages, "value of $label $issue")
     end
