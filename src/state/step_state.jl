@@ -491,11 +491,14 @@ end
 
 """
     begin_step!(state, step)
+    begin_step!(state, step, constraints)
 
 XXXX Start solving `step`: fill each field of the iterate with its integrator's
 [`predictor!`](@ref), restart every constitutive law from its state at ``t_n``, and take the
-lagged snapshots from it. Essential values at ``t_{n+1}`` are applied to the iterate by the
-constraint handler, which is not yet built.
+lagged snapshots from it. Given the [`PhaseConstraints`](@ref) of the phase the step
+belongs to, the essential values at ``t_{n+1}`` then overwrite the prediction on the
+constrained degrees of freedom (see [`apply_essential_values!`](@ref)), so that the
+iterate satisfies them before the first Newton iteration.
 """
 function begin_step!(state::StepState, step::TimeStep)
     check_step_start(state, step)
@@ -511,6 +514,14 @@ function begin_step!(state::StepState, step::TimeStep)
         state.lagged.constitutive_law_states,
         state.iterate.constitutive_law_states
     )
+    return state
+end
+
+function begin_step!(state::StepState, step::TimeStep, constraints::PhaseConstraints)
+    # The prediction is made first, and the essential values at the end of the step then
+    # take its place on the degrees of freedom they constrain.
+    begin_step!(state, step)
+    apply_essential_values!(state.iterate.solution, constraints, end_time(step))
     return state
 end
 

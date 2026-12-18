@@ -205,7 +205,8 @@ end
 
 """
     GlobalAssembly(problem, state, dofhandler; phase = 1, block_selection = FullTangent(),
-                   cache_affine_terms = true, tasks = Threads.nthreads())
+                   cache_affine_terms = true, tasks = Threads.nthreads(),
+                   constraints = nothing)
 
 XXXX Everything the global assembly of `problem` in one phase of its schedule keeps from one
 assembly to the next: the class kernels of the variable part of the tangent (and of every
@@ -218,7 +219,9 @@ written in the equations and the boundary terms of the natural conditions that a
 that phase alone (see [`tested_terms`](@ref)), so a change of phase needs the assembly of
 the new phase. The sparsity pattern is that of every phase together (see
 [`coupling_matrix`](@ref)), so the global arrays of one phase fit the assembly of any other,
-and the `StepState`, whose points are laid out for every phase, is shared by them all.
+and the `StepState`, whose points are laid out for every phase, is shared by them all. When
+the [`ProblemConstraints`](@ref) `constraints` are given, the pattern also holds the
+entries that condensing their affine constraints writes (see [`allocate_pattern`](@ref)).
 
 With `cache_affine_terms = false`, every term's tangent is assembled at every assembly: the
 same tangent, at a higher cost, which is what the tests compare the cached pieces with.
@@ -258,6 +261,7 @@ function GlobalAssembly(
     block_selection::AbstractBlockSelection=FullTangent(),
     cache_affine_terms::Bool=true,
     tasks::Integer=Threads.nthreads(),
+    constraints::Union{Nothing,ProblemConstraints}=nothing,
 )
     # The phase is given by name or position; we keep its position.
     phase_position = phase_index(problem, phase)
@@ -285,7 +289,7 @@ function GlobalAssembly(
     # that two terms that happen to share a label cannot be confused.
     is_cached = member -> cache_affine_terms && is_cached_term(member.term, problem)
 
-    prototype = allocate_pattern(problem, dofhandler, block_selection)
+    prototype = allocate_pattern(problem, dofhandler, block_selection; constraints)
     role = ordinary_role(block_selection; phase=phase_position, cached=is_cached)
     kernels = group_kernels(problem, state, dofhandler, role)
 
@@ -327,16 +331,20 @@ end
 
 
 """
-    allocate_pattern(problem, dofhandler, blocks)
+    allocate_pattern(problem, dofhandler, blocks; constraints = nothing)
 
 XXXX Return an empty tangent whose sparsity pattern holds the blocks that the graph of
-`problem`
-couples ([`coupling_matrix`](@ref)) and that the block selection `blocks` keeps.
+`problem` couples ([`coupling_matrix`](@ref)) and that the block selection `blocks` keeps,
+and, when the [`ProblemConstraints`](@ref) `constraints` are given, the entries that
+condensing the affine constraints of every phase writes (Ferrite's
+`add_constraint_entries!`): the pattern is built once for every phase. Affine constraints
+between the components of one node need none beyond the element's; periodic ones do.
 """
 function allocate_pattern(
     problem::Problem,
     dofhandler::Ferrite.DofHandler,
-    blocks::AbstractBlockSelection,
+    blocks::AbstractBlockSelection;
+    constraints::Union{Nothing,ProblemConstraints}=nothing,
 )
     # The coupling is in the problem's order of fields; the handler's may differ.
     names = field_names(problem)
@@ -346,7 +354,14 @@ function allocate_pattern(
     if blocks isa BlockDiagonalTangent
         coupling = coupling .& Matrix{Bool}(LinearAlgebra.I, size(coupling))
     end
-    return Ferrite.allocate_matrix(SparseMatrixCSC{Float64,Int}, dofhandler; coupling)
+    pattern = Ferrite.init_sparsity_pattern(dofhandler)
+    Ferrite.add_sparsity_entries!(pattern, dofhandler; coupling)
+    if constraints !== nothing
+        for handler in unique(phase.handler for phase in constraints.phases)
+            Ferrite.add_constraint_entries!(pattern, handler)
+        end
+    end
+    return Ferrite.allocate_matrix(SparseMatrixCSC{Float64,Int}, pattern)
 end
 
 

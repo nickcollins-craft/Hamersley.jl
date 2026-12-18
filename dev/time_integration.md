@@ -86,10 +86,10 @@ term is treated explicitly (an IMEX scheme evaluating a coupling at ``t_n``), an
 `Previous(Previous(…))` is rejected, since older levels belong to the integrator. The
 verification rejects a previous value on the test side, and one of a vertex that depends on
 no field.
-- **History requirements** are read off the graph by `history_requirements(problem)`,
+- YYYY **History requirements** are read off the graph by `history_requirements(problem)`,
 which is what the compile step allocates. Every field keeps its value at ``t_n`` and the
-orders its integrator needs (`history_levels`: none for `QuasiStatic`, 0 for
-`BackwardEuler`, 0 to 2 for `Newmark`). A `Rate` needs its vertex at the levels of the
+orders its integrator needs (`history_levels`: none for `Steady`, those of its rate scheme
+for `QuasiStatic`, 0 for `BackwardEuler`, 0 to 2 for `Newmark`). A `Rate` needs its vertex at the levels of the
 integrator that integrates it, and a `Previous` its vertex's value (or, around a rate, that
 order). Where the history lives depends on the vertex:
   - a vertex built from the fields by operators alone (`is_kinematic`) has its value at
@@ -172,9 +172,39 @@ Problem(;
 )
 ```
 
-A field left out has no integrator, and a `Rate` that it would integrate is a verification
-error rather than a silent zero: a forgotten integrator is the likelier explanation. A
-steady solve of a problem with rates says so, by giving its fields `QuasiStatic()`.
+YYYY A field left out has no integrator, and a `Rate` that it would integrate is a
+verification error rather than a silent zero: a forgotten integrator is the likelier
+explanation. A steady solve of a problem with rates says so, by giving its fields
+`Steady()`.
+
+YYYY The unknowns of a rigid body (its translations and rotations, which are global
+unknowns; see the boundary-condition design page) are given an integrator in the same
+way, under the body's name, so that a `PrescribedRate` on a platen and the rates of the
+body itself are integrated like those of a field.
+
+### Quasi-static and steady
+
+YYYY Two integrators describe analyses without inertia, and they differ in what they do
+with rates.
+
+- YYYY **`QuasiStatic(; rates = BackwardEuler())`**: inertia is neglected, but every other
+  rate is real, computed by the scheme the integrator carries, whose history it keeps.
+  This is what "quasi-static" means in solid mechanics: the body is loaded slowly enough
+  that its inertia does not matter, but not so slowly that its viscosity does not. A
+  Kelvin–Voigt law reads ``\dot{ε}``, a Biot-type mass balance reads ``∇ \cdot \dot{u}``,
+  a dashpot on the boundary reads ``\dot{u}``, and a `PrescribedRate` moves the boundary
+  at a given rate, all with the integrator's own rate factor. The verification refuses an
+  `inertia(...)` term whose acceleration a quasi-static field would integrate, since
+  neglecting it is the integrator's one assumption.
+- YYYY **`Steady()`**: every rate is zero, so its rate factor is zero and it keeps no
+  history. It is for a steady solve of a formulation written with rate terms: the steady
+  seepage that sets the pore pressures before a consolidation analysis, or the fully
+  relaxed response of a viscoelastic body. A `PrescribedRate`, and a `Robin` value of a
+  rate, cannot act on a steady field, since there is nothing to integrate them with.
+
+YYYY When nothing reads a rate, both give the static solution. `Steady()` is then the
+cheaper choice, since it keeps no history; `QuasiStatic()` is needed as soon as anything,
+the boundary included, is given as a rate.
 
 A `Rate` of a field operator uses the integrator of its field. A `Rate` of a derived vertex
 uses the integrator of the fields it depends on; when they differ (``\dot{J}`` of a vertex
@@ -194,10 +224,28 @@ boundary needs.
 | `evaluation_point(…)` | residual at ``(α_f, α_m)``; ``(1, 1)`` for one-point schemes |
 | `update_history!(…, history, x, step)` | next history from converged ``x_{n+1}`` |
 
-The same functions serve every place that needs a rate: field operators (per degree of
+YYYY The same functions serve every place that needs a rate: field operators (per degree of
 freedom), derived vertices (per quadrature point), and `PrescribedRate` on a boundary (per
 constrained degree of freedom), so that the bulk and the boundary are integrated by the same
-update, as the boundary-condition page asks.
+update, as the boundary-condition page asks. On the boundary the update is turned round:
+a prescribed rate ``x^{(k)}_{n+1} = f(X, t_{n+1})`` fixes the constrained value
+
+```math
+x_{n+1} = \frac{f(X, t_{n+1}) - h_n}{a_k},
+```
+
+YYYY with ``h_n`` from the field's own history, so that the constrained degrees of freedom
+need no history of their own, and their rates, as the integrator computes them when the
+step is committed, are those prescribed. Under `Steady()` the factor ``a_k`` is zero, which
+is why a prescribed rate is refused there.
+
+YYYY When the phase of a `PrescribedRate` is entered (`enter_phase!`), the constrained
+degrees of freedom of the field's history are given its `initial` value, its
+`initial_rate` for an order-2 rate, and the prescribed rate itself at its own order when
+the history keeps that order. The last matters to an integrator whose history holds the
+highest rate (Newmark holds the acceleration): without it, the first step's ``h_n`` would
+read a rate the boundary never had. On a normal or tangential selection these are written
+as the least change to the history that satisfies the condition's rows.
 
 With the evaluation point the chain rule reads, for an input built from ``x``,
 ``∂x_{n+α_f}/∂x_{n+1} = α_f`` and ``∂\ddot{x}_{n+α_m}/∂x_{n+1} = α_m a``, and it is still
@@ -250,7 +298,7 @@ that every field belongs to exactly one group.
 These were agreed in discussion and are recorded here so that they are not reopened by
 accident.
 
-1. **Affinity and `Previous`.** `Previous(v)` is constant in the unknowns, so it is affine.
+YYYY 1. **Affinity and `Previous`.** `Previous(v)` is constant in the unknowns, so it is affine.
 The worry was a previous value entering the slope (the iterate multiplied by a previous
 value), which would change the slope every step and leave a cached factorisation stale. That
 cannot happen silently: the only vertices that combine several inputs, laws and kinematic
@@ -258,6 +306,16 @@ maps, declare their affinity jointly in all their inputs, previous values includ
 slope that depends on one already makes the declaration false. 2. **Multistage and explicit
 schemes** are out of scope for this design, but it should not rule them out. A DIRK scheme
 needs stage values in the history and laws given the state at the start of the step, which
-`state_n` and `TimeStep` already allow for. An explicit scheme changes the unknown from
-``x_{n+1}`` to ``\ddot{x}_n`` and assembles no stiffness, so it would be a strategy of its
-own rather than an integrator.
+`state_n` and `TimeStep` already allow for. The constrained degrees of freedom then need a
+value at every stage too: a prescribed rate gives ``u_i = u_n + Δt \sum_j a_{ij} f(X, t_n +
+c_j Δt)`` at stage ``i``, with the scheme's own coefficients, so that the boundary is
+integrated by the same scheme as the bulk at every stage. An explicit scheme changes the
+unknown from ``x_{n+1}`` to ``\ddot{x}_n`` and assembles no stiffness, so it would be a
+strategy of its own rather than an integrator. 3. **Quasi-static means that inertia is
+neglected, not rates.** Whether a field has inertia is decided by its weak form (an
+`inertia(...)` term) and checked against its integrator; how its rates are computed is
+decided by its integrator alone. `QuasiStatic()` therefore computes real rates through a
+scheme it carries, and a steady solve, in which every rate vanishes, is a separate
+integrator, `Steady()`. Prescribed rates on the boundary are always integrated by the
+integrator of the unknown they constrain, whatever it is, and never by a scheme of the
+boundary's own.

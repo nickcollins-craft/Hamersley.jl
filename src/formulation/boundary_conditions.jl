@@ -675,3 +675,155 @@ function essential_imposition(
         return StrongImposition()
     end
 end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------------------ Periodicity --------------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+"""
+    MacroGradient(value)
+
+XXXX The offset of a [`PeriodicBC`](@ref): a macroscopic gradient ``\\bar{G}``, so that
+``u(X_\\text{image}) = u(X_\\text{mirror}) + \\bar{G} \\, (X_\\text{image} -
+X_\\text{mirror})``. Under `SmallStrain` it is ``\\bar{ε}``; under `FiniteStrain`, total
+Lagrangian, it is ``\\bar{F} - I`` in reference coordinates. `value` is a prescription of a
+matrix with one row per component of the field and one column per coordinate of the mesh
+(a matrix, a table of matrices, or a function of ``(X, t)`` whose value does not depend on
+``X``).
+
+# Fields
+- `value::P`: the prescription of ``\\bar{G}``.
+"""
+struct MacroGradient{P<:AbstractPrescription}
+    value::P
+end
+
+MacroGradient(value) = MacroGradient(prescription(value))
+
+
+"""
+    PeriodicBC(field; mirror, image, components = nothing, transform = nothing,
+               offset = nothing)
+
+XXXX Constrain the value of `field` on the facet set `image` to equal its value at the
+matching points of the facet set `mirror`, on the selected `components`, plus an optional
+`offset` (a [`MacroGradient`](@ref)). The points are matched by Ferrite's
+`collect_periodic_facets`, with `transform` mapping a point of the mirror to its image
+(found from the sets, for a translation, when it is `nothing`). The components are copied
+as they are, so the periodicity is a translation; rotational periodicity is not yet
+implemented.
+
+A periodic condition is an essential condition on the pair: it claims the selected
+components on both sets (with the status `Paired()`), and is replaced or released on
+either. Pinning a point of a periodic boundary (to remove a rigid translation) is allowed;
+the constraint handler applies the pin to the point it is paired with when the point is
+the one constrained.
+
+# Fields
+- `field::Symbol`: the field.
+- `trace::ValueTrace`: the trace paired, the value.
+- `mirror::FacetSet`, `image::FacetSet`: the two sets.
+- `components::C`: the selected components.
+- `transform::F`: `nothing`, or a function from a point of the mirror to its image.
+- `offset::O`: `nothing`, or a [`MacroGradient`](@ref).
+"""
+struct PeriodicBC{C<:AbstractComponentSelection,F,O} <: AbstractEssentialCondition
+    field::Symbol
+    trace::ValueTrace
+    mirror::FacetSet
+    image::FacetSet
+    components::C
+    transform::F
+    offset::O
+end
+
+function PeriodicBC(
+    field::Symbol;
+    mirror::Union{Symbol,FacetSet},
+    image::Union{Symbol,FacetSet},
+    components=nothing,
+    transform=nothing,
+    offset=nothing,
+)
+    if !(offset === nothing || offset isa MacroGradient)
+        throw(
+            ArgumentError(
+                "the offset of a PeriodicBC is a MacroGradient(value), or nothing; got " *
+                    "$(repr(offset))",
+            ),
+        )
+    end
+    return PeriodicBC(
+        field,
+        ValueTrace(),
+        as_region(mirror),
+        as_region(image),
+        component_selection(components),
+        transform,
+        offset,
+    )
+end
+
+# A periodic pair acts on both of its sets; the mirror stands for it where one region is
+# asked for.
+condition_regions(bc::PeriodicBC) = (bc.mirror, bc.image)
+bc_region(bc::PeriodicBC) = bc.mirror
+bc_value(bc::PeriodicBC) = bc.offset === nothing ? Constant(0.0) : bc.offset.value
+condition_label(::PeriodicBC) = "a periodic condition"
+
+with_components(bc::PeriodicBC, components::AbstractComponentSelection) = PeriodicBC(
+    bc.field,
+    bc.trace,
+    bc.mirror,
+    bc.image,
+    components,
+    bc.transform,
+    bc.offset,
+)
+
+function region_issue(bc::PeriodicBC)
+    if bc.mirror == bc.image
+        return "a periodic condition pairs $(region_label(bc.mirror)) with itself"
+    end
+    return nothing
+end
+
+
+"""
+    periodic_value_issues(bc, target)
+
+XXXX Return a message for every way the periodic condition `bc` on the field `target`
+cannot be imposed: components that are not Cartesian (a normal, tangential or frame
+selection), an offset that is not a matrix, and an offset that reads the solution or the
+current position.
+"""
+function periodic_value_issues(bc::PeriodicBC, target::Field)
+    messages = String[]
+    label = "$(condition_label(bc)) on field $(bc_field(bc)) on $(regions_label(bc))"
+    selection = bc_components(bc)
+    for issue in selection_issues(selection)
+        push!(messages, "$label $issue")
+    end
+    if selection isa Union{Normal,Tangential,FrameComponents}
+        push!(
+            messages,
+            "$label pairs$(selection_label(selection)), but only Cartesian components " *
+                "can be paired so far",
+        )
+    end
+    if field_shape(target) isa ScalarField && !selects_all(selection)
+        push!(messages, "$label selects components of a scalar")
+    end
+    if bc.offset !== nothing
+        value = bc.offset.value
+        for issue in prescription_shape_issues(value, TensorValue())
+            push!(messages, "offset of $label $issue")
+        end
+        if reads_solution(value) || depends_on_trace(value) ||
+            depends_on_current_position(value)
+            push!(messages, "offset of $label depends on the solution, which it may not")
+        end
+    end
+    return messages
+end

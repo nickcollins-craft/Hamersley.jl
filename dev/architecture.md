@@ -19,7 +19,7 @@ The source is organised in layers, each of which only uses the ones above it.
 | `expressions/`    | Fields, operators, kinematics, transforms and constitutive closures       |
 | `formulation/`    | Weak terms, equations, boundary conditions, problems and verification     |
 | `discretisation/` | Interpolations, grids, dofs, quadrature                                   |
-| `state/`          | Step state: history, iterate and lagged values per group                  |
+| `state/`          | Step state: history, iterate and lagged values per group; boundary state  |
 | `compile/`        | The single step from a formulation to type-stable element kernels         |
 | `assembly/`       | Assembly modes, element kernels, global assembly                          |
 | `solvers/`        | Newton and cached-factorisation strategies                                |
@@ -329,8 +329,9 @@ verification and some, where they need the cell sets themselves, by the grid che
   the field's domain, so that a facet set drawn around the whole specimen may be used for a
   field that covers only part of it. A region with no facet on the domain is reported by the
   grid check (`domain_issues`). For a boundary term this follows from the subdomains, since
-  its facets on cells that do not carry the field are left out of its groups; an essential
-  condition will do the same through the constraint handler, which is not yet built.
+  its facets on cells that do not carry the field are left out of its groups; for an
+  essential condition it follows from the constraint handler, since Ferrite adds the
+  condition to each sub-handler that carries the field, on the entities of its own cells.
 - YYYY An integral nonlocal average of a quantity built from a restricted field averages
   over the field's domain only. `Renormalised()` renormalises over that domain, so a
   constant is still preserved next to an inclusion.

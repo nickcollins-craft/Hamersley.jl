@@ -603,3 +603,135 @@ function prescription_shape_issues(table::Tabulated, shape::AbstractValueShape)
     end
     return messages
 end
+
+
+# ---------------------------------------------------------------------------------------- #
+# ------------------------------ Values that read the solution --------------------------- #
+# ---------------------------------------------------------------------------------------- #
+
+#=
+YYYY
+Two prescriptions of an essential condition are not functions of ``(X, t)`` alone. A
+`Hold()` is the value the condition's key has when its phase starts, read once from the
+committed solution. A `PrescribedRate` gives a time derivative of the value, which the
+integrator of the unknown it constrains turns into a value at every step (``x_{n+1} = (f -
+h_n)/a_k``, see the time-integration design page). Both are resolved by the constraint
+handler with the history of the field; neither has a value that `prescribed_value` can
+give.
+=#
+
+
+"""
+    Hold()
+
+XXXX The value of a key at the start of its phase: the value of the trace there, read once
+from the committed solution when the phase starts, and held for the rest of the phase. It
+makes a key continuous across a change of phase (a face displaced under control, then held
+where it was while another face is loaded). Only an essential condition may be held so
+far; a held load needs the reaction of the previous phase.
+"""
+struct Hold <: AbstractPrescription end
+
+
+"""
+    PrescribedRate(f; order = 1, initial, initial_rate = nothing)
+
+XXXX A time derivative of order `order` (1 or 2) of the value of an essential condition,
+``\\dot{v} = f(X, t)`` or ``\\ddot{v} = f(X, t)``, integrated by the integrator of the field
+it constrains. `f` is any prescription (a number, a tuple, a function of ``(X, t)``, a
+table).
+
+`initial` is the value at the start of the phase, and `initial_rate` (required for order 2,
+refused for order 1) the rate there; either may be `Hold()`, which keeps what the committed
+solution has, and either is written into the history of the field when the phase starts.
+
+# Fields
+- `rate::F`: the prescription of the derivative.
+- `order::Int`: its order.
+- `initial::I`: the value at the start of the phase, an [`AbstractPrescription`](@ref).
+- `initial_rate::R`: the rate at the start of the phase, or `nothing` for order 1.
+"""
+struct PrescribedRate{F<:AbstractPrescription,I<:AbstractPrescription,R} <: AbstractPrescription
+    rate::F
+    order::Int
+    initial::I
+    initial_rate::R
+end
+
+function PrescribedRate(f; order::Integer=1, initial, initial_rate=nothing)
+    if !(order in (1, 2))
+        throw(ArgumentError("a PrescribedRate has order 1 or 2, got $order"))
+    end
+    if order == 2 && initial_rate === nothing
+        throw(
+            ArgumentError(
+                "a PrescribedRate of order 2 needs initial_rate, the rate at the start " *
+                    "of its phase (Hold() keeps the committed one)",
+            ),
+        )
+    elseif order == 1 && initial_rate !== nothing
+        throw(
+            ArgumentError(
+                "a PrescribedRate of order 1 takes no initial_rate: its rate is " *
+                    "prescribed from the start",
+            ),
+        )
+    end
+    rate_value = initial_rate === nothing ? nothing : prescription(initial_rate)
+    return PrescribedRate(prescription(f), Int(order), prescription(initial), rate_value)
+end
+
+breakpoints(::Hold) = ()
+breakpoints(rate::PrescribedRate) = breakpoints(rate.rate)
+
+# A held value is constant for its phase; a prescribed rate changes the value it governs.
+depends_on_time(::Hold) = false
+depends_on_time(::PrescribedRate) = true
+
+function prescribed_value(::Hold, X, t; x=X, trace=nothing)
+    throw(
+        ArgumentError(
+            "Hold() is read from the committed solution when its phase starts, and has " *
+                "no value of its own",
+        ),
+    )
+end
+
+function prescribed_value(::PrescribedRate, X, t; x=X, trace=nothing)
+    throw(
+        ArgumentError(
+            "a PrescribedRate is integrated by the integrator of the field it constrains, " *
+                "and has no value of its own; its rate is prescribed_value(rate.rate, X, t)",
+        ),
+    )
+end
+
+prescription_shape_issues(::Hold, ::AbstractValueShape) = String[]
+
+function prescription_shape_issues(rate::PrescribedRate, shape::AbstractValueShape)
+    # The rate, the initial value and the initial rate all have the shape of the value.
+    messages = ["has a rate that " * issue for issue in prescription_shape_issues(rate.rate, shape)]
+    for issue in prescription_shape_issues(rate.initial, shape)
+        push!(messages, "has an initial value that " * issue)
+    end
+    if rate.initial_rate !== nothing
+        for issue in prescription_shape_issues(rate.initial_rate, shape)
+            push!(messages, "has an initial rate that " * issue)
+        end
+    end
+    if rate.rate isa Union{Hold,PrescribedRate} || rate.initial isa PrescribedRate ||
+        rate.initial_rate isa PrescribedRate
+        push!(messages, "nests a Hold() or a PrescribedRate where a value is needed")
+    end
+    return messages
+end
+
+
+"""
+    reads_solution(prescription)
+
+XXXX Return `true` when `prescription` is resolved from the solution or its history rather
+than from ``(X, t)`` alone: a [`Hold`](@ref) or a [`PrescribedRate`](@ref).
+"""
+reads_solution(::AbstractPrescription) = false
+reads_solution(::Union{Hold,PrescribedRate}) = true

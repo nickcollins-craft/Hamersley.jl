@@ -131,6 +131,16 @@ struct TermLoadedTrace <: AbstractTraceStatus end
 
 
 """
+    PairedTrace()
+
+XXXX The trace is paired with its value on another region by a periodic condition (see
+[`PeriodicBC`](@ref)): the boundary terms of the two regions cancel, so neither is left
+defaulted to zero.
+"""
+struct PairedTrace <: AbstractTraceStatus end
+
+
+"""
     DefaultedToZero()
 
 XXXX Nothing is prescribed, so the homogeneous natural condition applies (zero
@@ -146,6 +156,7 @@ struct DefaultedToZero <: AbstractTraceStatus end
 XXXX Return the word that reports print for `status`.
 """
 status_label(::PrescribedTrace) = "Prescribed"
+status_label(::PairedTrace) = "Paired"
 status_label(::LoadedTrace) = "Loaded"
 status_label(::TermLoadedTrace) = "LoadedByTerm"
 status_label(::DefaultedToZero) = "DefaultedToZero"
@@ -186,6 +197,7 @@ category:
 an essential condition prescribes it, a natural condition loads it.
 """
 condition_status(::AbstractEssentialCondition) = PrescribedTrace()
+condition_status(::PeriodicBC) = PairedTrace()
 condition_status(::AbstractNaturalCondition) = LoadedTrace()
 
 

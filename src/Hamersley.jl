@@ -88,12 +88,14 @@ include("formulation/verification.jl")
 include("discretisation/interpolations.jl")
 include("discretisation/grids.jl")
 include("discretisation/dofs.jl")
+include("discretisation/constraints.jl")
 include("discretisation/quadrature.jl")
 include("discretisation/integration_groups.jl")
 include("discretisation/nonlocal.jl")
 
 # Internal state.
 include("state/step_state.jl")
+include("state/boundary_state.jl")
 
 # Compilation, assembly and solution.
 include("compile/linearity.jl")

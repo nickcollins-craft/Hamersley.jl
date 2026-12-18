@@ -32,25 +32,45 @@ first four together give the first problem that can be solved from end to end.
 - [ ] Move the strict-boundaries check of a remainder ("all components except 3") here,
       since whether it is empty depends on the spatial dimension (`boundary_conditions.md`,
       _Where_: regions and components).
-- [ ] Check the shapes of `Prescribed` values here, by evaluating each once at a point of
-      its region (`boundary_conditions.md`, _How much_: value prescriptions).
+- [ ] YYYY Check the shapes of `Prescribed` values here, by evaluating each once at a point
+      of its region (`boundary_conditions.md`, _How much_: value prescriptions). Essential
+      values are already checked when their constraints are built, at `t = 0`; natural
+      loads are not.
 
 ## 2. Essential conditions and the constraint handler
 
-Essential conditions are classified, checked and reported, but nothing imposes them yet.
-`begin_step!` notes that essential values at `t_{n+1}` wait for the constraint handler.
+YYYY The constraint handler is built (`discretisation/constraints.jl`, with the boundary
+state in `state/boundary_state.jl`): `build_constraints` resolves the essential and
+periodic conditions of every phase against the mesh, `compile` will call it once it exists
+(section 1), and `begin_step!(state, step, constraints, boundary)` applies their values to
+the iterate. What is left is either used by parts that do not exist yet (the solver
+strategies, the driver, global unknowns) or a refinement nothing needs so far.
 
-- [ ] Build a Ferrite `ConstraintHandler` per phase from the active `EssentialBC`s,
-      component selection included.
-- [ ] Apply the essential values at `t_{n+1}` in `begin_step!`, so that the predictor
-      already satisfies them.
-- [ ] Use `value_components` of a narrowed `EssentialBC` (stored, but unused until now), as
-      `LoadNode` already does for natural conditions.
-- [ ] Include the constrained set in the `FactorisationKey`, so that a phase that frees or
-      fixes a component forces a refactorisation, while new essential values do not.
-- [ ] Affine constraints for `Normal()` and `Tangential()` on oblique faces (Ferrite's
-      `AffineConstraint`); the selections themselves exist (`boundary_conditions.md`,
-      _Where_: regions and components).
+**Waiting on other parts.**
+
+- [ ] YYYY With the predictor carrying the essential values, every solve is for a correction
+      that vanishes on the constrained degrees of freedom: `apply_zero!` in
+      `NewtonStrategy`, and `get_rhs_data` with `apply_rhs!(…, true)` in
+      `CachedFactorisationStrategy`, which leave a factorised matrix alone (section 3).
+- [ ] YYYY The `FactorisationKey`, from the phase and `constrained_dofs_hash` (section 3).
+- [ ] YYYY Reactions read by the strategies before `apply_zero!` overwrites them, and
+      reactions along ``s N`` for observables and output (sections 4 and 5).
+- [ ] YYYY `compile` building the constraints and passing them to `GlobalAssembly` (section
+      1), and the driver calling `enter_phase!`, `begin_step!`, `commit_boundary!` and
+      `rollback_boundary!` (section 4).
+- [ ] YYYY Rigid ties and the unknown offsets of periodic conditions, on global unknowns
+      (section 8).
+
+YYYY **Refinements nothing needs yet.**
+
+- [ ] YYYY A `Normal()` or `Tangential()` condition on a point of a periodic boundary, and
+      periodic conditions that pair different components of a field on sets that meet;
+      both throw `NotYetImplemented`.
+- [ ] YYYY Normal and tangential selections on a field whose normal leaves its axes (a
+      field along some of the axes of a three-dimensional mesh), which throws
+      `NotYetImplemented`.
+- [ ] YYYY Normal and tangential selections under a formulation template, and on traces
+      other than the value.
 - [ ] Weak imposition by Nitsche's method (`WeakImposition`), for interpolations that are
       not conforming. Not needed while only Lagrange elements are admitted.
 
@@ -103,6 +123,21 @@ Nothing yet runs a schedule: there is no loop over steps and phases, and no step
       This is an open question.
 - [ ] BDF2, whose coefficients depend on the ratio of successive step lengths when the step
       changes, so that the step controller and the history have to agree on it.
+- [ ] YYYY Rename today's `QuasiStatic`, whose rates all vanish, to `Steady()`, and build
+      `QuasiStatic(; rates = BackwardEuler())`, which neglects inertia but computes every
+      other rate with the scheme it carries and keeps that scheme's history
+      (`time_integration.md`, Quasi-static and steady). Its verification refuses an
+      `inertia(...)` term on a quasi-static field. Until then the docstrings of
+      `QuasiStatic` (`integrators.jl`), of `time_integration` (`problems.jl`) and the message
+      in `verification.jl` describe the steady behaviour under the old name.
+- [ ] YYYY `Steady()` for one phase only: the steady seepage that sets the pore pressures
+      before a consolidation analysis is the usual case. Integrators are chosen per problem,
+      so this needs them chosen per phase, or a steady solve as part of the initial
+      conditions (above). This is an open question.
+- [ ] YYYY Multistage integrators (DIRK, implicit Runge–Kutta): stage values in the history,
+      an interface beyond `x^{(k)}_{n+1} = a_k x_{n+1} + h_n`, and values of the
+      constrained degrees of freedom at every stage, `u_i = u_n + Δt Σ_j a_ij f(X, t_n +
+      c_j Δt)` for a prescribed rate (`time_integration.md`, Settled questions).
 
 ## 5. Output
 
@@ -170,8 +205,6 @@ kernels do not yet integrate.
       `Robin((0 => k, 1 => c); …)`, compiled to boundary terms that read rates of the trace,
       with the check that the field's integrator defines every order
       (`boundary_conditions.md`, Robin values of rates).
-- [x] YYYY `NormalTangential` coefficients on the value trace of a vector field, with
-      numbers for both coefficients (`sign_conventions.md`, Phase 5).
 - [ ] YYYY Robin coefficients that vary over the face (`SpatiallyVarying`), both for a
       number and for either part of a `NormalTangential` coefficient. The coefficient is a
       `Float64` or a `NormalTangential` of two `Float64` (`core/prescriptions.jl`) until
@@ -181,23 +214,26 @@ kernels do not yet integrate.
 - [ ] YYYY The sign of `BoundaryPressure` in the residual, which depends on how the mixed
       volume term is written. Its meaning to the user is fixed (compressive positive under
       either sign convention, `sign_conventions.md`, Phase 3).
-- [ ] A `BoundaryState` with `old` and `new` copies: rate-integrated values, held values and
-      the current phase.
-- [ ] `Hold()`: the value at the start of the phase, with a check that a `Hold()` in the
-      first phase has an initial solution to read.
-- [ ] `PrescribedRate(f; order, initial, initial_rate)`, integrated by the same integrator
-      as the field, with the check that the integrator defines the order.
-- [ ] Global unknowns, their sparsity entries, and their reduction in threaded assembly
-      (summed in a fixed order after the colour loop).
+- [ ] YYYY A natural `Hold()`, which holds the reaction of the previous phase (projected with
+      the consistent boundary mass for a follower load), once the strategies give
+      reactions (section 3). The verification refuses it until then.
+- [ ] YYYY `PrescribedRate` on a quasi-static field, which waits on the new `QuasiStatic`
+      (section 4; the verification refuses it until then), on a body unknown (with global
+      unknowns), and on natural conditions (an integrated load).
+- [ ] YYYY Global unknowns as Ferrite `AlgebraicVariable`s (`boundary_conditions.md`,
+      Global unknowns): raise the Ferrite compat from 1.4.1 to 1.7, take their sparsity
+      entries from Ferrite's coupling descriptors, constrain them with `AffineConstraint`s
+      (Ferrite's `Dirichlet` refuses them), give them integrators under their body's name in
+      `time_integration`, and reduce their entries in threaded assembly (summed in a fixed
+      order after the colour loop).
 - [ ] Rigid bodies, rigid ties and frames on top of global unknowns, with their verification
       rules (every tied body declared, every condition on a body names one of its unknowns,
       `frame = Body()` only for translations and forces), the rotational geometric stiffness
       of a tie under finite rotations, and the `StickAndContact` check after each step.
-- [ ] `PeriodicBC`, with prescribed offsets first and then unknown ones (an unknown
-      macroscopic gradient is a global unknown), the `Paired()` trace status, a pinned point
-      applied to the master degree of freedom of its pair, and the constraint entries of the
-      sparsity pattern (`add_constraint_entries!`).
-- [ ] Trace status that counts rigid ties and periodic pairs.
+- [ ] YYYY Unknown offsets of `PeriodicBC` (stress-controlled homogenisation), as global
+      unknowns; rotational periodicity (the components rotated with the pairing); and
+      periodic conditions on a field defined on part of the body.
+- [ ] YYYY Trace status that counts rigid ties (periodic pairs are `Paired()`).
 - [ ] Line loads (`EdgeForce`, which needs an edge measure) and concentrated forces at
       vertex sets; `DoubleForce` on facets of second-gradient continua.
 - [ ] Boundary terms over the whole boundary, which must currently name a facet set.
@@ -291,11 +327,9 @@ Only Lagrange elements are admitted, and only scalar and vector fields can be in
       the trace status of a restricted field on the interior boundary of its domain
       (`explain`, strict mode).
 - [ ] YYYY What is left of fields defined on part of the body (`architecture.md`, Fields on
-      part of the body), whose discretisation, assembly and checks exist: essential
-      conditions on such a field acting on the part of their region that bounds its domain
-      (with the constraint handler, section 2), nonlocal averages of a quantity built from
-      one renormalised over its domain (section 9), and its output written as `NaN` off
-      its domain (section 5).
+      part of the body), whose discretisation, assembly, checks and essential conditions
+      exist (section 2): nonlocal averages of a quantity built from one renormalised over
+      its domain (section 9), and its output written as `NaN` off its domain (section 5).
 - [ ] Formulation templates beyond `NoTemplate`, starting with a second-gradient continuum
       discretised micromorphically, which translates continuum boundary conditions onto the
       auxiliary gradient field (`architecture.md`, Boundary traces).

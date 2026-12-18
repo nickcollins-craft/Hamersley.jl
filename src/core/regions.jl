@@ -473,6 +473,17 @@ explicit_indices(selection::Union{SomeComponents,AllComponentsExcept}) = selecti
 
 
 """
+    selected_indices(selection, count)
+
+XXXX Return the indices of the components that `selection` selects among `count`.
+"""
+selected_indices(::AllComponents, count::Integer) = collect(1:count)
+selected_indices(selection::SomeComponents, ::Integer) = collect(selection.indices)
+selected_indices(selection::AllComponentsExcept, count::Integer) =
+    setdiff(1:count, selection.indices)
+
+
+"""
     remove_components(selection, removed)
 
 XXXX Return the selection that is left of `selection` once the components of `removed` are

@@ -139,6 +139,22 @@ a tangential selection never overlap; a normal selection overlaps any Cartesian 
 which components it involves depends on the face. Constraints that follow the *current*
 orientation of a face are the subject of [Rigid bodies and rigid ties](@ref).
 
+YYYY As built (`discretisation/constraints.jl`), on a vector field: a `Normal()` value
+``v`` prescribes ``u \cdot N = s v`` (``s`` the normal sign of the convention), and a
+`Tangential()` value ``τ``, written for every component on the global axes, prescribes
+``t_i \cdot u = t_i \cdot τ`` for an orthonormal basis ``t_i`` of the tangent plane. ``N``
+at a node is the sum of the area-weighted normals of the set's facets that meet there,
+normalised, so a curved set works; a set with a kink sharper than 30° is reported by the
+grid check, which asks for one condition per face, since a normal averaged across a kink
+belongs to neither face. On an aligned set the conditions are Ferrite `Dirichlet`s. On an
+oblique one, the rows of every normal and tangential condition at a node (two conditions
+meeting at the edge of a wedge included) are solved together: each row makes one free
+component dependent, chosen by the largest pivot, never one a Cartesian condition already
+prescribes, and a row that nothing is left to satisfy is redundant, and must agree with the
+others, or the conflict is an error. The dependent components are `AffineConstraint`s
+whose inhomogeneities Hamersley writes at every step, so oblique values may change in
+time. The reaction of an oblique condition is read from every component of its nodes.
+
 **Status per component.** Trace status is a status per (region, field, trace, component),
 reported as `Prescribed`, `Loaded`, `LoadedByTerm` (for boundary terms written in the
 equations) or `DefaultedToZero` (the types `PrescribedTrace`, `LoadedTrace`,
@@ -186,15 +202,20 @@ breakpoints (its rows) and its shape (uniform in space) automatically; a ramp is
 table, and cyclic or square-wave histories are longer ones. A `Prescribed` function declares
 its kinks through `breakpoints`.
 
-**Prescribed rates.** `PrescribedRate` prescribes a time derivative of order `order` of
-whatever the condition prescribes: a displacement, a temperature, a normal gradient or a
+YYYY **Prescribed rates.** `PrescribedRate` prescribes a time derivative of order `order`
+of whatever the condition prescribes: a displacement, a temperature, a normal gradient or a
 load. The name and the `order` keyword follow the `Rate(vertex; order)` vertex and the
-`RateOf` tag. The prescription is integrated by the problem's own time integrator, through
-the same update that relates a `Rate` vertex to the unknowns, so that a rate on the boundary
-and a rate in the bulk are integrated consistently. The formulation verification checks that
-the integrator defines the order (`BackwardEuler` does not define order 2). `initial_rate`
-is required for order 2 and an error for order 1, and both `initial` and `initial_rate`
-accept `Hold()`.
+`RateOf` tag. The prescription is integrated by the integrator of the unknown it constrains
+(a field, or a rigid body's translation or rotation), through the same update that relates
+a `Rate` vertex to the unknowns, so that a rate on the boundary and a rate in the bulk are
+integrated consistently, and never by a scheme of the boundary's own. The constrained value
+follows from the field's own history (``x_{n+1} = (f - h_n)/a_k``, see the time-integration
+design page), so a prescribed rate stores no boundary state. This includes `QuasiStatic()`,
+whose rates are real, so that a quasi-static specimen can be loaded at a given rate; a
+`Steady()` field has no rates, and the verification refuses a prescribed rate on it and
+suggests `QuasiStatic()`. The formulation verification checks that the integrator defines
+the order (`BackwardEuler` does not define order 2). `initial_rate` is required for order 2
+and an error for order 1, and both `initial` and `initial_rate` accept `Hold()`.
 
 **Shapes.** The shape of a value must match the trace and the selected components. For
 `Constant` and `Tabulated` this is checked by the formulation verification (a scalar for a
@@ -220,6 +241,13 @@ work-conjugate pair on the key, and from what held the key in the previous phase
 
 The trace value may be a displacement, a temperature, a pore pressure or a normal gradient;
 the conjugate quantity a force, a heat flow, a fluid flux or a double force.
+
+YYYY As built, for essential conditions (`state/boundary_state.jl`): `enter_phase!` reads
+the held values from the committed solution at the switch, into the `BoundaryState`, and
+a condition inherited unchanged from the previous phase keeps the value it held there
+rather than reading the solution again. A `Hold()` in the first phase is refused until
+initial conditions exist. A natural `Hold()` waits on reactions from the solver
+strategies; the verification refuses it until then.
 
 For a dead load, holding the reaction as the consistent nodal vector and holding it as a
 field are the same thing. For a follower load they are not: a frozen nodal vector fixes the
@@ -441,7 +469,8 @@ whose value is ``v^{(k)}_{n+1} = a_k \, v_{n+1} + h_n``, with ``a_k`` from `rate
 the history it needs is found by `history_requirements` like that of any other rate, no
 boundary state is stored, and under generalised-α the rate is read at the integrator's
 evaluation point, as in the bulk. The verification checks that the integrator defines every
-order that a Robin value uses: a `QuasiStatic` field admits only order 0, and
+order that a Robin value uses: a `Steady` field admits only order 0, a `QuasiStatic` field
+the orders its rate scheme defines (so a dashpot may act in a quasi-static analysis), and
 `BackwardEuler` orders 0 and 1.
 
 YYYY The load is affine in the unknowns, so a Robin value of a rate keeps a problem linear
@@ -691,6 +720,9 @@ problem = Problem(;
     rigid_bodies = (platen,),
     schedule = schedule,
     kinematics = FiniteStrain(motion = :u),
+    # The test is quasi-static, but the platen is driven at a rate in the second phase,
+    # which its integrator integrates.
+    time_integration = (u = QuasiStatic(), top_platen = QuasiStatic()),
 )
 ```
 
@@ -723,15 +755,35 @@ allowed; the compile step applies it to the master degree of freedom of the pair
 - The constraints couple degrees of freedom across the body, so the sparsity pattern
 includes them (Ferrite's `add_constraint_entries!`).
 
+YYYY As built (`discretisation/constraints.jl`), with prescribed offsets on Cartesian
+components. The periodic conditions of a phase are grouped by field and components, and
+the pairs of a group are handed to one Ferrite `PeriodicDirichlet`, which untangles the
+chains where pairs meet (the four corners of a square all follow one); the pairs of a
+group share one `MacroGradient`, which must be the same object when it is a function.
+Ferrite's pairs become `AffineConstraint`s ``u_c = u_m + h``, with ``h = (\bar{G}(X_c -
+X_m))_k`` written at every step, so ``\bar{G}`` may change in time. A Cartesian condition
+on a constrained point is moved onto the master, which gets the pinned value less ``h``; a
+master prescribed as well must agree, or the conflict is an error. The grid check reports
+sets that do not pair up. Not yet built: unknown gradients (global unknowns), rotational
+periodicity, periodic pairs on a field defined on part of the body, a normal or tangential
+condition on a paired point, and different components of one field paired on sets that
+meet.
+
 ## Global unknowns
 
-Rigid bodies and unknown macroscopic gradients both need unknowns that belong to no cell: a
-handful of scalars, each with an ordinary essential or natural condition, coupled to the
-cell degrees of freedom through constraints. Ferrite's `DofHandler` and `ConstraintHandler`
-only know about cell degrees of freedom, so Hamersley owns a thin layer that appends the
-global unknowns to the system, builds the elimination of the tied or periodic degrees of
-freedom in terms of them, and adds their entries to the sparsity pattern. Both features are
-built on it, so it is written once.
+YYYY Rigid bodies and unknown macroscopic gradients both need unknowns that belong to no
+cell: a handful of scalars, each with an ordinary essential or natural condition, coupled to
+the cell degrees of freedom through constraints. These are Ferrite's mesh-free
+`AlgebraicVariable`s (Ferrite 1.7 and later), added to the same `DofHandler` as the
+fields, so that Hamersley does not keep a layer of its own. Their entries in the sparsity
+pattern come from Ferrite's coupling descriptors. The elimination of the tied or periodic
+degrees of freedom in terms of them is a set of `AffineConstraint`s, and so is an essential
+condition on one of them, since Ferrite's `Dirichlet` acts only on fields defined over
+cells. Both features are built on them.
+
+YYYY Each global unknown is given an integrator, under the name of its body, as a field is
+(see the time-integration design page), so that its rates, and the rates prescribed on it,
+are integrated like those of a field.
 
 ## Verification
 
@@ -783,6 +835,11 @@ natural condition, so at most one natural condition loads each component, with n
   boundary mass), and a spring and a dashpot on one face are one `Robin` value of two
   orders, not two conditions. Rates on the boundary are integrated by the field's own
   integrator.
+- YYYY **A prescribed rate is integrated by the integrator of the unknown it constrains**,
+  whatever that integrator is, `QuasiStatic()` included, and never by a scheme of the
+  boundary's own. A `Steady()` field has no rates, so it takes no prescribed rate.
+- YYYY **Global unknowns are Ferrite `AlgebraicVariable`s**, constrained through
+  `AffineConstraint`s, rather than a layer that Hamersley keeps itself.
 - YYYY Absorbing boundaries are viscous Robin values. A perfectly matched layer is not a
   boundary condition but a layer of the mesh, written with ordinary terms, laws and fields
   restricted to its cells.

@@ -175,8 +175,8 @@ example (which needs Robin values of rates), are left to `TODO.md` section 8.
 
 YYYY The rest of the convention, each piece built with the runtime item it belongs to.
 
-- YYYY Essential `Normal()` values (with the constraint handler, `TODO.md` section 2): the
-  prescribed ``u \cdot N`` is measured along ``s N``. The same holds for the essential
+- YYYY Essential `Normal()` values (with the constraint handler, `TODO.md` section 2,
+  built): the prescribed ``u \cdot N`` is measured along ``s N``, so ``u \cdot N = s v``. The same holds for the essential
   `NormalComponentTrace` of an ``H(\mathrm{div})`` flux field when that family exists.
 - YYYY Output (`TODO.md` section 5): stress and strain tensors are written multiplied by
   ``s``; quantities named as pressures are written as they are; reactions on the global

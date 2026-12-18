@@ -792,10 +792,93 @@ function verification_boundary_conditions(problem::Problem)
         for message in verification_conflicts(problem, conditions)
             push!(messages, prefix * message)
         end
+        if index == 1
+            append!(messages, first_phase_hold_issues(conditions))
+        end
         if problem.strict_boundaries
             for message in strict_boundary_issues(problem, index)
                 push!(messages, prefix * message)
             end
+        end
+    end
+    return messages
+end
+
+
+"""
+    solution_value_issues(problem, bc, location)
+
+XXXX Return a message when the value of `bc` reads the solution where it cannot yet: a
+[`Hold`](@ref) or a [`PrescribedRate`](@ref) on anything but an essential condition (a
+held load needs the reaction of the previous phase, and an integrated load is not yet
+built), or a `PrescribedRate` on a field whose integrator does not define its order. A
+field without an integrator is quasi-static, and today's `QuasiStatic()` has no rates to
+integrate one with. `location` names the regions in the messages.
+"""
+function solution_value_issues(problem::Problem, bc::AbstractBoundaryCondition, location::String)
+    messages = String[]
+    value = bc_value(bc)
+    if !reads_solution(value)
+        return messages
+    end
+    label = "value of $(condition_label(bc)) on field $(bc_field(bc)) $location"
+    kind = value isa Hold ? "Hold()" : "PrescribedRate"
+    if !(bc isa EssentialBC)
+        push!(
+            messages,
+            "$label is a $kind, which only an essential condition may have so far " *
+                "(a held or integrated load is not yet implemented)",
+        )
+        return messages
+    end
+
+    # A prescribed rate is integrated by the integrator of the field it constrains.
+    if value isa PrescribedRate
+        target_name = first(translated_condition(problem, bc))
+        integrator = field_integrator(problem, target_name)
+        if integrator === nothing || integrator isa QuasiStatic
+            push!(
+                messages,
+                "$label is a PrescribedRate, but field $target_name is quasi-static, whose " *
+                    "rates all vanish; give it BackwardEuler() or Newmark(...) in " *
+                    "time_integration (a quasi-static field that computes rates is not yet " *
+                    "implemented)",
+            )
+        elseif value.order > max_order(integrator)
+            push!(
+                messages,
+                "$label is a PrescribedRate of order $(value.order), which " *
+                    "$(integrator_label(integrator)), the integrator of field " *
+                    "$target_name, does not define",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    first_phase_hold_issues(conditions)
+
+XXXX Return a message for every condition among `conditions` (those of the first phase) that
+holds a value with `Hold()`, as its value or as the initial value or rate of a
+[`PrescribedRate`](@ref): there is no committed solution to read before the analysis
+starts, and initial conditions are not yet implemented.
+"""
+function first_phase_hold_issues(conditions)
+    messages = String[]
+    for bc in conditions
+        value = bc_value(bc)
+        holds =
+            value isa Hold ||
+            (value isa PrescribedRate && (value.initial isa Hold || value.initial_rate isa Hold))
+        if holds
+            push!(
+                messages,
+                "$(condition_label(bc)) on field $(bc_field(bc)) on $(regions_label(bc)) " *
+                    "holds a value with Hold() in the first phase, where there is no " *
+                    "solution to read (initial conditions are not yet implemented)",
+            )
         end
     end
     return messages
@@ -956,7 +1039,13 @@ function verification_boundary_condition(problem::Problem, bc::AbstractBoundaryC
 
     # The value is written for the continuum quantity, so its components and shape are
     # checked against the field it was written on.
-    append!(messages, verification_condition_value(bc, written, location))
+    if bc isa PeriodicBC
+        append!(messages, periodic_value_issues(bc, written))
+        return messages
+    elseif bc isa Union{EssentialBC,NaturalBC}
+        append!(messages, verification_condition_value(bc, written, location))
+        append!(messages, solution_value_issues(problem, bc, location))
+    end
 
     # A tangential selection must make sense on the mesh the reduction describes, and a
     # coefficient split along the normal needs a vector trace to split.
@@ -1000,7 +1089,7 @@ anything but a follower load, and a [`Robin`](@ref) value on anything but a natu
 condition. `location` names the regions in the messages.
 """
 function verification_condition_value(
-    bc::AbstractBoundaryCondition,
+    bc::Union{EssentialBC,NaturalBC},
     target::Field,
     location::String,
 )

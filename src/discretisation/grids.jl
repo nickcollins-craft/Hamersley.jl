@@ -89,6 +89,8 @@ function grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
     if isempty(messages)
         append!(messages, shear_direction_issues(grid, problem))
         append!(messages, frame_set_issues(grid, problem))
+        append!(messages, essential_normal_set_issues(grid, problem))
+        append!(messages, periodic_grid_issues(grid, problem))
     end
 
     # A region named in several phases is reported once to make the message list easier to parse.
@@ -309,6 +311,50 @@ function domain_issues(grid::Ferrite.AbstractGrid, problem::Problem)
             end
         end
     end
+
+    # An essential condition on a field defined on part of the body acts on the part
+    # of its region that bounds the field's domain (Ferrite keeps only the entities of the
+    # cells that carry the field), so its region must reach the domain somewhere.
+    append!(messages, essential_domain_issues(grid, problem))
+    return messages
+end
+
+
+"""
+    essential_domain_issues(grid, problem)
+
+XXXX Return a message for every essential condition, in any phase of `problem`, on a
+field defined on part of the body whose region has no entity (facet, edge or vertex) on a
+cell of the field's domain, so that it would constrain nothing.
+"""
+function essential_domain_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    # Get the messages array
+    messages = String[]
+    # Loop through each boundary condition
+    for bc in written_conditions(problem)
+        # If the boundary condition isn't an Essential condition, continue
+        if !(bc isa EssentialBC)
+            continue
+        end
+
+        # Any field that's defined over the entire body will necessarily be defined over its appropriate region. Only fields defined on part of the body can be incorrectly defined on the wrong region.
+        field = field_by_name(problem, bc_field(bc))
+        if field === nothing || field_domain(field) === nothing
+            # The field is defined everywhere, proceed
+            continue
+        end
+        # The field isn't defined everywhere, get which cells belong to it
+        inside = field_cells(grid, field)
+        entities = region_entities(grid, bc_region(bc))
+        if !any(entity -> entity_cell(entity) in inside, entities)
+            push!(
+                messages,
+                "an essential condition on field $(field_name(field)) acts on " *
+                    "$(region_label(bc_region(bc))), which has no facet, edge or vertex " *
+                    "on the cell set $(field_domain(field)), where the field is defined",
+            )
+        end
+    end
     return messages
 end
 
@@ -473,6 +519,17 @@ function region_grid_issues(grid::Ferrite.AbstractGrid, region::EdgeSet)
         # If the user has provided two facet sets, we check that they exist on the grid. If they do not, we throw an error message.
         for name in region.between
             append!(messages, region_grid_issues(grid, FacetSet(name)))
+        end
+
+        # Two facet sets that exist but never meet name no edge at all, which is almost
+        # certainly a mistyped set rather than an intended empty region.
+        if isempty(messages) && isempty(region_entities(grid, region))
+            first_name, second_name = region.between
+            push!(
+                messages,
+                "the facet sets $first_name and $second_name share no edge, so " *
+                    "$(region_label(region)) is empty",
+            )
         end
     end
     return messages
@@ -686,6 +743,138 @@ function frame_set_issues(grid::Ferrite.AbstractGrid, problem::Problem)
         end
     end
     return messages
+end
+
+
+"""
+    periodic_grid_issues(grid, problem)
+
+XXXX Return a message for every periodic condition of `problem` whose mirror and image do
+not pair up facet by facet in `grid` (Ferrite's `collect_periodic_facets` finds no match
+for some facet, or the sets have different numbers of facets).
+"""
+function periodic_grid_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    for bc in written_conditions(problem)
+        bc isa PeriodicBC || continue
+        issue = periodic_pairing_issue(grid, bc)
+        if issue !== nothing
+            push!(
+                messages,
+                "the periodic condition on field $(bc_field(bc)) cannot pair " *
+                    "$(regions_label(bc)): $issue",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    periodic_pairing_issue(grid, bc)
+
+XXXX Return why the facets of the mirror and image of the periodic condition `bc` do not pair
+up in `grid`, or `nothing`.
+"""
+function periodic_pairing_issue(grid::Ferrite.AbstractGrid, bc::PeriodicBC)
+    mirror = Ferrite.getfacetset(grid, String(bc.mirror.name))
+    image = Ferrite.getfacetset(grid, String(bc.image.name))
+    if length(mirror) != length(image)
+        return "they have $(length(mirror)) and $(length(image)) facets"
+    end
+    try
+        Ferrite.collect_periodic_facets(grid, mirror, image, bc.transform)
+    catch error
+        return sprint(showerror, error)
+    end
+    return nothing
+end
+
+
+"""
+    KINK_ANGLE
+
+XXXX The angle (30°) beyond which two facets of one facet set that meet at a vertex count
+as a kink, where an averaged nodal normal is no longer a sensible normal for a `Normal()` or
+`Tangential()` essential condition (see [`essential_normal_set_issues`](@ref)). The facets
+of a curved set discretised with any reasonable number of elements meet at much smaller
+angles.
+"""
+const KINK_ANGLE = π / 6
+
+
+"""
+    essential_normal_set_issues(grid, problem)
+
+XXXX Return a message for every essential condition of `problem` on a [`Normal`](@ref) or
+[`Tangential`](@ref) selection whose facet set in `grid` has a kink: a vertex where two of
+its facets meet at more than [`KINK_ANGLE`](@ref). Such a condition is imposed with one
+normal per node, averaged over the facets that meet there, which means nothing at a
+corner; the set should be split into one condition per face, which are solved together
+where they meet. The message names the first such vertex.
+"""
+function essential_normal_set_issues(grid::Ferrite.AbstractGrid, problem::Problem)
+    messages = String[]
+    reduction = dimensional_reduction(problem)
+    for bc in written_conditions(problem)
+        selection = bc_components(bc)
+        region = bc_region(bc)
+        if !(bc isa EssentialBC) || !(selection isa Union{Normal,Tangential}) ||
+            !(region isa FacetSet)
+            continue
+        end
+        X = set_kink(grid, region_entities(grid, region), reduction)
+        if X !== nothing
+            push!(
+                messages,
+                "an essential condition on the $(nameof(typeof(selection)))() components " *
+                    "of field $(bc_field(bc)) acts on $(region_label(region)), which has a " *
+                    "kink at X = $(Tuple(X)), where its facets meet at more than " *
+                    "$(round(Int, rad2deg(KINK_ANGLE)))°; a normal averaged there means " *
+                    "nothing, so split the set into one condition per face",
+            )
+        end
+    end
+    return messages
+end
+
+
+"""
+    set_kink(grid, facets, reduction)
+
+XXXX Return the position of the first vertex of the facets `facets` of `grid` at which two of
+them meet at more than [`KINK_ANGLE`](@ref), or `nothing`. The normal of each facet is
+taken at the vertex itself (Ferrite's `weighted_normal`), lifted by `reduction`.
+"""
+function set_kink(grid::Ferrite.AbstractGrid, facets, reduction::AbstractDimensionalReduction)
+    normals = Dict{Int,Vector{Ferrite.Vec{3,Float64}}}()
+    for (cell_index, local_facet) in facets
+        cell = Ferrite.getcells(grid, cell_index)
+        geometry = Ferrite.geometric_interpolation(typeof(cell))
+        shape = Ferrite.getrefshape(cell)
+        coordinates = Ferrite.getcoordinates(grid, cell_index)
+        ξ = Ferrite.reference_coordinates(geometry)
+        for local_vertex in Ferrite.reference_facets(shape)[local_facet]
+            J = sum(
+                Ferrite.otimes(
+                    coordinates[g],
+                    Ferrite.reference_shape_gradient(geometry, ξ[local_vertex], g),
+                ) for g in eachindex(coordinates)
+            )
+            n = lift_normal(reduction, Ferrite.weighted_normal(J, shape, local_facet))
+            node = Ferrite.get_node_ids(cell)[local_vertex]
+            push!(get!(normals, node, Ferrite.Vec{3,Float64}[]), n / norm(n))
+        end
+    end
+    for node in sort!(collect(keys(normals)))
+        at_node = normals[node]
+        for a in at_node, b in at_node
+            if dot(a, b) < cos(KINK_ANGLE)
+                return Ferrite.get_node_coordinate(grid, node)
+            end
+        end
+    end
+    return nothing
 end
 
 

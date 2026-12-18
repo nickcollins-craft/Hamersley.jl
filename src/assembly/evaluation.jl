@@ -502,17 +502,6 @@ end
 
 
 """
-    selected_indices(selection, count)
-
-XXXX Return the indices of the components that `selection` selects among `count`.
-"""
-selected_indices(::AllComponents, count::Integer) = collect(1:count)
-selected_indices(selection::SomeComponents, ::Integer) = collect(selection.indices)
-selected_indices(selection::AllComponentsExcept, count::Integer) =
-    setdiff(1:count, selection.indices)
-
-
-"""
     load_axes(components, value_components, axes, field)
 
 XXXX Return the physical axes of the components a load on a vector field called `field`

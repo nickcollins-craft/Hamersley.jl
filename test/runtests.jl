@@ -62,6 +62,7 @@ include("shared/test_helpers.jl")
         include("discretisation/nonlocal_tests.jl")
         include("discretisation/integration_group_tests.jl")
         include("discretisation/restricted_field_tests.jl")
+        include("discretisation/constraint_tests.jl")
         include("discretisation/step_state_tests.jl")
     end
 

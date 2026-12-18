@@ -45,6 +45,7 @@ export EdgeValueTrace
 export FacetSet, EdgeSet, VertexSet, Normal, Tangential, FrameComponents
 export AutomaticFrame, ReferenceAxisFrame, CylindricalFrame, PrescribedFrame
 export Constant, Prescribed, SpatiallyVarying, Tabulated, Robin, NormalTangential
+export Hold, PrescribedRate
 
 # Constitutive laws.
 export PlaceholderConstitutiveLaw, IsotropicLinearElasticity, NeoHookean
@@ -60,6 +61,7 @@ export ConstitutiveClosure, output, inertia
 
 # Formulation.
 export Term, Equation, split_by_test_field, EssentialBC, NaturalBC, Problem
+export PeriodicBC, MacroGradient
 export AutomaticQuadrature, QuadratureDegree
 export Phase, Schedule, AtTime, Never, Release
 export verification, passed, explain
